@@ -2,13 +2,13 @@
   "schema": "ea.standalone-gateway-release.v1",
   "upstream": "jbmeadows26/Power-Atlas",
   "sourceCommit": "d0b92e006a443e2001eb8cb1d1e0787636621c5a",
-  "transformation": "Independent configurable workflow routing and bounded execution; exact asset hashes.",
+  "transformation": "Provider sign-in with OpenRouter OAuth PKCE; independent workspace and exact asset hashes.",
   "assets": {
-    "index.html": "1488cae80101c7ea9e481aa8f0fa06b9d194f0326eb7788c6412244fb1c3f5e1",
-    "style.css": "342d1ee45e8a35640203950219fd22b16481ea59e4cbd7f45fa713250e4125e1",
+    "index.html": "f6c556f4898fe343493a47ae445e38e09efa5724cc41e7ddcd6220da097c5447",
+    "style.css": "464ab6f40977a378b5cbbeb398eb1b4b44a716f72d39fa8cb4ac2bf43689190f",
     "engine.mjs": "dc65dd8eac8e8a75325a97cc9f34389a045cc527fc9bff44bda9cc39e66b035f",
-    "app.mjs": "7de67303eca6db6fd315b72a4ccc4bf30243350ef30ece07f1dd6250027d7bad",
+    "app.mjs": "77ad37272582909df30d4540b8be28a1603698c83fa0a3ade52df7ced94321fc",
     "orchestrator.mjs": "2504aa495dda52de5b785e0a62fcaa0953f40b3f5db300cddc594504a149af0c"
   },
-  "downstreamBase": "5ae80768eac2ff4c0ef3b78fe881707b78b27e4a"
+  "downstreamBase": "0a97936054384b28477d871199cb33690be7129d"
 }
