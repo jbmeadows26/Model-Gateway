@@ -2,13 +2,13 @@
   "schema": "ea.standalone-gateway-release.v1",
   "upstream": "jbmeadows26/Power-Atlas",
   "sourceCommit": "d0b92e006a443e2001eb8cb1d1e0787636621c5a",
-  "transformation": "Add private-by-default bug report draft, downloadable report and explicit GitHub issue handoff; retain single-screen workspace.",
+  "transformation": "Account-first access directory, browser credential restrictions, OAuth recovery and verification, cancellation, stale report and provider policy stabilization.",
   "assets": {
-    "index.html": "727e32116e8af09352941747b7302f4f3a7fdf9acda7553db910af65e5770128",
+    "index.html": "2fc6a2ced0e50da8589d83fcdc18d1aeda3bebc2aef537aa6b49e06859dad53e",
     "style.css": "7760cd2a6a0b74498e91d6d7369a6cd3e01351bc995ddb5b590ad8bb4695373f",
-    "engine.mjs": "dc65dd8eac8e8a75325a97cc9f34389a045cc527fc9bff44bda9cc39e66b035f",
-    "app.mjs": "447c34e4e1a43c000c20c28216a219204260f5108bee22f9fa32dd5a4d9bf939",
-    "orchestrator.mjs": "2504aa495dda52de5b785e0a62fcaa0953f40b3f5db300cddc594504a149af0c"
+    "engine.mjs": "b7c18427ac98a7b249fde3d21b919b55df5b8893e2694181c4aaff94a0aaf62d",
+    "app.mjs": "ae3c18ff105e0983ef27d8fe3b8349a96c0696846180456e7da849e56a33c291",
+    "orchestrator.mjs": "0beaa04fdbf8d9c5e9ae9862cb8a45467cce9cd6146310004b0f00124590042d"
   },
-  "downstreamBase": "d81aa4d072a0be4e56a81184c9fbaf58e9bcc9d2"
+  "downstreamBase": "06861405a19140d80da968aba71d76393e6b31bb"
 }
