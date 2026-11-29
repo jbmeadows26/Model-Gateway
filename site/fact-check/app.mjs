@@ -4,6 +4,7 @@ const $=id=>document.getElementById(id);
 let available=[], report=null, original=null, busy=false, discovery=0;
 let signedKey="",signedUntil=0,authTimer=null,authPending=false,taskController=null,queryAuto=true;
 const oauthStorage="model-gateway.openrouter.pkce.v1";
+let recovery=null;
 const keyValue=()=>signedKey&&Date.now()<signedUntil?signedKey:$("key").value.trim();
 const base64url=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 function authUI(){
@@ -14,6 +15,9 @@ function authUI(){
  $("openrouter-login").disabled=authPending||busy;
  $("providers-open").textContent="Advanced";
  $("openrouter-manual").hidden=connected;
+ $("code-recovery").hidden=connected;
+ $("prepare-code").disabled=authPending||busy;
+ $("exchange-code").disabled=authPending||busy;
  $("openrouter-manage").hidden=!connected;
  if(connected){$("key").hidden=true;$("key").value="";$("openrouter-manual").setAttribute("aria-expanded","false");}
 }
@@ -21,6 +25,15 @@ function disconnect(){
  signedKey="";signedUntil=0;clearTimeout(authTimer);authTimer=null;authUI();
  $("progress").textContent="OpenRouter disconnected locally. Revoke the generated key at OpenRouter if desired.";
  void refreshCatalog();
+}
+function clearRecovery(){recovery=null;$("auth-code").value="";$("code-controls").hidden=true;$("code-provider").removeAttribute("href");}
+async function exchangeAuthorization(code,verifier){
+ const response=await fetch("https://openrouter.ai/api/v1/auth/keys",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code,code_verifier:verifier,code_challenge_method:"S256"}),credentials:"omit",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(15000)});
+ if(!response.ok)throw Error("Exchange failed");const data=await response.json();if(typeof data.key!=="string"||!data.key.trim()||data.key.length>1024)throw Error("Invalid key");
+ const check=await fetch("https://openrouter.ai/api/v1/key",{headers:{Authorization:"Bearer "+data.key},credentials:"omit",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(15000)});
+ if(!check.ok||!(await check.json()).data)throw Error("Credential verification failed");
+ signedKey=data.key;signedUntil=Date.now()+3600000;clearTimeout(authTimer);authTimer=setTimeout(disconnect,3600000);clearRecovery();
+ $("progress").textContent="OpenRouter connected · free-only routing enforced.";
 }
 async function signIn(){
  if(busy||authPending)return;
@@ -50,18 +63,32 @@ async function finishSignIn(){
   const pending=JSON.parse(stored||"null");
   const callback=new URL(location.href);callback.search="";callback.hash="";
   if(denied||codes.length!==1||states.length!==1||!pending||pending.state!==states[0]||pending.callback!==callback.href||!Number.isFinite(pending.created)||Date.now()-pending.created<0||Date.now()-pending.created>600000||! /^[A-Za-z0-9_-]{43}$/.test(pending.verifier)||!codes[0]||codes[0].length>2048)throw Error("Invalid authorization response");
-  const response=await fetch("https://openrouter.ai/api/v1/auth/keys",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code:codes[0],code_verifier:pending.verifier,code_challenge_method:"S256"}),credentials:"omit",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(15000)});
-  if(!response.ok)throw Error("Exchange failed");
-  const data=await response.json();
-  if(typeof data.key!=="string"||!data.key.trim()||data.key.length>1024)throw Error("Invalid key");
-  const check=await fetch("https://openrouter.ai/api/v1/key",{headers:{Authorization:"Bearer "+data.key},credentials:"omit",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(15000)});
-  if(!check.ok||!(await check.json()).data)throw Error("Credential verification failed");
-  signedKey=data.key;signedUntil=Date.now()+3600000;authTimer=setTimeout(disconnect,3600000);
-  $("progress").textContent="OpenRouter connected for this tab · free-only routing remains enforced.";
+  await exchangeAuthorization(codes[0],pending.verifier);
  }catch{$("progress").textContent="OpenRouter sign-in was not completed. Select OpenRouter to retry.";}
  finally{authPending=false;authUI();}
 }
 $("openrouter-login").addEventListener("click",signIn);
+$("prepare-code").addEventListener("click",async()=>{
+ if(busy||authPending||signedKey)return;
+ clearRecovery();authPending=true;authUI();
+ try{
+  const verifier=base64url(crypto.getRandomValues(new Uint8Array(32)));
+  const challenge=base64url(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier))));
+  const url=new URL("https://openrouter.ai/auth");
+  url.search=new URLSearchParams({code_challenge:challenge,code_challenge_method:"S256",key_label:"Model Gateway (free-only routing)",expiration:"1-hour"}).toString();
+  recovery={verifier,created:Date.now()};$("code-provider").href=url.href;$("code-controls").hidden=false;$("code-status").textContent="";
+ }catch{$("progress").textContent="Unable to prepare sign-in recovery.";}
+ finally{authPending=false;authUI();}
+});
+$("exchange-code").addEventListener("click",async()=>{
+ if(busy||authPending||signedKey)return;
+ const code=$("auth-code").value.trim(),pending=recovery;
+ if(!pending||Date.now()-pending.created>600000||!code||code.length>2048){$("code-status").textContent="Enter a valid one-time code before it expires, or prepare a new authorization.";return;}
+ clearRecovery();authPending=true;authUI();
+ try{await exchangeAuthorization(code,pending.verifier);$("provider-picker").close();}
+ catch{$("progress").textContent="Authorization was not accepted. Prepare a new sign-in code.";$("code-recovery").open=true;$("code-controls").hidden=false;$("code-provider").removeAttribute("href");$("code-status").textContent="Authorization failed. Prepare a new code.";}
+ finally{authPending=false;authUI();void refreshCatalog();}
+});
 $("openrouter-manual").addEventListener("click",()=>{const field=$("key");field.hidden=!field.hidden;$("openrouter-manual").setAttribute("aria-expanded",String(!field.hidden));if(!field.hidden)field.focus();else{field.value="";void refreshCatalog();}});
 
 const text=(tag,value,cls)=>{const el=document.createElement(tag);el.textContent=String(value??"Unavailable");if(cls)el.className=cls;return el;};
