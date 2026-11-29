@@ -61,7 +61,7 @@ try{
       return route.fulfill({json:{key:"oauth-fixture-key"},headers:{"access-control-allow-origin":"*"}});
     });
     await page.locator("#prompt").fill("");await page.locator("#providers-open").click();await page.locator("#openrouter-login").click();
-    await page.waitForFunction(()=>document.getElementById("openrouter-login")?.textContent==="Disconnect");await page.locator("#providers-open").click();await page.getByRole("button",{name:"Disconnect",exact:true}).waitFor();assert.equal(exchangeCount,1);
+    await page.locator("#openrouter-login").filter({hasText:"Disconnect"}).waitFor({state:"attached"});await page.locator("#providers-open").click();await page.getByRole("button",{name:"Disconnect",exact:true}).waitFor();assert.equal(exchangeCount,1);
     assert.equal(new URL(page.url()).searchParams.has("code"),false);
     assert.equal(await page.evaluate(()=>JSON.stringify({...sessionStorage,...localStorage}).includes("oauth-fixture-key")),false);
     assert.equal(await page.locator("#key").isVisible(),false);
