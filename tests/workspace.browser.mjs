@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {createServer} from "node:http";
 import {readFile} from "node:fs/promises";
 const server=createServer(async(req,res)=>{
- try{const p=req.url.split("?")[0];const f=p==="/"?"index.html":p.slice(1);if(!["index.html","style.css","app.mjs","engine.mjs"].includes(f))throw Error("missing");
+ try{const p=req.url.split("?")[0];const f=p==="/"?"index.html":p.slice(1);if(!["index.html","style.css","app.mjs","engine.mjs","orchestrator.mjs"].includes(f))throw Error("missing");
  res.setHeader("Content-Type",f.endsWith(".mjs")?"text/javascript":f.endsWith(".css")?"text/css":"text/html");
  res.end(await readFile(new URL("../site/fact-check/"+f,import.meta.url)));}catch{res.writeHead(404).end();}
 });
@@ -28,7 +28,7 @@ try{
     assert.ok(fits.height<=fits.viewH+1,JSON.stringify(fits));assert.ok(fits.width<=fits.viewW+1,JSON.stringify(fits));
     for(const id of ["key","groq-key","gemini-key","aihubmix-key","prompt","search","model-filter","export"])assert.ok(await page.locator("#"+id).isVisible(),id);
     await page.locator("#model-filter").fill("model-2");assert.equal(await page.locator("#models label:visible").count(),1);
-    await page.locator("#model-filter").fill("");for(let n=0;n<7;n++)await page.locator("#models input").nth(n).check({force:true}).catch(()=>{});
+    await page.locator("#model-filter").fill("");for(let n=0;n<7;n++){const cb=page.locator("#models input").nth(n);await cb.scrollIntoViewIfNeeded();await cb.click();}
     assert.equal(await page.locator("#models input:checked").count(),6);
     await page.locator("#models input").nth(1).uncheck();assert.equal(await page.locator("#selection-count").textContent(),"5 / 6 selected");
     await page.locator('input[value="fact-check"]').check();assert.ok(await page.locator("#review-settings").isVisible());
@@ -37,7 +37,7 @@ try{
     await page.locator("#consent").check();await page.locator("#search").click();
     await page.locator("#results").waitFor();assert.ok((await page.locator("#results").textContent()).includes("Fixture answer"));
     assert.equal(await page.locator("#key").inputValue(),"");assert.equal(await page.locator("#consent").isChecked(),false);assert.equal(await page.locator("#export").isEnabled(),true);
-    assert.deepEqual(errors,[]);await page.close();
+    await page.locator('input[value="deliver"]').check();await page.locator("#prompt").fill("const x = 1;");await page.locator("#search").click();await page.getByText("deliver · prepared-not-delivered").waitFor();assert.ok((await page.locator("#results").textContent()).includes("No external delivery"));assert.deepEqual(errors,[]);await page.close();
    }
   }finally{await browser.close();}
  }

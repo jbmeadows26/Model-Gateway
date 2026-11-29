@@ -2,12 +2,13 @@
   "schema": "ea.standalone-gateway-release.v1",
   "upstream": "jbmeadows26/Power-Atlas",
   "sourceCommit": "d0b92e006a443e2001eb8cb1d1e0787636621c5a",
-  "transformation": "Reviewed downstream Model-Gateway provider expansion and single-screen workspace redesign; engine unchanged; exact asset hashes generated from release contents.",
+  "transformation": "Reviewed downstream orchestration expansion, single-screen workspace; original free inference engine unchanged; exact asset hashes.",
   "assets": {
-    "index.html": "cbbaaa31167924c502e2ef6c8ad8252e28d885af23e60a47231c936f566cf219",
-    "style.css": "44031c0e3bc0beff20b92fbd7633d64b42f81eeb4afcd997549ee1a7500cdaa6",
+    "index.html": "aacee174906633b0c9c75778babe9a9c62436d7bfe2b0042c7156ad6b7dbb446",
+    "style.css": "95c27e643237da70f9205579cddced0f818dbb1854ad5145deb5902fd4a8e709",
     "engine.mjs": "1f0cb8ac4f604faef31ae85584bd9c3f3c5307ae3fcb326522583c33d6df9618",
-    "app.mjs": "e6008d810a9c828da792428705d2654900f0fadadf270de816450dbee9940c5b"
+    "app.mjs": "39e9c8e1390c08f9232f147b97ea202ea758b14c227b2242d48032367e1ac3be",
+    "orchestrator.mjs": "7afce4986655aa5e90adf1dc7bb4f6c3f22814ba132db521ef503dc3042269cc"
   },
-  "downstreamBase": "6acba1656219d24e3e7ba098d8c2d9ec169cc0a8"
+  "downstreamBase": "3da6fa77cb48884d69eb525cb0fa418a564e6cfc"
 }
