@@ -2,13 +2,13 @@
   "schema": "ea.standalone-gateway-release.v1",
   "upstream": "jbmeadows26/Power-Atlas",
   "sourceCommit": "d0b92e006a443e2001eb8cb1d1e0787636621c5a",
-  "transformation": "Remove consumer redirects; expose eligible free-model routes and actual local ChatGPT subscription adapter; strengthen primary viewport tests.",
+  "transformation": "Remove consumer redirects; expose eligible free-model routes and actual local ChatGPT subscription adapter; strengthen primary viewport tests. Reserve short landscape action row.",
   "assets": {
     "index.html": "f08c4905d8e469fa7bfa7d86b299e338fd8c293036f3a413238d3c08e918b1c9",
-    "style.css": "91b6d29ab176863a784cc443db5f1f9a8bbb583fca6271cf0f05e62e11cae9de",
+    "style.css": "14f6bb3399ef19c5d4ccbfa4e79befee54856412cd5a6bb8ba60a3cf56ec1ab3",
     "engine.mjs": "6074283a47473e57fdff71f9e9c95cd3f14664a785ecb61b83c1755e4a7042d6",
     "app.mjs": "67d1a09ebdca1208038f2f703ab79bd6307e073fdf38e281e77d749c57b5c7d4",
     "orchestrator.mjs": "7b2ff3b02be3faa2b6063d5b791cfe2ea1669d491cf2cc2fb1e13cdb7f1b9a67"
   },
-  "downstreamBase": "7ca239fb3b968a3e8d37cdd63b28bc1e6c8ebf37"
+  "downstreamBase": "0f4872d02668b4d8f3ac386519094c25f14643fa"
 }
