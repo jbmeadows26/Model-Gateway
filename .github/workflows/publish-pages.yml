@@ -27,7 +27,8 @@ jobs:
           node --check site/fact-check/orchestrator.mjs
           node --check scripts/gateway-task.mjs
           node --check scripts/check-patch.mjs
-          node --test tests/fact-check.test.mjs tests/orchestrator.test.mjs tests/gateway-task.test.mjs
+          node --check scripts/local-chatgpt.mjs
+          node --test tests/fact-check.test.mjs tests/orchestrator.test.mjs tests/gateway-task.test.mjs tests/local-chatgpt.test.mjs
       - name: Install browser QA dependencies
         run: |
           npm install --no-save --package-lock=false playwright@1.51.1
