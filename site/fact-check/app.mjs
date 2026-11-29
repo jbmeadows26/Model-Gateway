@@ -1,8 +1,8 @@
 import {discoverProviders,run,MAX_MODELS} from "./engine.mjs";
-import {MODES,orchestrate,handoff,workflowDefaults,WORKFLOW_ROLES} from "./orchestrator.mjs";
+import {MODES,orchestrate,handoff,workflowDefaults,WORKFLOW_ROLES,inspect} from "./orchestrator.mjs";
 const $=id=>document.getElementById(id);
 let available=[], report=null, original=null, busy=false, discovery=0;
-let signedKey="",signedUntil=0,authTimer=null,authPending=false;
+let signedKey="",signedUntil=0,authTimer=null,authPending=false,taskController=null,queryAuto=true;
 const oauthStorage="model-gateway.openrouter.pkce.v1";
 const keyValue=()=>signedKey&&Date.now()<signedUntil?signedKey:$("key").value.trim();
 const base64url=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
@@ -10,6 +10,7 @@ function authUI(){
  const connected=Boolean(signedKey&&Date.now()<signedUntil);
  $("openrouter-login").textContent=authPending?"Connecting…":connected?"Disconnect":"Sign in ↗";
  $("openrouter-login").disabled=authPending||busy;
+ $("providers-open").textContent=connected?"Connected":"Connect";
  $("openrouter-manual").hidden=connected;
  $("openrouter-manage").hidden=!connected;
  if(connected){$("key").hidden=true;$("key").value="";$("openrouter-manual").setAttribute("aria-expanded","false");}
@@ -37,7 +38,7 @@ async function signIn(){
 }
 async function finishSignIn(){
  const url=new URL(location.href),codes=url.searchParams.getAll("code"),states=url.searchParams.getAll("state");
- if(!codes.length&&!url.searchParams.has("error"))return;
+ if(!codes.length&&!url.searchParams.has("error")&&!url.searchParams.has("state")){try{if(sessionStorage.getItem(oauthStorage)){sessionStorage.removeItem(oauthStorage);$("progress").textContent="Sign-in interrupted. Open Connect and retry.";}}catch{}return;}
  const denied=url.searchParams.has("error");
  for(const name of ["code","state","error","error_description"])url.searchParams.delete(name);
  history.replaceState(null,"",url.pathname+url.search+url.hash);
@@ -51,6 +52,8 @@ async function finishSignIn(){
   if(!response.ok)throw Error("Exchange failed");
   const data=await response.json();
   if(typeof data.key!=="string"||!data.key.trim()||data.key.length>1024)throw Error("Invalid key");
+  const check=await fetch("https://openrouter.ai/api/v1/key",{headers:{Authorization:"Bearer "+data.key},credentials:"omit",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(15000)});
+  if(!check.ok||!(await check.json()).data)throw Error("Credential verification failed");
   signedKey=data.key;signedUntil=Date.now()+3600000;authTimer=setTimeout(disconnect,3600000);
   $("progress").textContent="OpenRouter connected for this tab · free-only routing remains enforced.";
  }catch{$("progress").textContent="OpenRouter sign-in was not completed. Sign in again or use a manual key.";}
@@ -62,13 +65,13 @@ $("openrouter-manual").addEventListener("click",()=>{const field=$("key");field.
 const text=(tag,value,cls)=>{const el=document.createElement(tag);el.textContent=String(value??"Unavailable");if(cls)el.className=cls;return el;};
 const mode=()=>document.querySelector("input[name=mode]:checked").value;
 const selected=()=>Array.from($("models").querySelectorAll("input:checked"),x=>x.value);
-const session=()=>({groq:{key:$("groq-key").value.trim(),confirmed:$("groq-free").checked},gemini:{key:$("gemini-key").value.trim(),confirmed:$("gemini-free").checked},aihubmix:{key:$("aihubmix-key").value.trim(),confirmed:$("aihubmix-free").checked},allowTraining:$("allow-training").checked});
+const session=()=>({allowTraining:$("allow-training").checked});
 const providerSummary=states=>Object.entries(states).map(([p,s])=>p+": "+s).join(" · ");
 function showStates(states){
  for(const p of ["openrouter","groq","gemini","aihubmix"]){
-  const el=$("state-"+p),state=states[p]||"not-configured";
+  const el=$("state-"+p),state=p!=="openrouter"?"browser-disabled":states[p]||"not-configured";
   el.dataset.state=state;
-  el.textContent=state==="listed"?(p==="openrouter"?(keyValue()?(signedKey?"Signed in · free routes":"Key entered · free routes"):"Listed · sign in needed"):"Listed · free candidate"):state==="not-configured"?"Not configured":state==="no-eligible-models"?"No eligible models":state==="discovering"?"Discovering":"Unavailable";
+  el.textContent=state==="browser-disabled"?(p==="gemini"?"OAuth setup pending":"Local runner only"):state==="listed"?(p==="openrouter"?(keyValue()?(signedKey?"Signed in · free routes":"Key entered · free routes"):"Listed · sign in needed"):"Listed · free candidate"):state==="not-configured"?"Not configured":state==="no-eligible-models"?"No eligible models":state==="discovering"?"Discovering":"Unavailable";
  }
 }
 function updateCount(){const ids=selected(),count=ids.length;$("selection-count").textContent=count+" / "+MAX_MODELS+" selected";$("picker-count").textContent=count+" of "+MAX_MODELS+" selected";$("model-summary").textContent=count?count+" selected":"Choose up to 6";const names=ids.map(id=>available.find(m=>m.id===id)?.name||id);$("selected-names").textContent=names.join(" · ");$("selected-names").hidden=!count||["deliver","automate","workflow"].includes(mode());}
@@ -123,9 +126,12 @@ function setMode(){
  $("search").disabled=busy||(!local&&$("load").disabled);
 
  $("review-settings").hidden=mode()!=="fact-check";
- if(mode()==="fact-check"&&!$("query").value&&$("prompt").value.length<=250)$("query").value=$("prompt").value;
+ if(mode()==="fact-check"&&queryAuto)syncQuery();
  updateReviewer();
 }
+function syncQuery(){const p=$("prompt").value.trim();$("query").value=p.length<=250?p:"";}
+$("prompt").addEventListener("input",()=>{if(queryAuto)syncQuery();});
+$("query").addEventListener("input",()=>{queryAuto=!$("query").value.trim();if(queryAuto)syncQuery();});
 document.querySelectorAll("input[name=mode]").forEach(x=>x.addEventListener("change",setMode));
 function renderCatalog(found){
  const prior=new Set(selected());available=found.models;$("models").replaceChildren();
@@ -203,20 +209,24 @@ function render(r){
 }
 $("search").addEventListener("click",async()=>{
  if(busy||authPending||$("search").disabled)return;busy=true;++discovery;
- const controls=[...document.querySelectorAll("input,textarea,select,button")];controls.forEach(x=>x.disabled=true);
+ taskController=new AbortController();const signal=taskController.signal;
+ const taskFetch=(url,opts={})=>signal.aborted?Promise.reject(new DOMException("Cancelled","AbortError")):fetch(url,{...opts,signal:opts.signal?AbortSignal.any([signal,opts.signal]):signal});
+ report=null;$("results").replaceChildren();$("results").hidden=true;$("empty-state").hidden=false;$("export").disabled=true;
+ const controls=[...document.querySelectorAll("input,textarea,select,button")].map(x=>[x,x.disabled]);controls.forEach(([x])=>x.disabled=true);$("cancel").hidden=false;$("cancel").disabled=false;
  $("progress").textContent="Preparing task…";
  const p=$("prompt").value, m=mode();
  try{
    // Refresh prices immediately before hosted dispatch.
    const active=session(),models=selected(),local=["deliver","automate"].includes(m)||(m==="examine"&&!models.length);
-   if(!local){const found=await discoverProviders(active);available=found.models;$("catalog-status").textContent=providerSummary(found.states);showStates(found.states);}
-   const config={session:active,prompt:p,models,mode:m,available,key:keyValue(),consent:$("consent").checked,query:$("query").value,reviewer:$("reviewer").value,original:m==="fact-check"&&original?.prompt===p?original:null,target:$("target").value,destination:$("destination").value,shareCandidate:m==="workflow"?$("workflow-share").checked:$("share-candidate").checked,workflow:m==="workflow"?workflowConfig():undefined};
-   report=await (MODES.includes(m)?orchestrate:run)(config,fetch,s=>$("progress").textContent=s);
+   if(!local){if(inspect(p).findings.some(f=>f.rule==="possible-secret"))throw Error("Possible embedded credential. Remove it before hosted processing.");const found=await discoverProviders(active,taskFetch);if(signal.aborted)throw Error("Task cancelled");available=found.models;$("catalog-status").textContent=providerSummary(found.states);showStates(found.states);}
+   const config={signal,session:active,prompt:p,models,mode:m,available,key:keyValue(),consent:$("consent").checked,query:$("query").value,reviewer:$("reviewer").value,original:m==="fact-check"&&original?.prompt===p?original:null,target:$("target").value,destination:$("destination").value,shareCandidate:m==="workflow"?$("workflow-share").checked:$("share-candidate").checked,workflow:m==="workflow"?workflowConfig():undefined};
+   report=await (MODES.includes(m)?orchestrate:run)(config,taskFetch,s=>{if(!signal.aborted)$("progress").textContent=s;});
    if(m==="answer"){const first=report.answers.find(a=>a.status==="answered");original=first?{prompt:p,model:first.requestedModel,answer:first.answer}:null;}
-   render(report);$("export").textContent=report.schema==="model-gateway.task.v1"?"Download handoff":"Download results";$("progress").textContent=MODES.includes(m)?"Task recorded · "+report.status:"Complete. Review evidence limitations and all raw answers.";
- }catch(e){$("progress").textContent=e.message||"Search unavailable";}
- finally{busy=false;controls.forEach(x=>x.disabled=false);authUI();renderWorkflow();for(const id of ["key","groq-key","gemini-key","aihubmix-key"])$(id).value="";for(const id of ["consent","groq-free","gemini-free","aihubmix-free","allow-training","share-candidate","workflow-share"])$(id).checked=false;$("export").disabled=!report;void refreshCatalog();}
+   render(report);$("export").textContent=report.schema==="model-gateway.task.v1"?"Download handoff":"Download results";$("progress").textContent=signal.aborted?"Cancelled · partial report retained":MODES.includes(m)?"Task recorded · "+report.status:report.status==="blocked-provider-policy"?"Provider policy blocked task":report.answers.every(a=>a.status==="answered")?"Responses complete · review limitations":"Incomplete responses · review errors";
+ }catch(e){$("progress").textContent=signal.aborted?"Task cancelled":e.message||"Search unavailable";}
+ finally{busy=false;taskController=null;controls.forEach(([x,disabled])=>x.disabled=disabled);$("cancel").hidden=true;$("cancel").disabled=true;authUI();renderWorkflow();const local=["deliver","automate"].includes(m)||(m==="examine"&&!selected().length);if(!local){$("key").value="";for(const id of ["consent","allow-training","share-candidate","workflow-share"])$(id).checked=false;}$("export").disabled=!report;void refreshCatalog();}
 });
+$("cancel").onclick=()=>{if(taskController){taskController.abort();$("cancel").disabled=true;$("progress").textContent="Cancelling… already submitted requests may finish at the provider.";}};
 $("export").addEventListener("click",()=>{
  if(!report)return;
  const url=URL.createObjectURL(new Blob([JSON.stringify(report.schema==="model-gateway.task.v1"?handoff(report):report,null,2)],{type:"application/json"}));
@@ -253,4 +263,6 @@ $("bug-download").onclick=()=>{
 };
 
 setMode();
+authUI();
+window.addEventListener("pageshow",e=>{if(e.persisted){authPending=false;authUI();void finishSignIn().finally(()=>refreshCatalog());}});
 void finishSignIn().finally(()=>refreshCatalog());
