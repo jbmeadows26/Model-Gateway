@@ -23,3 +23,29 @@ test("review needs explicit consent; incomplete candidate stops pipeline",async(
  assert.equal(inspect('password = "fake-secret-value"').findings[0].rule,"possible-secret");
  await assert.rejects(orchestrate({...cfg,mode:"examine",prompt:'password = "fake-secret-value"'},noNetwork));
 });
+
+const automatic=(kind="answer")=>({mode:"automatic",kind,strategy:"balanced",failover:true});
+test("automatic routing uses one eligible model for answer; no credentials in report",async()=>{
+ let calls=0;const r=await orchestrate({...cfg,mode:"workflow",workflow:automatic()},async(url,opt)=>{calls++;return reply(JSON.parse(opt.body).model,"done");});
+ assert.equal(calls,1);assert.equal(r.status,"review-required");assert.equal(r.workflow.mode,"automatic");assert.ok(!JSON.stringify(handoff(r)).includes("session-secret"));
+});
+test("manual stages respect exact assignments and dependency input",async()=>{
+ const calls=[];const workflow={mode:"manual",kind:"engineering",strategy:"balanced",steps:[{id:"s1",role:"develop",model:ids[1],dependsOn:[]},{id:"s2",role:"review",model:ids[0],dependsOn:["s1"]}]};
+ const r=await orchestrate({...cfg,mode:"workflow",workflow},async(url,opt)=>{const b=JSON.parse(opt.body);calls.push(b);return reply(b.model,calls.length===1?"candidate":"review");});
+ assert.deepEqual(calls.map(c=>c.model),[ids[1],ids[0]]);assert.match(calls[1].messages[0].content,/candidate/);assert.equal(r.validation,"not-executed");
+ await assert.rejects(orchestrate({...cfg,mode:"workflow",workflow,shareCandidate:false},noNetwork));
+});
+test("automatic engineering blocks dependent review when candidate fails",async()=>{
+ let calls=0;const r=await orchestrate({...cfg,mode:"workflow",workflow:automatic("engineering")},async(url,opt)=>{calls++;return reply(JSON.parse(opt.body).model,"partial","length");});
+ assert.equal(calls,1);assert.equal(r.status,"incomplete-workflow");assert.equal(r.stages[1].status,"blocked-dependency-or-policy");
+});
+test("manual invalid or unavailable route never substitutes",async()=>{
+ const workflow={mode:"manual",kind:"answer",strategy:"balanced",steps:[{id:"s1",role:"answer",model:"other/model:free",dependsOn:[]}]};
+ const r=await orchestrate({...cfg,mode:"workflow",workflow},noNetwork);assert.equal(r.stages[0].status,"blocked-no-eligible-model");
+ await assert.rejects(orchestrate({...cfg,mode:"workflow",workflow:{...workflow,steps:[{...workflow.steps[0],model:"auto"}]}},noNetwork));
+});
+test("hybrid failover uses only authorized alternate provider on quota failure",async()=>{
+ const direct="groq::openai/gpt-oss-20b";const available=[{id:ids[0],pricing:{prompt:"0",completion:"0",request:"0"}},{id:direct,provider:"groq"}];
+ const calls=[];const r=await orchestrate({...cfg,mode:"workflow",available,session:{groq:{key:"direct-key",confirmed:true}},workflow:automatic()},async(url,opt)=>{const b=JSON.parse(opt.body);calls.push(b.model);if(calls.length===1)return new Response("quota",{status:429});return reply(b.model,"done");});
+ assert.equal(calls.length,2);assert.equal(r.status,"review-required");
+});

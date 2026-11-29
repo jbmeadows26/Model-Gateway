@@ -140,7 +140,7 @@ export async function ask(model,messages,key,fetcher=fetch,tokens=1200,session={
     if(raw.usage?.cost!=null&&!isZero(raw.usage.cost)) throw new Error("Unexpected reported cost");
     if(result.model!==model) throw new Error("Returned model identity differs from requested model");
     if(!result.answer?.trim()) throw new Error("Empty answer");
-    result.status=result.finishReason==="length"?"truncated":"answered";
+    result.status=result.finishReason==="length"?"truncated":result.finishReason==="stop"?"answered":"incomplete";
   } catch(e) {
     result.reason=e instanceof Error&&/^(HTTP \d+|Unexpected reported cost|Returned model identity differs from requested model|Empty answer|Response exceeds limit)$/.test(e.message)?e.message:"Network, timeout, or invalid response";
   }

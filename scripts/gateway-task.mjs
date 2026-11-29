@@ -2,17 +2,18 @@ import {readFile,writeFile,realpath,stat} from "node:fs/promises";
 import {resolve,relative,isAbsolute} from "node:path";
 import {pathToFileURL} from "node:url";
 import {discoverProviders,run} from "../site/fact-check/engine.mjs";
-import {orchestrate,MODES,handoff,inspect} from "../site/fact-check/orchestrator.mjs";
+import {orchestrate,MODES,handoff,inspect,normalizeWorkflow} from "../site/fact-check/orchestrator.mjs";
 export function configuration(raw,env={}){
  if(!raw||typeof raw!=="object"||!["answer","fact-check",...MODES].includes(raw.mode)||typeof raw.prompt!=="string"||!raw.prompt.trim()||raw.prompt.length>12000)throw Error("Invalid task configuration");
  const models=raw.models??[];
+ const workflow=raw.mode==="workflow"?normalizeWorkflow(raw.workflow):undefined;
  if(!Array.isArray(models)||models.some(x=>typeof x!=="string")||models.length>6||new Set(models).size!==models.length)throw Error("Invalid explicit model IDs");
  const local=["deliver","automate"].includes(raw.mode)||(raw.mode==="examine"&&!models.length);
  if(!local&&raw.allowHosted!==true)throw Error("Hosted processing requires allowHosted: true");
  if(!local&&inspect(raw.prompt).findings.some(f=>f.rule==="possible-secret"))throw Error("Possible credential in task; remove before hosted execution");
  if(env.GATEWAY_PUBLIC_ARTIFACT==="1"&&raw.allowArtifactPublication!==true)throw Error("Public artifact publication requires explicit approval");
  const direct=(p)=>({key:env["GATEWAY_"+p+"_KEY"]||"",confirmed:env["GATEWAY_"+p+"_FREE"]==="1"});
- return {local,config:{mode:raw.mode,prompt:raw.prompt,models,consent:raw.allowHosted===true,shareCandidate:raw.shareCandidate===true,query:raw.query,reviewer:raw.reviewer,target:raw.target,destination:raw.destination,key:env.GATEWAY_OPENROUTER_KEY||"",session:{groq:direct("GROQ"),gemini:direct("GEMINI"),aihubmix:direct("AIHUBMIX"),allowTraining:false}}};
+ return {local,config:{mode:raw.mode,prompt:raw.prompt,models,workflow,consent:raw.allowHosted===true,shareCandidate:raw.shareCandidate===true,query:raw.query,reviewer:raw.reviewer,target:raw.target,destination:raw.destination,key:env.GATEWAY_OPENROUTER_KEY||"",session:{groq:direct("GROQ"),gemini:direct("GEMINI"),aihubmix:direct("AIHUBMIX"),allowTraining:false}}};
 }
 export async function execute(raw,env={},fetcher=fetch){
  const {local,config}=configuration(raw,env);
