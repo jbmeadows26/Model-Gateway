@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: free-model-gateway-pages-${{ github.event_name }}
+  group: free-model-gateway-pages-${{ github.event_name == 'pull_request' && github.ref || 'production' }}
   cancel-in-progress: false
 jobs:
   build:
@@ -45,15 +45,15 @@ jobs:
           (out / ".nojekyll").touch()
           PY
       - name: Configure independent Pages
-        if: github.repository == 'jbmeadows26/Model-Gateway' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+        if: github.repository == 'jbmeadows26/Model-Gateway' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/configure-pages@v5
       - name: Upload standalone Pages artifact
-        if: github.repository == 'jbmeadows26/Model-Gateway' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+        if: github.repository == 'jbmeadows26/Model-Gateway' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
         with:
           path: public-release
   deploy:
-    if: github.repository == 'jbmeadows26/Model-Gateway' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: build
     permissions:
       pages: write
