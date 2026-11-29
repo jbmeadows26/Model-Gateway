@@ -1,0 +1,42 @@
+name: Execute approved free-only gateway task
+on:
+  workflow_dispatch:
+    inputs:
+      task_path:
+        description: "Committed public task JSON under .gateway/tasks/ (no private code or credentials)"
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: free-gateway-task
+  cancel-in-progress: false
+jobs:
+  execute:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Execute approved task (no repository writes)
+        env:
+          TASK_PATH: ${{ inputs.task_path }}
+          GATEWAY_PUBLIC_ARTIFACT: '1'
+          GATEWAY_OPENROUTER_KEY: ${{ secrets.GATEWAY_OPENROUTER_KEY }}
+          GATEWAY_GROQ_KEY: ${{ secrets.GATEWAY_GROQ_KEY }}
+          GATEWAY_GROQ_FREE: ${{ vars.GATEWAY_GROQ_FREE }}
+          GATEWAY_GEMINI_KEY: ${{ secrets.GATEWAY_GEMINI_KEY }}
+          GATEWAY_GEMINI_FREE: ${{ vars.GATEWAY_GEMINI_FREE }}
+          GATEWAY_AIHUBMIX_KEY: ${{ secrets.GATEWAY_AIHUBMIX_KEY }}
+          GATEWAY_AIHUBMIX_FREE: ${{ vars.GATEWAY_AIHUBMIX_FREE }}
+        run: node scripts/gateway-task.mjs "$TASK_PATH" gateway-report.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gateway-task-report
+          path: gateway-report.json
+          retention-days: 1
