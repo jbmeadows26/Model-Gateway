@@ -2,13 +2,13 @@
   "schema": "ea.standalone-gateway-release.v1",
   "upstream": "jbmeadows26/Power-Atlas",
   "sourceCommit": "d0b92e006a443e2001eb8cb1d1e0787636621c5a",
-  "transformation": "Provider sign-in with OpenRouter OAuth PKCE; independent workspace and exact asset hashes.",
+  "transformation": "Fix workspace consent scrollport and strengthen provider login browser verification.",
   "assets": {
-    "index.html": "f6c556f4898fe343493a47ae445e38e09efa5724cc41e7ddcd6220da097c5447",
-    "style.css": "464ab6f40977a378b5cbbeb398eb1b4b44a716f72d39fa8cb4ac2bf43689190f",
+    "index.html": "ff005234bc817dd66cac1a3814b948e86aa183516b6e02df2e7a1ec04b4440e6",
+    "style.css": "4287f2c44caf5b43e5a48f435a9f3de8b3afcd6c1f0bd5432327aa013aa1b847",
     "engine.mjs": "dc65dd8eac8e8a75325a97cc9f34389a045cc527fc9bff44bda9cc39e66b035f",
     "app.mjs": "77ad37272582909df30d4540b8be28a1603698c83fa0a3ade52df7ced94321fc",
     "orchestrator.mjs": "2504aa495dda52de5b785e0a62fcaa0953f40b3f5db300cddc594504a149af0c"
   },
-  "downstreamBase": "0a97936054384b28477d871199cb33690be7129d"
+  "downstreamBase": "f93b128f48b96d33cb49d0dab702f54bede60014"
 }
