@@ -2,13 +2,13 @@
   "schema": "ea.standalone-gateway-release.v1",
   "upstream": "jbmeadows26/Power-Atlas",
   "sourceCommit": "d0b92e006a443e2001eb8cb1d1e0787636621c5a",
-  "transformation": "Single-screen workspace with accessible model, provider and task configuration dialogs; explicit action labels and strengthened browser QA.",
+  "transformation": "Add private-by-default bug report draft, downloadable report and explicit GitHub issue handoff; retain single-screen workspace.",
   "assets": {
-    "index.html": "ec2b7afee5b37700266f958633103d7d4c814a078aabc1069e5e55a3da83fa9a",
-    "style.css": "a2d6019cc88a5093c4b008a17f41248df5a33b09c202027367aed84532f24292",
+    "index.html": "727e32116e8af09352941747b7302f4f3a7fdf9acda7553db910af65e5770128",
+    "style.css": "7760cd2a6a0b74498e91d6d7369a6cd3e01351bc995ddb5b590ad8bb4695373f",
     "engine.mjs": "dc65dd8eac8e8a75325a97cc9f34389a045cc527fc9bff44bda9cc39e66b035f",
-    "app.mjs": "01b66d80b595f02836221d52b92b283a9d4bae08a46186c6cd4882c5387b5eba",
+    "app.mjs": "447c34e4e1a43c000c20c28216a219204260f5108bee22f9fa32dd5a4d9bf939",
     "orchestrator.mjs": "2504aa495dda52de5b785e0a62fcaa0953f40b3f5db300cddc594504a149af0c"
   },
-  "downstreamBase": "b07416de687474ea032558736727a4dec768b8c9"
+  "downstreamBase": "d81aa4d072a0be4e56a81184c9fbaf58e9bcc9d2"
 }

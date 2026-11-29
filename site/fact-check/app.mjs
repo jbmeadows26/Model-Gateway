@@ -227,5 +227,30 @@ $("pick-models").onclick=()=>showDialog("model-picker");
 $("providers-open").onclick=()=>showDialog("provider-picker");
 $("settings-open").onclick=()=>showDialog("task-settings");
 document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>$(b.dataset.close).close());
+
+// Bug reports are local drafts. Only explicitly entered text and opt-in coarse diagnostics are included.
+const bugIssueBase="https://github.com/jbmeadows26/Model-Gateway/issues/new";
+function bugDraft(){
+ const description=$("bug-description").value.trim(),area=$("bug-area").value;
+ const browser=/Firefox\//.test(navigator.userAgent)?"Firefox":/Edg\//.test(navigator.userAgent)?"Edge":/Chrome\//.test(navigator.userAgent)?"Chromium":/Safari\//.test(navigator.userAgent)?"Safari/WebKit":"Other";
+ const body=["## Area",area,"","## What happened",description||"(Describe the issue)","","## Diagnostics",$("bug-diagnostics").checked?"Browser family: "+browser+"\\nViewport: "+innerWidth+" × "+innerHeight:"Not included"].join("\\n").replaceAll("\\n","\n");
+ return {title:"Bug: "+area,body,valid:Boolean(description)};
+}
+function updateBug(){
+ const draft=bugDraft();$("bug-preview").value=draft.body;
+ const link=$("bug-submit");
+ link.href=draft.valid?bugIssueBase+"?"+new URLSearchParams({title:draft.title,body:draft.body}):bugIssueBase;
+ link.setAttribute("aria-disabled",String(!draft.valid));link.tabIndex=draft.valid?0:-1;$("bug-download").disabled=!draft.valid;
+}
+$("bug-open").onclick=()=>{updateBug();showDialog("bug-picker");};
+for(const id of ["bug-area","bug-description","bug-diagnostics"])$(id).addEventListener("input",updateBug);
+$("bug-submit").addEventListener("click",e=>{if(!bugDraft().valid)e.preventDefault();});
+$("bug-download").onclick=()=>{
+ const d=bugDraft();if(!d.valid)return;
+ const url=URL.createObjectURL(new Blob([d.title+"\n\n"+d.body+"\n"],{type:"text/plain;charset=utf-8"}));
+ const link=document.createElement("a");link.href=url;link.download="model-gateway-bug-report.txt";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ $("bug-status").textContent="Report prepared for download. No report has been submitted.";
+};
+
 setMode();
 void finishSignIn().finally(()=>refreshCatalog());
