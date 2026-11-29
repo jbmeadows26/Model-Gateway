@@ -1,0 +1,44 @@
+import { chromium, webkit } from "playwright";
+import assert from "node:assert/strict";
+import {createServer} from "node:http";
+import {readFile} from "node:fs/promises";
+const server=createServer(async(req,res)=>{
+ try{const p=req.url.split("?")[0];const f=p==="/"?"index.html":p.slice(1);if(!["index.html","style.css","app.mjs","engine.mjs"].includes(f))throw Error("missing");
+ res.setHeader("Content-Type",f.endsWith(".mjs")?"text/javascript":f.endsWith(".css")?"text/css":"text/html");
+ res.end(await readFile(new URL("../site/fact-check/"+f,import.meta.url)));}catch{res.writeHead(404).end();}
+});
+await new Promise(r=>server.listen(0,"127.0.0.1",r));
+const url="http://127.0.0.1:"+server.address().port;
+try{
+ for(const engine of [chromium,webkit]){
+  const browser=await engine.launch();
+  try{
+   for(const viewport of [{width:1280,height:800},{width:390,height:844},{width:320,height:568}]){
+    const page=await browser.newPage({viewport});
+    const errors=[];page.on("pageerror",e=>errors.push(e.message));
+    await page.route("https://openrouter.ai/api/v1/models",r=>r.fulfill({json:{data:[1,2,3,4,5,6,7].map(n=>({id:"test/model-"+n+":free",name:"Fixture "+n,pricing:{prompt:"0",completion:"0",request:"0"},architecture:{input_modalities:["text"],output_modalities:["text"]}}))},headers:{"access-control-allow-origin":"*"}}));
+    await page.route("https://openrouter.ai/api/v1/chat/completions",async r=>{
+     if(r.request().method()==="OPTIONS")return r.fulfill({status:204,headers:{"access-control-allow-origin":"*","access-control-allow-headers":"*","access-control-allow-methods":"POST, OPTIONS"}});
+     const body=r.request().postDataJSON();assert.equal(body.provider.max_price.prompt,0);assert.equal(body.provider.allow_fallbacks,false);
+     return r.fulfill({json:{model:body.model,usage:{cost:0},choices:[{finish_reason:"stop",message:{content:"Fixture answer"}}]},headers:{"access-control-allow-origin":"*"}});
+    });
+    await page.goto(url);await page.locator("#models input").first().waitFor();
+    assert.equal(await page.locator("#models input").count(),7);
+    const fits=await page.evaluate(()=>({height:document.documentElement.scrollHeight,width:document.documentElement.scrollWidth,viewH:innerHeight,viewW:innerWidth}));
+    assert.ok(fits.height<=fits.viewH+1,JSON.stringify(fits));assert.ok(fits.width<=fits.viewW+1,JSON.stringify(fits));
+    for(const id of ["key","groq-key","gemini-key","aihubmix-key","prompt","search","model-filter","export"])assert.ok(await page.locator("#"+id).isVisible(),id);
+    await page.locator("#model-filter").fill("model-2");assert.equal(await page.locator("#models label:visible").count(),1);
+    await page.locator("#model-filter").fill("");for(let n=0;n<7;n++)await page.locator("#models input").nth(n).check({force:true}).catch(()=>{});
+    assert.equal(await page.locator("#models input:checked").count(),6);
+    await page.locator("#models input").nth(1).uncheck();assert.equal(await page.locator("#selection-count").textContent(),"5 / 6 selected");
+    await page.locator('input[value="fact-check"]').check();assert.ok(await page.locator("#review-settings").isVisible());
+    await page.locator('input[value="answer"]').check();assert.equal(await page.locator("#review-settings").isVisible(),false);
+    await page.locator("#key").fill("fixture-only");await page.locator("#prompt").fill("Test question");
+    await page.locator("#consent").check();await page.locator("#search").click();
+    await page.locator("#results").waitFor();assert.ok((await page.locator("#results").textContent()).includes("Fixture answer"));
+    assert.equal(await page.locator("#key").inputValue(),"");assert.equal(await page.locator("#consent").isChecked(),false);assert.equal(await page.locator("#export").isEnabled(),true);
+    assert.deepEqual(errors,[]);await page.close();
+   }
+  }finally{await browser.close();}
+ }
+}finally{server.close();}

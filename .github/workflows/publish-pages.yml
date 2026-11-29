@@ -12,7 +12,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,6 +25,12 @@ jobs:
           node --check site/fact-check/engine.mjs
           node --check site/fact-check/app.mjs
           node --test tests/fact-check.test.mjs
+      - name: Install browser QA dependencies
+        run: |
+          npm install --no-save --package-lock=false playwright@1.51.1
+          npx playwright install --with-deps chromium webkit
+      - name: Verify single-screen workspace on desktop and mobile
+        run: node tests/workspace.browser.mjs
       - name: Verify packaged release and prepare exact static site
         run: |
           python3 - <<'PY'
