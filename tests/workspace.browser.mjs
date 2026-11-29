@@ -19,12 +19,14 @@ try{
     const page=await browser.newPage({viewport});
     const errors=[];page.on("pageerror",e=>errors.push(e.message));
     await page.route("https://openrouter.ai/api/v1/models",r=>r.fulfill({json:{data:[1,2,3,4,5,6,7].map(n=>({id:"test/model-"+n+":free",name:"Fixture "+n,pricing:{prompt:"0",completion:"0",request:"0"},architecture:{input_modalities:["text"],output_modalities:["text"]}}))},headers:{"access-control-allow-origin":"*"}}));
+    await page.route("https://openrouter.ai/api/v1/key",async r=>{if(r.request().method()==="OPTIONS")return r.fulfill({status:204,headers:{"access-control-allow-origin":"*","access-control-allow-headers":"*","access-control-allow-methods":"GET, OPTIONS"}});return r.fulfill({json:{data:{label:"fixture",is_free_tier:true}},headers:{"access-control-allow-origin":"*"}});});
     await page.route("https://openrouter.ai/api/v1/chat/completions",async r=>{
      if(r.request().method()==="OPTIONS")return r.fulfill({status:204,headers:{"access-control-allow-origin":"*","access-control-allow-headers":"*","access-control-allow-methods":"POST, OPTIONS"}});
      const body=r.request().postDataJSON();if(body.messages[0].content==="Signed-in fixture")assert.equal(r.request().headers().authorization,"Bearer oauth-fixture-key");assert.equal(body.provider.max_price.prompt,0);assert.equal(body.provider.allow_fallbacks,false);
      return r.fulfill({json:{model:body.model,usage:{cost:0},choices:[{finish_reason:"stop",message:{content:"Fixture answer"}}]},headers:{"access-control-allow-origin":"*"}});
     });
     await page.goto(url);
+    assert.ok((await page.locator("#progress").textContent()).includes("Connect"));
     const bug=page.locator("#bug-open");const bb=await bug.boundingBox();assert.ok(bb&&bb.width>=44&&bb.height>=44&&bb.x+bb.width<=viewport.width);
     await page.locator("#prompt").fill("PRIVATE-PROMPT-FIXTURE");
     await bug.click();assert.equal(await page.locator("#bug-diagnostics").isChecked(),false);assert.ok(await page.locator("#bug-download").isDisabled());
@@ -47,12 +49,15 @@ try{
     await page.locator("#done-models").click();
     for(const id of ["prompt","pick-models","search","output-title"]){const b=await page.locator("#"+id).boundingBox();assert.ok(b&&b.y>=0&&b.y+b.height<=viewport.height+1,JSON.stringify({id,b,viewport}));}
     await page.locator(".taskbar label").filter({hasText:"Fact check"}).click();await page.locator("#settings-open").click();assert.ok(await page.locator("#review-settings").isVisible());await page.locator("#task-settings [data-close]").click();
+    await page.locator("#prompt").fill("Updated evidence claim");assert.equal(await page.locator("#query").inputValue(),"Updated evidence claim");
     await page.locator(".taskbar label").filter({hasText:"Answers"}).click();assert.equal(await page.locator("#review-settings").isVisible(),false);
-    await page.locator("#providers-open").click();await page.locator("#openrouter-manual").click();await page.locator("#key").fill("fixture-only");await page.locator("#provider-picker [data-close]").click();await page.locator("#prompt").fill("Test question");
+    await page.locator("#providers-open").click();assert.equal(await page.locator("#groq-key").isVisible(),false);assert.equal(await page.locator("#gemini-key").isVisible(),false);assert.equal(await page.getByRole("link",{name:"DeepSeek · sign in ↗"}).count(),1);await page.locator("#openrouter-manual").click();await page.locator("#key").fill("fixture-only");await page.locator("#provider-picker [data-close]").click();await page.locator("#prompt").fill("Test question");
     await page.locator("#consent").check();await page.locator("#search").click();
     await page.locator("#results").waitFor();assert.ok((await page.locator("#results").textContent()).includes("Fixture answer"));
     assert.equal(await page.locator("#key").inputValue(),"");assert.equal(await page.locator("#consent").isChecked(),false);assert.equal(await page.locator("#export").isEnabled(),true);
     await page.locator(".taskbar label").filter({hasText:"Workflow"}).click();await page.locator("#settings-open").click();await page.locator("#workflow-mode").selectOption("manual");await page.locator("#workflow-stages select[aria-label='Stage 1 model']").selectOption("test/model-1:free");await page.locator("#task-settings [data-close]").click();await page.locator("#providers-open").click();await page.locator("#key").fill("fixture-only");await page.locator("#key").blur();await page.locator("#provider-picker [data-close]").click();await page.locator("#search").waitFor({state:"visible"});await page.locator("#consent").check();assert.ok(await page.locator("#consent").isChecked());await page.locator("#search").click();await page.getByText("workflow · review-required").waitFor();assert.ok((await page.locator("#results").textContent()).includes("Fixture answer"));await page.locator(".taskbar label").filter({hasText:"Code handoff"}).click();assert.equal(await page.locator("#pick-models").isVisible(),false);assert.equal(await page.locator("#search").textContent(),"Prepare JSON");await page.locator("#prompt").fill("const x = 1;");await page.locator("#search").click();await page.getByText("deliver · prepared-not-delivered").waitFor();assert.ok((await page.locator("#results").textContent()).includes("No external delivery"));assert.deepEqual(errors,[]);
+    // An invalid new task must not expose the previous export.
+    await page.locator("#prompt").fill("");await page.locator("#search").click();assert.equal(await page.locator("#export").isDisabled(),true);assert.equal(await page.locator("#results").isVisible(),false);
     // Exercise the redirect and code exchange without real credentials or provider spend.
     let expectedChallenge,exchangeCount=0;
     await page.route("https://openrouter.ai/auth?**",async route=>{
