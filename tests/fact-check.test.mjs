@@ -40,17 +40,40 @@ test("unsupported quotes cannot establish a provisional supported or contradicte
  assert.deepEqual(r.claims[0].evidence,[]);
  assert.deepEqual(r.claims[0].positions,[]);
 });
-test("failure and identity mismatch are retained, not replaced",async()=>{
- let n=0;
- const r=await run(config,async(url,opt)=>{
-  if(url.startsWith(WIKI))return json({query:{pages:[]}});
-  n++;const b=JSON.parse(opt.body);
-  return n===1?reply("different:free","Unexpected answer"):new Response("",{status:429});
+test("identity mismatch quarantines output and blocks subsequent batches and comparison",async()=>{
+ const calls=[],ids=[...models,"c/model:free"];
+ const r=await run({...config,models:ids,available:ids.map(model)},async(url,opt)=>{
+  calls.push(url);
+  assert.equal(url,API+"/chat/completions");
+  const b=JSON.parse(opt.body);
+  return b.model===models[0]?reply("different:free","Unexpected answer"):new Response("",{status:429});
  });
- assert.equal(n,2);
+ assert.deepEqual(calls,[API+"/chat/completions",API+"/chat/completions"]);
+ assert.equal(r.status,"blocked-provider-policy");
  assert.equal(r.answers[0].status,"unavailable");assert.equal(r.answers[0].model,"different:free");
+ assert.equal(r.answers[0].reason,"Returned model identity differs from requested model");
+ assert.equal(r.answers[0].answer,null);assert.deepEqual(r.answers[0].citations,[]);
  assert.equal(r.answers[1].reason,"HTTP 429");
- assert.equal(r.comparison.status,"insufficient-answers");
+ assert.equal(r.comparison,null);assert.equal(r.review,null);assert.equal(r.sourceStatus,"not-requested");
+});
+test("ordinary provider failures retain insufficient-answers classification",async()=>{
+ const calls=[];
+ const r=await run(config,async(url,opt)=>{
+  calls.push(url);
+  if(url.startsWith(WIKI))return json({query:{pages:[]}});
+  return new Response("",{status:429});
+ });
+ assert.equal(calls.length,3);assert.equal(r.comparison.status,"insufficient-answers");
+ assert.equal(r.review,null);
+});
+test("cancellation retains completed responses and prevents subsequent batches",async()=>{
+ const controller=new AbortController(),ids=[...models,"c/model:free"],calls=[];
+ const r=await run({...config,models:ids,available:ids.map(model),signal:controller.signal},async(url,opt)=>{
+  calls.push(url);assert.equal(url,API+"/chat/completions");
+  const b=JSON.parse(opt.body);return reply(b.model,"Completed response");
+ },()=>controller.abort());
+ assert.equal(calls.length,2);assert.equal(r.status,"cancelled");assert.equal(r.answers.length,2);
+ assert.equal(r.comparison,null);assert.equal(r.review,null);
 });
 test("consent and limits enforced before inference",async()=>{
  let n=0;const f=async()=>{n++;throw Error("unexpected");};
@@ -70,7 +93,7 @@ test("answer mode never sends output to another model or search provider",async(
 });
 test("paid reported usage is rejected",async()=>{
  const r=await ask(models[0],[{role:"user",content:"x"}],"test",async()=>json({model:models[0],usage:{cost:0.01},choices:[{message:{content:"x"}}]}));
- assert.equal(r.status,"unavailable");assert.equal(r.reason,"Unexpected reported cost");
+ assert.equal(r.status,"unavailable");assert.equal(r.reason,"Unexpected reported cost");assert.equal(r.answer,null);
 });
 
 import {discoverProviders,GROQ,GEMINI} from "../site/fact-check/engine.mjs";
