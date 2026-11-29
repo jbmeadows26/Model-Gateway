@@ -97,7 +97,7 @@ function ranked(config,prompt,role,used){
  const score=a=>{
   const id=a.id.toLowerCase(),code=/coder|code|deepseek|qwen|devstral/.test(id),reason=/reason|thinking|deepseek|nemotron|glm|gemini|qwen/.test(id);
   // Names are weak heuristics, not measured capability or cost estimates.
-  return (used.has(a.id)?-100:0)+(route(a.id).provider==="aihubmix"?-12:0)+
+  return (used.has(a.id)?-100:0)+(route(a.id).provider==="chatgpt"?25:0)+(route(a.id).provider==="aihubmix"?-12:0)+
    (["develop","test","review"].includes(role)&&code?10:0)+(role==="review"&&reason?4:0)+
    (config.workflow.strategy==="efficiency"&&/mini|lite|flash|small/.test(id)?3:0)+
    (config.workflow.strategy==="quality"&&reason?3:0);
@@ -111,7 +111,7 @@ async function executeWorkflow(config,out,fetcher,progress){
  if(inspect(out.task).findings.some(f=>f.rule==="possible-secret"))throw Error("Possible embedded credential detected. Remove it before hosted processing.");
  if(workflow.steps.some(s=>s.dependsOn.length)&&!config.shareCandidate)throw Error("Authorize sharing prior model outputs with dependent stages.");
  config={...config,workflow};
- out.workflow={...workflow,selectionBasis:"Exact free catalog and session authorization; role/name heuristics only, not benchmarked quality, measured latency or remaining quotas.",validation:"not-executed",attemptLimit:2};
+ out.workflow={...workflow,selectionBasis:"Exact eligible catalog and session authorization; role/name heuristics only, not benchmarked quality, measured latency or remaining quotas.",validation:"not-executed",attemptLimit:2};
  const completed=new Map(),used=new Set(),pending=[...workflow.steps];
  let stop=false;
  while(pending.length){
