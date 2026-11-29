@@ -1,10 +1,12 @@
-import {discoverProviders,run,MAX_MODELS} from "./engine.mjs";
+import {discoverProviders,run,MAX_MODELS,LOCAL_ACCOUNT_API} from "./engine.mjs";
 import {MODES,orchestrate,handoff,workflowDefaults,WORKFLOW_ROLES,inspect} from "./orchestrator.mjs";
 const $=id=>document.getElementById(id);
 let available=[], report=null, original=null, busy=false, discovery=0;
 let signedKey="",signedUntil=0,authTimer=null,authPending=false,taskController=null,queryAuto=true;
 const oauthStorage="model-gateway.openrouter.pkce.v1";
 let recovery=null;
+const localAccountRuntime=location.origin==="http://127.0.0.1:43117";
+let chatgptAccount={connected:false,confirmed:false};
 const keyValue=()=>signedKey&&Date.now()<signedUntil?signedKey:$("key").value.trim();
 const base64url=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 function authUI(){
@@ -14,6 +16,9 @@ function authUI(){
  $("openrouter-login").setAttribute("aria-pressed",String(connected));
  $("openrouter-login").disabled=authPending||busy;
  $("providers-open").textContent="Advanced";
+ $("chatgpt-login").textContent=chatgptAccount.connected?"ChatGPT ✓":localAccountRuntime?"ChatGPT · Sign in":"ChatGPT · local";
+ $("chatgpt-login").setAttribute("aria-pressed",String(chatgptAccount.connected));
+ $("chatgpt-login").disabled=busy||authPending;
  $("openrouter-manual").hidden=connected;
  $("code-recovery").hidden=connected;
  $("prepare-code").disabled=authPending||busy;
@@ -94,7 +99,7 @@ $("openrouter-manual").addEventListener("click",()=>{const field=$("key");field.
 const text=(tag,value,cls)=>{const el=document.createElement(tag);el.textContent=String(value??"Unavailable");if(cls)el.className=cls;return el;};
 const mode=()=>document.querySelector("input[name=mode]:checked").value;
 const selected=()=>Array.from($("models").querySelectorAll("input:checked"),x=>x.value);
-const session=()=>({allowTraining:$("allow-training").checked});
+const session=()=>({allowTraining:$("allow-training").checked,chatgpt:{...chatgptAccount}});
 const providerSummary=states=>Object.entries(states).map(([p,s])=>p+": "+s).join(" · ");
 function showStates(states){
  for(const p of ["openrouter","groq","gemini","aihubmix"]){
@@ -149,7 +154,7 @@ function setMode(){
  $("hosted-consent").hidden=local;
  $("prompt").maxLength=engineering?12000:3000;
  const copy={answer:["Compare answers","Your question","Ask multiple models the same question…","Compare answers","Enter a question and choose models."],"fact-check":["Fact-check a claim","Claim or question","What claim should be checked?","Check claims","Choose at least two models and a source query."],develop:["Generate code","Development requirements","Describe the desired code change…","Generate proposal","Model output is a proposal, not tested code."],examine:["Review code","Source code or defect","Paste code or describe a defect…","Review code","No model selection runs local pattern checks."],deliver:["Prepare code handoff","Code or task to package","Paste code or task for the handoff…","Prepare JSON","Download a handoff for manual transfer. Nothing is sent."],automate:["Plan an automation","Automation requirements","What should run, when, and with what output?","Create plan","Creates a plan, not a scheduled job."],workflow:["Run a workflow","Workflow task","Describe the task for your model pipeline…","Run workflow","Configure model roles and dependencies in task options."]}[m];
- $("setup").textContent=copy[0];$("prompt-label").textContent=copy[1];$("prompt").placeholder=copy[2];$("empty-instructions").textContent=copy[4];$("settings-open").hidden=m==="answer";$("settings-open").textContent=m==="workflow"?"Configure stages":m==="fact-check"?"Evidence options":local?"Handoff options":"Task options";$("pick-models").hidden=local||m==="workflow";$("selected-names").hidden=local||m==="workflow"||!selected().length;$("consent-copy").textContent=m==="fact-check"?"Send task to models, search terms to Wikipedia, and answers/excerpts to the reviewer.":"Send my non-sensitive task to selected free models.";
+ $("setup").textContent=copy[0];$("prompt-label").textContent=copy[1];$("prompt").placeholder=copy[2];$("empty-instructions").textContent=copy[4];$("settings-open").hidden=m==="answer";$("settings-open").textContent=m==="workflow"?"Configure stages":m==="fact-check"?"Evidence options":local?"Handoff options":"Task options";$("pick-models").hidden=local||m==="workflow";$("selected-names").hidden=local||m==="workflow"||!selected().length;$("consent-copy").textContent=m==="fact-check"?"Send task to models, search terms to Wikipedia, and answers/excerpts to the reviewer.":"Send my non-sensitive task to selected authorized models.";
  $("engineering-note").textContent=m==="develop"?"First selected model in library order develops; others independently examine. No build or merge is implied.":m==="examine"?"Select models for hosted review, or no models for local pattern checks.":m==="deliver"?"Packages the entered code or task into a JSON handoff. The destination is a label, not an integration. Nothing is uploaded, committed or deployed.":"Prepare an automation plan for installation. No scheduler is started.";
  $("search").textContent=copy[3];
  $("search").disabled=busy||(!local&&$("load").disabled);
@@ -262,7 +267,31 @@ $("export").addEventListener("click",()=>{
  const a=document.createElement("a");a.href=url;a.download=report.schema==="model-gateway.task.v1"?"model-gateway-handoff.json":"model-gateway-comparison.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 });
 const showDialog=id=>{const d=$(id);if(!d.open)d.showModal();};
-$("pick-models").onclick=()=>showDialog("model-picker");
+$("pick-models").onclick=()=>{$("model-filter").value="";filter();showDialog("model-picker");};
+function accountInfo(title,message,docs){$("account-info-title").textContent=title;$("account-info-text").textContent=message;$("account-info-docs").href=docs;showDialog("account-info");}
+for(const button of document.querySelectorAll("[data-model-family]")){
+ button.onclick=()=>{
+  const family=button.dataset.modelFamily;
+  $("model-filter").value=family;filter();showDialog("model-picker");
+  const count=available.filter(m=>(m.id+" "+m.name).toLowerCase().includes(family)).length;
+  $("catalog-status").textContent=count?count+" exact free routes or authorized account models. No separate consumer login.":"No eligible model in the current catalog. No paid fallback.";
+ };
+}
+$("copilot-access").onclick=()=>accountInfo("Copilot account","Direct Copilot execution needs its authorized SDK and an enforced zero-additional-usage budget. This hosted version does not have a registered connection; no login or model dispatch is attempted.","https://docs.github.com/en/copilot/how-tos/copilot-sdk/auth/authenticate");
+$("groq-access").onclick=()=>accountInfo("Groq account","Groq's direct model API requires a credential. A console login is not Gateway authorization. Use eligible OpenRouter models or the authorized local runner; no key is requested here.","https://console.groq.com/docs/quickstart");
+async function accountRequest(path,body){const opts=body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)};const response=await fetch(LOCAL_ACCOUNT_API+path,{...opts,credentials:"same-origin",cache:"no-store",redirect:"error"});if(!response.ok)throw Error("Account request failed");return response.json();}
+async function refreshAccount(){if(!localAccountRuntime)return;try{chatgptAccount=await accountRequest("/status");}catch{chatgptAccount={connected:false,confirmed:false};}authUI();if(chatgptAccount.message)$("progress").textContent=chatgptAccount.message;}
+$("chatgpt-login").onclick=async()=>{
+ if(!localAccountRuntime){accountInfo("ChatGPT plan","Official open-source plan authorization requires the local Gateway runtime. The hosted Pages edition cannot receive its loopback callback. No API key or chat-site redirect.","https://github.com/jbmeadows26/Model-Gateway#local-chatgpt-plan-access");return;}
+ if(busy||authPending)return;
+ try{
+  if(chatgptAccount.connected){await accountRequest("/disconnect",{});await refreshAccount();await refreshCatalog();return;}
+  if(!confirm("Use your existing ChatGPT plan or already-purchased credits only. Check ChatGPT usage settings and confirm no automatic credit purchases or paid overage are enabled. Continue?"))return;
+  const result=await accountRequest("/start",{confirmed:true});
+  const u=new URL(result.url);if(u.origin!=="https://auth.openai.com"||u.pathname!=="/api/accounts/authorize")throw Error("Invalid authorization URL");
+  location.assign(u.href);
+ }catch{$("progress").textContent="ChatGPT connection not established. Try the local sign-in again.";}
+};
 $("providers-open").onclick=()=>showDialog("provider-picker");
 $("settings-open").onclick=()=>showDialog("task-settings");
 document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>$(b.dataset.close).close());
@@ -293,5 +322,5 @@ $("bug-download").onclick=()=>{
 
 setMode();
 authUI();
-window.addEventListener("pageshow",e=>{if(e.persisted){authPending=false;authUI();void finishSignIn().finally(()=>refreshCatalog());}});
+window.addEventListener("pageshow",e=>{if(e.persisted){authPending=false;authUI();void finishSignIn().finally(async()=>{await refreshAccount();await refreshCatalog();});}});
 void finishSignIn().finally(()=>refreshCatalog());
