@@ -2,6 +2,8 @@
 export const API = "https://openrouter.ai/api/v1";
 export const WIKI = "https://en.wikipedia.org/w/api.php";
 export const MAX_MODELS = 6;
+export const LOCAL_ACCOUNT_API = "http://127.0.0.1:43117/local";
+const planAuthorized=session=>session?.chatgpt?.connected===true&&session.chatgpt.confirmed===true;
 export const GROQ = "https://api.groq.com/openai/v1";
 export const GEMINI = "https://generativelanguage.googleapis.com/v1beta";
 export const AIHUBMIX = "https://aihubmix.com";
@@ -9,6 +11,7 @@ export const AIHUBMIX = "https://aihubmix.com";
 export const DIRECT_MODELS = Object.freeze({groq:Object.freeze(["openai/gpt-oss-120b","openai/gpt-oss-20b","qwen/qwen3.8-27b"]),gemini:Object.freeze(["gemini-4-hydrogen","gemini-3.8-flash","gemini-3.6-flash","gemini-3.5-flash-lite","gemma-4-31b-it","gemma-4-26b-a4b-it"])});
 export function route(id) {
   if(typeof id!=="string") return null;
+  if(/^chatgpt::[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(id))return {provider:"chatgpt",model:id.slice(9)};
   for(const p of ["groq","gemini"]) if(id.startsWith(p+"::") && DIRECT_MODELS[p].includes(id.slice(p.length+2))) return {provider:p,model:id.slice(p.length+2)};
   if(/^aihubmix::[a-zA-Z0-9][a-zA-Z0-9_.-]*-free$/.test(id)) return {provider:"aihubmix",model:id.slice("aihubmix::".length)};
   if(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+:free$/.test(id)) return {provider:"openrouter",model:id};
@@ -29,7 +32,7 @@ async function request(url, options={}, fetcher=fetch, byteLimit=2_000_000) {
   const ctl=new AbortController();
   const timer=setTimeout(()=>ctl.abort(),45000);
   try {
-    const res=await fetcher(url,{...options,signal:ctl.signal,credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",cache:"no-store"});
+    const res=await fetcher(url,{...options,signal:ctl.signal,credentials:url.startsWith(LOCAL_ACCOUNT_API+"/")?"same-origin":"omit",redirect:"error",referrerPolicy:"no-referrer",cache:"no-store"});
     if(!res.ok) throw new Error("HTTP "+res.status);
     const reader=res.body.getReader(), chunks=[];
     let n=0;
@@ -69,6 +72,7 @@ export async function aihubmixCatalog(fetcher=fetch){
 export async function discoverProviders(session={},fetcher=fetch) {
   const rows=[], states={};
   const jobs=[["openrouter",async()=>catalog(fetcher)]];
+  if(planAuthorized(session))jobs.push(["chatgpt",async()=>{const raw=await request(LOCAL_ACCOUNT_API+"/models",{},fetcher);if(!Array.isArray(raw.models))throw Error("Invalid account catalog");return raw.models.filter(x=>route("chatgpt::"+x.id)?.provider==="chatgpt").map(x=>({id:"chatgpt::"+x.id,name:x.name||x.id,provider:"chatgpt",model:x.id,costBasis:"existing ChatGPT plan or credits; user-confirmed no additional purchases"}));}]);else states.chatgpt="not-configured";
   if(confirmed(session,"aihubmix"))jobs.push(["aihubmix",()=>aihubmixCatalog(fetcher)]);else states.aihubmix="not-configured";
   for(const p of ["groq","gemini"]) {
     if(!confirmed(session,p)){states[p]="not-configured";continue;}
@@ -89,7 +93,7 @@ export function validateSelection(prompt,models,available,mode,session={}) {
   if(!["answer","fact-check"].includes(mode)) throw new Error("Invalid mode");
   if(typeof prompt!=="string"||!prompt.trim()||prompt.length>3000) throw new Error("Enter a prompt of 1–3000 characters");
   if(!Array.isArray(models)||new Set(models).size!==models.length||models.length<(mode==="fact-check"?2:1)||models.length>MAX_MODELS) throw new Error("Select "+(mode==="fact-check"?"2–6 distinct models":"1–6 distinct models"));
-  if(models.some(m=>{const r=route(m);return !r||!available.some(a=>a.id===m&&(r.provider==="openrouter"?isZero(a.pricing?.prompt)&&isZero(a.pricing?.completion)&&Object.values(a.pricing).every(v=>v==null||isZero(v)):a.provider===r.provider&&confirmed(session,r.provider)&&(r.provider!=="aihubmix"||(a.model===r.model&&isZero(a.pricing?.input)&&isZero(a.pricing?.output)&&Object.values(a.pricing).every(isZero)&&Array.isArray(a.pricingLines)&&a.pricingLines.every(l=>isZero(l?.cost_usd))))));}))throw new Error("Selection is not in the current eligible catalog or account is not confirmed free-only");
+  if(models.some(m=>{const r=route(m);return !r||!available.some(a=>a.id===m&&(r.provider==="chatgpt"?a.provider==="chatgpt"&&a.model===r.model&&planAuthorized(session):r.provider==="openrouter"?isZero(a.pricing?.prompt)&&isZero(a.pricing?.completion)&&Object.values(a.pricing).every(v=>v==null||isZero(v)):a.provider===r.provider&&confirmed(session,r.provider)&&(r.provider!=="aihubmix"||(a.model===r.model&&isZero(a.pricing?.input)&&isZero(a.pricing?.output)&&Object.values(a.pricing).every(isZero)&&Array.isArray(a.pricingLines)&&a.pricingLines.every(l=>isZero(l?.cost_usd))))));}))throw new Error("Selection is not in the current eligible catalog or account is not confirmed free-only");
 }
 async function directAsk(id,messages,session,fetcher,tokens){
   const r=route(id),result={requestedModel:id,provider:r?.provider||null,startedAt:new Date().toISOString(),status:"unavailable",answer:null,costBasis:"user-confirmed free account; billed cost unavailable"};
@@ -123,6 +127,18 @@ async function directAsk(id,messages,session,fetcher,tokens){
 }
 export async function ask(model,messages,key,fetcher=fetch,tokens=1200,session={}) {
   const r=route(model);
+  if(r?.provider==="chatgpt"){
+    const result={requestedModel:model,provider:"chatgpt",status:"unavailable",answer:null,startedAt:new Date().toISOString(),costBasis:"ChatGPT plan or existing credits; cost not independently metered"};
+    try{
+      if(!planAuthorized(session))throw Error("Account plan authorization required");
+      const raw=await request(LOCAL_ACCOUNT_API+"/infer",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:r.model,messages,allowPlan:true})},fetcher);
+      result.model=raw.model?"chatgpt::"+raw.model:null;
+      if(result.model!==model)throw Error("Returned model identity differs from requested model");
+      if(raw.status!=="completed"||typeof raw.answer!=="string"||!raw.answer.trim())throw Error("Incomplete subscription response");
+      result.status="answered";result.answer=raw.answer;result.usage=raw.usage||null;
+    }catch(e){result.answer=null;result.reason=/^(HTTP \d+|Account plan authorization required|Returned model identity differs from requested model|Incomplete subscription response)$/.test(e.message)?e.message:"Network, timeout, or invalid response";}
+    result.finishedAt=new Date().toISOString();return result;
+  }
   if(r&&r.provider!=="openrouter")return directAsk(model,messages,session,fetcher,tokens);
   if(!r||!model.endsWith(":free")||typeof key!=="string"||!key.trim())return {requestedModel:model,status:"unavailable",answer:null,reason:"No authorized exact free route"};
   const startedAt=new Date().toISOString();
