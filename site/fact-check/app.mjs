@@ -8,9 +8,11 @@ const keyValue=()=>signedKey&&Date.now()<signedUntil?signedKey:$("key").value.tr
 const base64url=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 function authUI(){
  const connected=Boolean(signedKey&&Date.now()<signedUntil);
- $("openrouter-login").textContent=authPending?"Connecting…":connected?"Disconnect":"Sign in ↗";
+ $("openrouter-login").textContent=authPending?"Connecting…":connected?"OpenRouter ✓":"OpenRouter · Sign in";
+ $("openrouter-login").setAttribute("aria-label",connected?"Disconnect OpenRouter":"Sign in to OpenRouter");
+ $("openrouter-login").setAttribute("aria-pressed",String(connected));
  $("openrouter-login").disabled=authPending||busy;
- $("providers-open").textContent=connected?"Connected":"Connect";
+ $("providers-open").textContent="Advanced";
  $("openrouter-manual").hidden=connected;
  $("openrouter-manage").hidden=!connected;
  if(connected){$("key").hidden=true;$("key").value="";$("openrouter-manual").setAttribute("aria-expanded","false");}
@@ -22,7 +24,7 @@ function disconnect(){
 }
 async function signIn(){
  if(busy||authPending)return;
- if(signedKey){disconnect();return;}
+ if(signedKey&&Date.now()<signedUntil){disconnect();return;}
  if($("prompt").value.trim()&&!window.confirm("Sign-in redirects this tab. Your unsaved task and entered keys will be cleared. Continue?"))return;
  try{
   authPending=true;authUI();
@@ -34,11 +36,11 @@ async function signIn(){
   const url=new URL("https://openrouter.ai/auth");
   url.search=new URLSearchParams({callback_url:callback.href,code_challenge:challenge,code_challenge_method:"S256",state,key_label:"Model Gateway (free-only routing)",expiration:"1-hour"}).toString();
   location.assign(url.href);
- }catch{authPending=false;authUI();$("progress").textContent="Unable to start OpenRouter sign-in. Use a secure browser or the manual key option.";}
+ }catch{authPending=false;authUI();$("progress").textContent="Unable to start OpenRouter sign-in. Retry in your browser.";}
 }
 async function finishSignIn(){
  const url=new URL(location.href),codes=url.searchParams.getAll("code"),states=url.searchParams.getAll("state");
- if(!codes.length&&!url.searchParams.has("error")&&!url.searchParams.has("state")){try{if(sessionStorage.getItem(oauthStorage)){sessionStorage.removeItem(oauthStorage);$("progress").textContent="Sign-in interrupted. Open Connect and retry.";}}catch{}return;}
+ if(!codes.length&&!url.searchParams.has("error")&&!url.searchParams.has("state")){try{if(sessionStorage.getItem(oauthStorage)){sessionStorage.removeItem(oauthStorage);$("progress").textContent="Sign-in interrupted. Select OpenRouter and retry.";}}catch{}return;}
  const denied=url.searchParams.has("error");
  for(const name of ["code","state","error","error_description"])url.searchParams.delete(name);
  history.replaceState(null,"",url.pathname+url.search+url.hash);
@@ -56,7 +58,7 @@ async function finishSignIn(){
   if(!check.ok||!(await check.json()).data)throw Error("Credential verification failed");
   signedKey=data.key;signedUntil=Date.now()+3600000;authTimer=setTimeout(disconnect,3600000);
   $("progress").textContent="OpenRouter connected for this tab · free-only routing remains enforced.";
- }catch{$("progress").textContent="OpenRouter sign-in was not completed. Sign in again or use a manual key.";}
+ }catch{$("progress").textContent="OpenRouter sign-in was not completed. Select OpenRouter to retry.";}
  finally{authPending=false;authUI();}
 }
 $("openrouter-login").addEventListener("click",signIn);
@@ -74,7 +76,7 @@ function showStates(states){
   el.textContent=state==="browser-disabled"?(p==="gemini"?"OAuth setup pending":"Local runner only"):state==="listed"?(p==="openrouter"?(keyValue()?(signedKey?"Signed in · free routes":"Key entered · free routes"):"Listed · sign in needed"):"Listed · free candidate"):state==="not-configured"?"Not configured":state==="no-eligible-models"?"No eligible models":state==="discovering"?"Discovering":"Unavailable";
  }
 }
-function updateCount(){const ids=selected(),count=ids.length;$("selection-count").textContent=count+" / "+MAX_MODELS+" selected";$("picker-count").textContent=count+" of "+MAX_MODELS+" selected";$("model-summary").textContent=count?count+" selected":"Choose up to 6";const names=ids.map(id=>available.find(m=>m.id===id)?.name||id);$("selected-names").textContent=names.join(" · ");$("selected-names").hidden=!count||["deliver","automate","workflow"].includes(mode());}
+function updateCount(){const ids=selected(),count=ids.length;$("selection-count").textContent=count+" / "+MAX_MODELS+" selected";$("picker-count").textContent=count+" of "+MAX_MODELS+" selected";$("model-summary").textContent=count?count+" selected":"Choose up to 6";const names=ids.map(id=>available.find(m=>m.id===id)?.name||id);$("selected-names").textContent=names.join(" · ");$("pick-models").title=names.join(" · ");$("selected-names").hidden=!count||["deliver","automate","workflow"].includes(mode());}
 
 function filter(){const q=$("model-filter").value.toLowerCase();for(const l of $("models").children)l.hidden=!(l.textContent+" "+l.title).toLowerCase().includes(q);}
 $("model-filter").addEventListener("input",filter);
