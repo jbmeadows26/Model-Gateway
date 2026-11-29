@@ -1,0 +1,8 @@
+{
+  "mode": "examine",
+  "prompt": "Review the following public task for unfinished work markers: TODO: add unit tests.",
+  "models": [],
+  "allowHosted": false,
+  "allowArtifactPublication": true,
+  "target": "Local files"
+}

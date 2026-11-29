@@ -1,46 +1,95 @@
 import {discoverProviders,run,MAX_MODELS} from "./engine.mjs";
+import {MODES,orchestrate,handoff} from "./orchestrator.mjs";
 const $=id=>document.getElementById(id);
-let available=[], report=null, original=null, busy=false;
+let available=[], report=null, original=null, busy=false, discovery=0;
 const text=(tag,value,cls)=>{const el=document.createElement(tag);el.textContent=String(value??"Unavailable");if(cls)el.className=cls;return el;};
 const mode=()=>document.querySelector("input[name=mode]:checked").value;
 const selected=()=>Array.from($("models").querySelectorAll("input:checked"),x=>x.value);
 const session=()=>({groq:{key:$("groq-key").value.trim(),confirmed:$("groq-free").checked},gemini:{key:$("gemini-key").value.trim(),confirmed:$("gemini-free").checked},aihubmix:{key:$("aihubmix-key").value.trim(),confirmed:$("aihubmix-free").checked},allowTraining:$("allow-training").checked});
 const providerSummary=states=>Object.entries(states).map(([p,s])=>p+": "+s).join(" · ");
-function filter(){const q=$("model-filter").value.toLowerCase();for(const l of $("models").children)l.hidden=!l.textContent.toLowerCase().includes(q);}
+function showStates(states){
+ for(const p of ["openrouter","groq","gemini","aihubmix"]){
+  const el=$("state-"+p),state=states[p]||"not-configured";
+  el.dataset.state=state;
+  el.textContent=state==="listed"?(p==="openrouter"&&!$("key").value.trim()?"Listed · key needed":"Listed · free candidate"):state==="not-configured"?"Not configured":state==="no-eligible-models"?"No eligible models":state==="discovering"?"Discovering":"Unavailable";
+ }
+}
+function updateCount(){$("selection-count").textContent=selected().length+" / "+MAX_MODELS+" selected";}
+
+function filter(){const q=$("model-filter").value.toLowerCase();for(const l of $("models").children)l.hidden=!(l.textContent+" "+l.title).toLowerCase().includes(q);}
 $("model-filter").addEventListener("input",filter);
 function updateReviewer(){
+ updateCount();
  const prior=$("reviewer").value;$("reviewer").replaceChildren();
  for(const id of selected()){const o=text("option",id);o.value=id;$("reviewer").append(o);}
  if(selected().includes(prior))$("reviewer").value=prior;
 }
 function setMode(){
+ const m=mode(),engineering=MODES.includes(m),local=m==="deliver"||m==="automate";
+ $("engineering-settings").hidden=!engineering;
+ $("share-label").hidden=m!=="develop";
+ $("hosted-consent").hidden=local;
+ $("prompt").maxLength=engineering?12000:3000;
+ $("prompt").placeholder=engineering?"Describe the task or paste source code…":"What are we investigating?";
+ $("engineering-note").textContent=m==="develop"?"First selected model in library order develops; others independently examine. No build or merge is implied.":m==="examine"?"Select models for hosted review, or no models for local pattern checks.":m==="deliver"?"Prepare a portable handoff package. No repository write or upload.":"Prepare an automation plan for installation. No scheduler is started.";
+ $("search").textContent=local?"Prepare":m==="examine"?"Examine":"Run ↗";
+ $("search").disabled=busy||(!local&&$("load").disabled);
+
  $("review-settings").hidden=mode()!=="fact-check";
  if(mode()==="fact-check"&&!$("query").value&&$("prompt").value.length<=250)$("query").value=$("prompt").value;
  updateReviewer();
 }
 document.querySelectorAll("input[name=mode]").forEach(x=>x.addEventListener("change",setMode));
-$("load").addEventListener("click",async()=>{
+function renderCatalog(found){
+ const prior=new Set(selected());available=found.models;$("models").replaceChildren();
+ for(const m of available){
+  const l=text("label",""),cb=document.createElement("input");cb.type="checkbox";cb.value=m.id;cb.checked=prior.has(m.id);
+  const name=text("span",m.name+" · "+m.provider);name.title=m.id;
+  cb.setAttribute("aria-label",m.name+" · "+m.provider+" · "+m.id);
+  cb.addEventListener("change",()=>{if(selected().length>MAX_MODELS){cb.checked=false;$("progress").textContent="Maximum six models.";}updateReviewer();});
+  l.append(cb,name);l.title=m.id;$("models").append(l);
+ }
+ $("catalog-status").textContent=available.length+" eligible candidates · availability not guaranteed";
+ showStates(found.states);filter();updateReviewer();
+}
+async function refreshCatalog(){
  if(busy)return;
- $("load").disabled=true;$("catalog-status").textContent="Discovering eligible models…";
+ const generation=++discovery;
+ $("load").disabled=true;$("search").disabled=!["deliver","automate"].includes(mode());
+ $("catalog-status").textContent="Discovering eligible models…";
+ const active=session();
+ showStates(Object.fromEntries(["openrouter","groq","gemini","aihubmix"].map(p=>[p,p==="openrouter"||(active[p]?.confirmed&&active[p]?.key)?"discovering":"not-configured"])));
  try{
-   const found=await discoverProviders(session());available=found.models;$("models").replaceChildren();
-   for(const m of available){
-     const l=text("label","");const cb=document.createElement("input");cb.type="checkbox";cb.value=m.id;
-     cb.addEventListener("change",()=>{if(selected().length>MAX_MODELS){cb.checked=false;$("progress").textContent="Maximum six models.";}updateReviewer();});
-     l.append(cb,document.createTextNode(" "+m.provider+" · "+m.name+" ("+m.id+")"));$("models").append(l);
-   }
-   $("catalog-status").textContent=available.length+" eligible text model candidates. "+providerSummary(found.states)+". Availability not guaranteed.";filter();
-   updateReviewer();
- }catch{ $("catalog-status").textContent="Catalog unavailable. No models inferred or substituted.";available=[];$("models").replaceChildren();updateReviewer();}
- finally{$("load").disabled=false;}
-});
+  const found=await discoverProviders(active);
+  if(generation!==discovery||busy)return;
+  renderCatalog(found);
+ }catch{
+  if(generation!==discovery||busy)return;
+  renderCatalog({models:[],states:{openrouter:"unavailable"}});
+  $("catalog-status").textContent="Catalog unavailable. No models inferred or substituted.";
+ }finally{if(generation===discovery&&!busy){$("load").disabled=false;$("search").disabled=false;}}
+}
+$("load").addEventListener("click",refreshCatalog);
+for(const id of ["groq-key","gemini-key","aihubmix-key","groq-free","gemini-free","aihubmix-free"])$(id).addEventListener("change",refreshCatalog);
+$("key").addEventListener("change",refreshCatalog);
 function details(title,body){const d=document.createElement("details");d.append(text("summary",title),text("pre",body));return d;}
 function answerCard(a){
  const box=document.createElement("article");box.append(text("h3",a.requestedModel),text("p",a.status+(a.reason?" — "+a.reason:""),"note"),text("pre",a.answer??"No response returned."));
  box.append(details("Response metadata and model-provided citations",JSON.stringify({...a,answer:undefined},null,2)));return box;
 }
+function renderTask(r){
+ const root=$("results");root.replaceChildren();root.hidden=false;$("empty-state").hidden=true;
+ root.append(text("h2",r.mode+" · "+r.status),text("p","Target: "+r.target+(r.destination?" · "+r.destination:"")+" · No external delivery","note"));
+ const pipeline=document.createElement("div");pipeline.className="pipeline";r.stages.forEach(s=>pipeline.append(text("span",s.name+" · "+s.status)));root.append(pipeline);
+ if(r.local){root.append(text("h2","Local examination"),text("p",r.local.limitations,"note"));for(const f of r.local.findings)root.append(text("p",f.rule+" — "+f.detail));if(!r.local.findings.length)root.append(text("p","No configured patterns detected. This is not a security clearance.","note"));}
+ if(r.answers.length){const cards=document.createElement("div");cards.className="answers";r.answers.forEach(a=>cards.append(answerCard(a)));root.append(cards);}
+ if(r.plan)root.append(text("h2","Automation plan"),text("pre",JSON.stringify(r.plan,null,2)));
+ root.append(details("Full task and handoff package",JSON.stringify(handoff(r),null,2)));$("export").disabled=false;
+}
 function render(r){
- const root=$("results");root.replaceChildren();root.hidden=false;
+ if(r.schema==="model-gateway.task.v1"){renderTask(r);return;}
+
+ const root=$("results");root.replaceChildren();root.hidden=false;$("empty-state").hidden=true;
  root.append(text("h2",r.mode==="fact-check"?"Fact-check report":"Independent answers"),
  text("p",r.answers.filter(a=>a.status==="answered").length+"/"+r.models.length+" complete responses. A missing answer is not disagreement.","note"));
  if(r.original){root.append(details("Original answer (not sent to independent models)",JSON.stringify(r.original,null,2)));}
@@ -64,23 +113,25 @@ function render(r){
  root.append(details("Full report data",JSON.stringify(r,null,2)));$("export").disabled=false;
 }
 $("search").addEventListener("click",async()=>{
- if(busy)return;busy=true;
+ if(busy||$("search").disabled)return;busy=true;++discovery;
  const controls=[...document.querySelectorAll("input,textarea,select,button")];controls.forEach(x=>x.disabled=true);
  $("progress").textContent="Submitting independent requests…";
  const p=$("prompt").value, m=mode();
  try{
    // Refresh prices immediately before hosted dispatch.
-   const active=session(),found=await discoverProviders(active);available=found.models;
-   $("catalog-status").textContent=providerSummary(found.states);
-   report=await run({session:active,prompt:p,models:selected(),mode:m,available,key:$("key").value.trim(),consent:$("consent").checked,query:$("query").value,reviewer:$("reviewer").value,original:m==="fact-check"&&original?.prompt===p?original:null},fetch,s=>$("progress").textContent=s);
+   const active=session(),models=selected(),local=["deliver","automate"].includes(m)||(m==="examine"&&!models.length);
+   if(!local){const found=await discoverProviders(active);available=found.models;$("catalog-status").textContent=providerSummary(found.states);showStates(found.states);}
+   const config={session:active,prompt:p,models,mode:m,available,key:$("key").value.trim(),consent:$("consent").checked,query:$("query").value,reviewer:$("reviewer").value,original:m==="fact-check"&&original?.prompt===p?original:null,target:$("target").value,destination:$("destination").value,shareCandidate:$("share-candidate").checked};
+   report=await (MODES.includes(m)?orchestrate:run)(config,fetch,s=>$("progress").textContent=s);
    if(m==="answer"){const first=report.answers.find(a=>a.status==="answered");original=first?{prompt:p,model:first.requestedModel,answer:first.answer}:null;}
-   render(report);$("progress").textContent="Complete. Review evidence limitations and all raw answers.";
+   render(report);$("progress").textContent=MODES.includes(m)?"Task recorded · "+report.status:"Complete. Review evidence limitations and all raw answers.";
  }catch(e){$("progress").textContent=e.message||"Search unavailable";}
- finally{busy=false;controls.forEach(x=>x.disabled=false);for(const id of ["key","groq-key","gemini-key","aihubmix-key"])$(id).value="";for(const id of ["consent","groq-free","gemini-free","aihubmix-free","allow-training"])$(id).checked=false;$("export").disabled=!report;}
+ finally{busy=false;controls.forEach(x=>x.disabled=false);for(const id of ["key","groq-key","gemini-key","aihubmix-key"])$(id).value="";for(const id of ["consent","groq-free","gemini-free","aihubmix-free","allow-training","share-candidate"])$(id).checked=false;$("export").disabled=!report;void refreshCatalog();}
 });
 $("export").addEventListener("click",()=>{
  if(!report)return;
- const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:"application/json"}));
- const a=document.createElement("a");a.href=url;a.download="eastern-axis-fact-check.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ const url=URL.createObjectURL(new Blob([JSON.stringify(report.schema==="model-gateway.task.v1"?handoff(report):report,null,2)],{type:"application/json"}));
+ const a=document.createElement("a");a.href=url;a.download=report.schema==="model-gateway.task.v1"?"model-gateway-handoff.json":"model-gateway-comparison.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 });
 setMode();
+void refreshCatalog();

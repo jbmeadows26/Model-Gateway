@@ -1,0 +1,12 @@
+import {spawnSync} from "node:child_process";
+import {readFileSync,statSync} from "node:fs";
+import {resolve} from "node:path";
+const [repository,patch]=process.argv.slice(2);
+if(!repository||!patch)throw Error("Usage: node scripts/check-patch.mjs /path/to/repository /path/to/proposal.patch");
+const file=resolve(patch);
+if(statSync(file).size>2*1024*1024)throw Error("Patch exceeds 2 MiB");
+const body=readFileSync(file);
+const result=spawnSync("git",["-C",resolve(repository),"apply","--check","--whitespace=error","-"],{input:body,encoding:"utf8",timeout:15000,maxBuffer:1024*1024});
+if(result.error)throw result.error;
+console.log(JSON.stringify({check:"git apply --check",status:result.status===0?"applicable":"not-applicable",exitCode:result.status,diagnostics:result.stderr||"",limitations:"No patch applied, no code executed, no build/security certification, no remote writes."},null,2));
+process.exitCode=result.status===0?0:1;
