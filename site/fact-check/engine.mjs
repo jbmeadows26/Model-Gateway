@@ -118,7 +118,7 @@ async function directAsk(id,messages,session,fetcher,tokens){
     if(r.provider==="aihubmix"&&/(?:trial|quota|free (?:calls|requests)).{0,90}(?:used up|exhausted|limit reached|expired|run out)|(?:top up|recharge).{0,80}(?:continue|unlock)/i.test(result.answer))throw Error("Possible provider quota notice");
     if(r.provider==="aihubmix")result.identityLimit="Reported ID only; provider may reroute retired models, and trial exhaustion may be returned as ordinary text.";
     result.status=["length","MAX_TOKENS"].includes(result.finishReason)?"truncated":(["stop","STOP"].includes(result.finishReason)?"answered":"incomplete");
-  }catch(e){result.reason=e instanceof Error&&/^(HTTP \d+|Free account confirmation required|Possible provider quota notice|Unexpected reported cost|Returned model identity differs from requested model|Empty answer|Response exceeds limit)$/.test(e.message)?e.message:"Network, timeout, or invalid response";}
+  }catch(e){result.answer=null;result.citations=[];result.reason=e instanceof Error&&/^(HTTP \d+|Free account confirmation required|Possible provider quota notice|Unexpected reported cost|Returned model identity differs from requested model|Empty answer|Response exceeds limit)$/.test(e.message)?e.message:"Network, timeout, or invalid response";}
   result.finishedAt=new Date().toISOString();return result;
 }
 export async function ask(model,messages,key,fetcher=fetch,tokens=1200,session={}) {
@@ -142,6 +142,7 @@ export async function ask(model,messages,key,fetcher=fetch,tokens=1200,session={
     if(!result.answer?.trim()) throw new Error("Empty answer");
     result.status=result.finishReason==="length"?"truncated":result.finishReason==="stop"?"answered":"incomplete";
   } catch(e) {
+    result.answer=null;result.citations=[];
     result.reason=e instanceof Error&&/^(HTTP \d+|Unexpected reported cost|Returned model identity differs from requested model|Empty answer|Response exceeds limit)$/.test(e.message)?e.message:"Network, timeout, or invalid response";
   }
   result.finishedAt=new Date().toISOString();
@@ -176,24 +177,27 @@ export function validateReview(raw,sources,answers,original=null) {
   });
   return {status:claims.length?"provisional":"insufficient-claims",claims,limitations:parsed.limitations.filter(x=>typeof x==="string")};
 }
-export async function run({prompt,models,mode,available,key,consent,query,reviewer,original=null,session={}},fetcher=fetch,onProgress=()=>{}) {
+export async function run({prompt,models,mode,available,key,consent,query,reviewer,original=null,session={},signal},fetcher=fetch,onProgress=()=>{}) {
   validateSelection(prompt,models,available,mode,session);
   if(!consent||models.some(m=>route(m)?.provider==="openrouter"&&(typeof key!=="string"||!key.trim())))throw new Error("Explicit hosted consent and appropriate session credentials are required");
   if(mode==="fact-check"&&(!models.includes(reviewer)||typeof query!=="string"||!query.trim()||query.length>250))throw new Error("Choose a comparison model and a source search query");
   const report={schema:"ea.fact-check.v1",mode,prompt,models:[...models],reviewer:mode==="fact-check"?reviewer:null,original,createdAt:new Date().toISOString(),answers:[],sources:[],sourceStatus:"not-requested",review:null,comparison:null};
+  const policyFailure=a=>/Unexpected reported cost|Returned model identity differs/.test(a.reason||"");
   // All independent requests receive the exact same user prompt; no other answers, reviewer instruction, or previous response.
   const messages=[{role:"user",content:prompt}];
   for(let i=0;i<models.length;i+=2) {
+    if(signal?.aborted)break;
     const batch=await Promise.all(models.slice(i,i+2).map(m=>ask(m,messages,key,fetcher,1200,session)));
     report.answers.push(...batch);
+    if(batch.some(policyFailure)){report.status="blocked-provider-policy";break;}
     onProgress("Independent responses: "+report.answers.length+"/"+models.length);
   }
-  if(mode==="fact-check") {
+  if(mode==="fact-check"&&!signal?.aborted&&report.status!=="blocked-provider-policy") {
     report.sourceQuery=query;
     try {report.sources=await searchEvidence(query,fetcher);report.sourceStatus=report.sources.length?"retrieved":"no-results";}
     catch {report.sourceStatus="unavailable";}
     const usable=report.answers.filter(a=>a.status==="answered"||a.status==="truncated");
-    if(usable.length>=2) {
+    if(usable.length>=2&&!signal?.aborted) {
       onProgress("Comparing independent answers against retrieved excerpts");
       const m=reviewMessages(prompt,usable,report.sources,original);
       if(JSON.stringify(m).length>48000) report.comparison={status:"context-limit",claims:[],limitations:["Comparison exceeds review budget. All original responses retained."]};
@@ -203,6 +207,8 @@ export async function run({prompt,models,mode,available,key,consent,query,review
       }
     } else report.comparison={status:"insufficient-answers",claims:[],limitations:["At least two usable independent answers are required."]};
   }
+  if(signal?.aborted)report.status="cancelled";
+  if(report.review&&policyFailure(report.review))report.status="blocked-provider-policy";
   report.completedAt=new Date().toISOString();
   return report;
 }
