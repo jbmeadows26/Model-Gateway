@@ -14,12 +14,13 @@ try{
   const browser=await engine.launch();
   try{
    for(const viewport of [{width:1280,height:800},{width:390,height:844},{width:320,height:568}]){
+    console.log("Workspace browser QA:",engine.name(),viewport.width,viewport.height);
     const page=await browser.newPage({viewport});
     const errors=[];page.on("pageerror",e=>errors.push(e.message));
     await page.route("https://openrouter.ai/api/v1/models",r=>r.fulfill({json:{data:[1,2,3,4,5,6,7].map(n=>({id:"test/model-"+n+":free",name:"Fixture "+n,pricing:{prompt:"0",completion:"0",request:"0"},architecture:{input_modalities:["text"],output_modalities:["text"]}}))},headers:{"access-control-allow-origin":"*"}}));
     await page.route("https://openrouter.ai/api/v1/chat/completions",async r=>{
      if(r.request().method()==="OPTIONS")return r.fulfill({status:204,headers:{"access-control-allow-origin":"*","access-control-allow-headers":"*","access-control-allow-methods":"POST, OPTIONS"}});
-     const body=r.request().postDataJSON();assert.equal(body.provider.max_price.prompt,0);assert.equal(body.provider.allow_fallbacks,false);
+     const body=r.request().postDataJSON();if(body.messages[0].content==="Signed-in fixture")assert.equal(r.request().headers().authorization,"Bearer oauth-fixture-key");assert.equal(body.provider.max_price.prompt,0);assert.equal(body.provider.allow_fallbacks,false);
      return r.fulfill({json:{model:body.model,usage:{cost:0},choices:[{finish_reason:"stop",message:{content:"Fixture answer"}}]},headers:{"access-control-allow-origin":"*"}});
     });
     await page.goto(url);await page.locator("#models input").first().waitFor();
@@ -37,7 +38,7 @@ try{
     await page.locator("#consent").check();await page.locator("#search").click();
     await page.locator("#results").waitFor();assert.ok((await page.locator("#results").textContent()).includes("Fixture answer"));
     assert.equal(await page.locator("#key").inputValue(),"");assert.equal(await page.locator("#consent").isChecked(),false);assert.equal(await page.locator("#export").isEnabled(),true);
-    await page.locator('input[value="workflow"]').check();await page.locator("#workflow-mode").selectOption("manual");await page.locator("#workflow-stages select[aria-label='Stage 1 model']").selectOption("test/model-1:free");await page.locator("#key").fill("fixture-only");await page.locator("#consent").check();await page.locator("#search").click();await page.getByText("workflow · review-required").waitFor();assert.ok((await page.locator("#results").textContent()).includes("Fixture answer"));await page.locator('input[value="deliver"]').check();await page.locator("#prompt").fill("const x = 1;");await page.locator("#search").click();await page.getByText("deliver · prepared-not-delivered").waitFor();assert.ok((await page.locator("#results").textContent()).includes("No external delivery"));assert.deepEqual(errors,[]);
+    await page.locator('input[value="workflow"]').check();await page.locator("#workflow-mode").selectOption("manual");await page.locator("#workflow-stages select[aria-label='Stage 1 model']").selectOption("test/model-1:free");await page.locator("#key").fill("fixture-only");await page.locator("#key").blur();await page.locator("#search").waitFor({state:"visible"});await page.locator("#consent").check();assert.ok(await page.locator("#consent").isChecked());await page.locator("#search").click();await page.getByText("workflow · review-required").waitFor();assert.ok((await page.locator("#results").textContent()).includes("Fixture answer"));await page.locator('input[value="deliver"]').check();await page.locator("#prompt").fill("const x = 1;");await page.locator("#search").click();await page.getByText("deliver · prepared-not-delivered").waitFor();assert.ok((await page.locator("#results").textContent()).includes("No external delivery"));assert.deepEqual(errors,[]);
     // Exercise the redirect and code exchange without real credentials or provider spend.
     await page.route("https://openrouter.ai/auth?**",async route=>{
       const u=new URL(route.request().url()),callback=new URL(u.searchParams.get("callback_url"));
@@ -55,6 +56,7 @@ try{
     assert.equal(new URL(page.url()).searchParams.has("code"),false);
     assert.equal(await page.evaluate(()=>JSON.stringify({...sessionStorage,...localStorage}).includes("oauth-fixture-key")),false);
     assert.equal(await page.locator("#key").isVisible(),false);
+    await page.locator("#models input").first().waitFor();await page.locator("#models input").first().check();await page.locator("#prompt").fill("Signed-in fixture");await page.locator("#consent").check();await page.locator("#search").click();await page.getByText("Independent answers",{exact:true}).waitFor();assert.ok((await page.locator("#results").textContent()).includes("Fixture answer"));
     await page.getByRole("button",{name:"Disconnect",exact:true}).click();
     await page.getByRole("button",{name:"Sign in ↗",exact:true}).waitFor();
     assert.deepEqual(errors,[]);await page.close();
