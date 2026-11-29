@@ -1,5 +1,5 @@
 import {discoverProviders,run,MAX_MODELS} from "./engine.mjs";
-import {MODES,orchestrate,handoff} from "./orchestrator.mjs";
+import {MODES,orchestrate,handoff,workflowDefaults,WORKFLOW_ROLES} from "./orchestrator.mjs";
 const $=id=>document.getElementById(id);
 let available=[], report=null, original=null, busy=false, discovery=0;
 const text=(tag,value,cls)=>{const el=document.createElement(tag);el.textContent=String(value??"Unavailable");if(cls)el.className=cls;return el;};
@@ -24,9 +24,38 @@ function updateReviewer(){
  for(const id of selected()){const o=text("option",id);o.value=id;$("reviewer").append(o);}
  if(selected().includes(prior))$("reviewer").value=prior;
 }
+let workflowSteps=workflowDefaults("answer"),stageNumber=2;
+function resetWorkflow(){workflowSteps=workflowDefaults($("workflow-kind").value);stageNumber=workflowSteps.length+1;renderWorkflow();}
+function option(value,label=value){const e=text("option",label);e.value=value;return e;}
+function renderWorkflow(){
+ const mode=$("workflow-mode").value,root=$("workflow-stages");root.replaceChildren();
+ const auto=mode==="automatic",manual=mode==="manual";
+ $("add-stage").hidden=auto;$("add-stage").disabled=workflowSteps.length>=6;
+ $("workflow-failover").disabled=manual;
+ $("workflow-note").textContent=auto?"Automatically chooses eligible models. Independent stages run concurrently. Capability ranking is heuristic, not benchmarked.":"Assign an exact model per stage; select prior outputs as dependencies.";
+ const stages=auto?workflowDefaults($("workflow-kind").value):workflowSteps;
+ stages.forEach((s,i)=>{
+  const row=document.createElement("div");row.className="workflow-stage";
+  const role=document.createElement("select");role.setAttribute("aria-label","Stage "+(i+1)+" responsibility");
+  Object.keys(WORKFLOW_ROLES).forEach(r=>role.append(option(r)));role.value=s.role;role.disabled=auto;role.onchange=()=>{s.role=role.value;};
+  const model=document.createElement("select");model.setAttribute("aria-label","Stage "+(i+1)+" model");model.append(option("auto",manual?"Choose exact model":"Automatic selection"));available.forEach(m=>model.append(option(m.id,m.name+" · "+m.provider)));
+  if(s.model!=="auto"&&!available.some(m=>m.id===s.model))model.append(option(s.model,s.model+" (unavailable)"));
+  model.value=s.model;model.disabled=auto;model.onchange=()=>{s.model=model.value;};
+  const dep=document.createElement("select");dep.multiple=true;dep.size=Math.min(3,Math.max(1,i));dep.setAttribute("aria-label","Stage "+(i+1)+" dependencies");dep.title="Select prior stages; none means independent";
+  stages.slice(0,i).forEach(x=>{const e=option(x.id,x.id+" · "+x.role);e.selected=s.dependsOn.includes(x.id);dep.append(e);});
+  dep.disabled=auto||i===0;dep.onchange=()=>{s.dependsOn=Array.from(dep.selectedOptions,x=>x.value);};
+  const del=text("button","×","quiet");del.type="button";del.setAttribute("aria-label","Remove stage "+(i+1));del.disabled=auto||stages.length===1;del.onclick=()=>{workflowSteps=workflowSteps.filter(x=>x.id!==s.id).map(x=>({...x,dependsOn:x.dependsOn.filter(id=>id!==s.id)}));renderWorkflow();};
+  row.append(text("span",s.id,"note"),role,model);if(i>0)row.append(dep);if(!auto)row.append(del);root.append(row);
+ });
+}
+$("workflow-mode").onchange=renderWorkflow;$("workflow-kind").onchange=resetWorkflow;
+$("add-stage").onclick=()=>{if(workflowSteps.length<6){workflowSteps.push({id:"s"+stageNumber++,role:"review",model:"auto",dependsOn:[]});renderWorkflow();}};
+function workflowConfig(){return {mode:$("workflow-mode").value,kind:$("workflow-kind").value,strategy:$("workflow-strategy").value,failover:$("workflow-failover").checked,steps:workflowSteps};}
 function setMode(){
  const m=mode(),engineering=MODES.includes(m),local=m==="deliver"||m==="automate";
- $("engineering-settings").hidden=!engineering;
+ $("engineering-settings").hidden=!engineering||m==="workflow";
+ $("workflow-settings").hidden=m!=="workflow";
+ if(m==="workflow")renderWorkflow();
  $("share-label").hidden=m!=="develop";
  $("hosted-consent").hidden=local;
  $("prompt").maxLength=engineering?12000:3000;
@@ -49,6 +78,7 @@ function renderCatalog(found){
   cb.addEventListener("change",()=>{if(selected().length>MAX_MODELS){cb.checked=false;$("progress").textContent="Maximum six models.";}updateReviewer();});
   l.append(cb,name);l.title=m.id;$("models").append(l);
  }
+ renderWorkflow();
  $("catalog-status").textContent=available.length+" eligible candidates · availability not guaranteed";
  showStates(found.states);filter();updateReviewer();
 }
@@ -83,6 +113,7 @@ function renderTask(r){
  const pipeline=document.createElement("div");pipeline.className="pipeline";r.stages.forEach(s=>pipeline.append(text("span",s.name+" · "+s.status)));root.append(pipeline);
  if(r.local){root.append(text("h2","Local examination"),text("p",r.local.limitations,"note"));for(const f of r.local.findings)root.append(text("p",f.rule+" — "+f.detail));if(!r.local.findings.length)root.append(text("p","No configured patterns detected. This is not a security clearance.","note"));}
  if(r.answers.length){const cards=document.createElement("div");cards.className="answers";r.answers.forEach(a=>cards.append(answerCard(a)));root.append(cards);}
+ if(r.workflow)root.append(details("Workflow routing and limitations",JSON.stringify(r.workflow,null,2)));
  if(r.plan)root.append(text("h2","Automation plan"),text("pre",JSON.stringify(r.plan,null,2)));
  root.append(details("Full task and handoff package",JSON.stringify(handoff(r),null,2)));$("export").disabled=false;
 }
@@ -121,12 +152,12 @@ $("search").addEventListener("click",async()=>{
    // Refresh prices immediately before hosted dispatch.
    const active=session(),models=selected(),local=["deliver","automate"].includes(m)||(m==="examine"&&!models.length);
    if(!local){const found=await discoverProviders(active);available=found.models;$("catalog-status").textContent=providerSummary(found.states);showStates(found.states);}
-   const config={session:active,prompt:p,models,mode:m,available,key:$("key").value.trim(),consent:$("consent").checked,query:$("query").value,reviewer:$("reviewer").value,original:m==="fact-check"&&original?.prompt===p?original:null,target:$("target").value,destination:$("destination").value,shareCandidate:$("share-candidate").checked};
+   const config={session:active,prompt:p,models,mode:m,available,key:$("key").value.trim(),consent:$("consent").checked,query:$("query").value,reviewer:$("reviewer").value,original:m==="fact-check"&&original?.prompt===p?original:null,target:$("target").value,destination:$("destination").value,shareCandidate:m==="workflow"?$("workflow-share").checked:$("share-candidate").checked,workflow:m==="workflow"?workflowConfig():undefined};
    report=await (MODES.includes(m)?orchestrate:run)(config,fetch,s=>$("progress").textContent=s);
    if(m==="answer"){const first=report.answers.find(a=>a.status==="answered");original=first?{prompt:p,model:first.requestedModel,answer:first.answer}:null;}
    render(report);$("progress").textContent=MODES.includes(m)?"Task recorded · "+report.status:"Complete. Review evidence limitations and all raw answers.";
  }catch(e){$("progress").textContent=e.message||"Search unavailable";}
- finally{busy=false;controls.forEach(x=>x.disabled=false);for(const id of ["key","groq-key","gemini-key","aihubmix-key"])$(id).value="";for(const id of ["consent","groq-free","gemini-free","aihubmix-free","allow-training","share-candidate"])$(id).checked=false;$("export").disabled=!report;void refreshCatalog();}
+ finally{busy=false;controls.forEach(x=>x.disabled=false);renderWorkflow();for(const id of ["key","groq-key","gemini-key","aihubmix-key"])$(id).value="";for(const id of ["consent","groq-free","gemini-free","aihubmix-free","allow-training","share-candidate","workflow-share"])$(id).checked=false;$("export").disabled=!report;void refreshCatalog();}
 });
 $("export").addEventListener("click",()=>{
  if(!report)return;
