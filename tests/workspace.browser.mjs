@@ -26,18 +26,38 @@ try{
     assert.equal(await page.locator("#models input").count(),7);
     const fits=await page.evaluate(()=>({height:document.documentElement.scrollHeight,width:document.documentElement.scrollWidth,viewH:innerHeight,viewW:innerWidth}));
     assert.ok(fits.height<=fits.viewH+1,JSON.stringify(fits));assert.ok(fits.width<=fits.viewW+1,JSON.stringify(fits));
-    for(const id of ["key","groq-key","gemini-key","aihubmix-key","prompt","search","model-filter","export"])assert.ok(await page.locator("#"+id).isVisible(),id);
+    for(const id of ["openrouter-login","groq-key","gemini-key","aihubmix-key","prompt","search","model-filter","export"])assert.ok(await page.locator("#"+id).isVisible(),id);
     await page.locator("#model-filter").fill("model-2");assert.equal(await page.locator("#models label:visible").count(),1);
     await page.locator("#model-filter").fill("");for(let n=0;n<7;n++){const cb=page.locator("#models input").nth(n);await cb.scrollIntoViewIfNeeded();await cb.click();}
     assert.equal(await page.locator("#models input:checked").count(),6);
     await page.locator("#models input").nth(1).uncheck();assert.equal(await page.locator("#selection-count").textContent(),"5 / 6 selected");
     await page.locator('input[value="fact-check"]').check();assert.ok(await page.locator("#review-settings").isVisible());
     await page.locator('input[value="answer"]').check();assert.equal(await page.locator("#review-settings").isVisible(),false);
-    await page.locator("#key").fill("fixture-only");await page.locator("#prompt").fill("Test question");
+    await page.locator("#openrouter-manual").click();await page.locator("#key").fill("fixture-only");await page.locator("#prompt").fill("Test question");
     await page.locator("#consent").check();await page.locator("#search").click();
     await page.locator("#results").waitFor();assert.ok((await page.locator("#results").textContent()).includes("Fixture answer"));
     assert.equal(await page.locator("#key").inputValue(),"");assert.equal(await page.locator("#consent").isChecked(),false);assert.equal(await page.locator("#export").isEnabled(),true);
-    await page.locator('input[value="workflow"]').check();await page.locator("#workflow-mode").selectOption("manual");await page.locator("#workflow-stages select[aria-label='Stage 1 model']").selectOption("test/model-1:free");await page.locator("#key").fill("fixture-only");await page.locator("#consent").check();await page.locator("#search").click();await page.getByText("workflow · review-required").waitFor();assert.ok((await page.locator("#results").textContent()).includes("Fixture answer"));await page.locator('input[value="deliver"]').check();await page.locator("#prompt").fill("const x = 1;");await page.locator("#search").click();await page.getByText("deliver · prepared-not-delivered").waitFor();assert.ok((await page.locator("#results").textContent()).includes("No external delivery"));assert.deepEqual(errors,[]);await page.close();
+    await page.locator('input[value="workflow"]').check();await page.locator("#workflow-mode").selectOption("manual");await page.locator("#workflow-stages select[aria-label='Stage 1 model']").selectOption("test/model-1:free");await page.locator("#key").fill("fixture-only");await page.locator("#consent").check();await page.locator("#search").click();await page.getByText("workflow · review-required").waitFor();assert.ok((await page.locator("#results").textContent()).includes("Fixture answer"));await page.locator('input[value="deliver"]').check();await page.locator("#prompt").fill("const x = 1;");await page.locator("#search").click();await page.getByText("deliver · prepared-not-delivered").waitFor();assert.ok((await page.locator("#results").textContent()).includes("No external delivery"));assert.deepEqual(errors,[]);
+    // Exercise the redirect and code exchange without real credentials or provider spend.
+    await page.route("https://openrouter.ai/auth?**",async route=>{
+      const u=new URL(route.request().url()),callback=new URL(u.searchParams.get("callback_url"));
+      assert.equal(u.searchParams.get("code_challenge_method"),"S256");assert.equal(u.searchParams.get("code_challenge").length,43);
+      callback.searchParams.set("code","fixture-code");callback.searchParams.set("state",u.searchParams.get("state"));
+      await route.fulfill({status:302,headers:{location:callback.href}});
+    });
+    await page.route("https://openrouter.ai/api/v1/auth/keys",async route=>{
+      if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers:{"access-control-allow-origin":"*","access-control-allow-headers":"*","access-control-allow-methods":"POST, OPTIONS"}});
+      const body=route.request().postDataJSON();assert.equal(body.code,"fixture-code");assert.equal(body.code_verifier.length,43);assert.equal(body.code_challenge_method,"S256");
+      return route.fulfill({json:{key:"oauth-fixture-key"},headers:{"access-control-allow-origin":"*"}});
+    });
+    await page.locator("#prompt").fill("");await page.locator("#openrouter-login").click();
+    await page.getByRole("button",{name:"Disconnect",exact:true}).waitFor();
+    assert.equal(new URL(page.url()).searchParams.has("code"),false);
+    assert.equal(await page.evaluate(()=>JSON.stringify({...sessionStorage,...localStorage}).includes("oauth-fixture-key")),false);
+    assert.equal(await page.locator("#key").isVisible(),false);
+    await page.getByRole("button",{name:"Disconnect",exact:true}).click();
+    await page.getByRole("button",{name:"Sign in ↗",exact:true}).waitFor();
+    assert.deepEqual(errors,[]);await page.close();
    }
   }finally{await browser.close();}
  }

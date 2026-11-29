@@ -2,6 +2,63 @@ import {discoverProviders,run,MAX_MODELS} from "./engine.mjs";
 import {MODES,orchestrate,handoff,workflowDefaults,WORKFLOW_ROLES} from "./orchestrator.mjs";
 const $=id=>document.getElementById(id);
 let available=[], report=null, original=null, busy=false, discovery=0;
+let signedKey="",signedUntil=0,authTimer=null,authPending=false;
+const oauthStorage="model-gateway.openrouter.pkce.v1";
+const keyValue=()=>signedKey&&Date.now()<signedUntil?signedKey:$("key").value.trim();
+const base64url=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+function authUI(){
+ const connected=Boolean(signedKey&&Date.now()<signedUntil);
+ $("openrouter-login").textContent=authPending?"Connecting…":connected?"Disconnect":"Sign in ↗";
+ $("openrouter-login").disabled=authPending||busy;
+ $("openrouter-manual").hidden=connected;
+ $("openrouter-manage").hidden=!connected;
+ if(connected){$("key").hidden=true;$("key").value="";$("openrouter-manual").setAttribute("aria-expanded","false");}
+}
+function disconnect(){
+ signedKey="";signedUntil=0;clearTimeout(authTimer);authTimer=null;authUI();
+ $("progress").textContent="OpenRouter disconnected locally. Revoke the generated key at OpenRouter if desired.";
+ void refreshCatalog();
+}
+async function signIn(){
+ if(busy||authPending)return;
+ if(signedKey){disconnect();return;}
+ if($("prompt").value.trim()&&!window.confirm("Sign-in redirects this tab. Your unsaved task and entered keys will be cleared. Continue?"))return;
+ try{
+  authPending=true;authUI();
+  const verifier=base64url(crypto.getRandomValues(new Uint8Array(32)));
+  const state=base64url(crypto.getRandomValues(new Uint8Array(32)));
+  const challenge=base64url(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier))));
+  const callback=new URL(location.href);callback.search="";callback.hash="";
+  sessionStorage.setItem(oauthStorage,JSON.stringify({verifier,state,created:Date.now(),callback:callback.href}));
+  const url=new URL("https://openrouter.ai/auth");
+  url.search=new URLSearchParams({callback_url:callback.href,code_challenge:challenge,code_challenge_method:"S256",state,key_label:"Model Gateway (free-only routing)",expiration:"1-hour"}).toString();
+  location.assign(url.href);
+ }catch{authPending=false;authUI();$("progress").textContent="Unable to start OpenRouter sign-in. Use a secure browser or the manual key option.";}
+}
+async function finishSignIn(){
+ const url=new URL(location.href),codes=url.searchParams.getAll("code"),states=url.searchParams.getAll("state");
+ if(!codes.length&&!url.searchParams.has("error"))return;
+ const denied=url.searchParams.has("error");
+ for(const name of ["code","state","error","error_description"])url.searchParams.delete(name);
+ history.replaceState(null,"",url.pathname+url.search+url.hash);
+ authPending=true;authUI();$("search").disabled=true;
+ try{
+  const stored=sessionStorage.getItem(oauthStorage);sessionStorage.removeItem(oauthStorage);
+  const pending=JSON.parse(stored||"null");
+  const callback=new URL(location.href);callback.search="";callback.hash="";
+  if(denied||codes.length!==1||states.length!==1||!pending||pending.state!==states[0]||pending.callback!==callback.href||!Number.isFinite(pending.created)||Date.now()-pending.created<0||Date.now()-pending.created>600000||! /^[A-Za-z0-9_-]{43}$/.test(pending.verifier)||!codes[0]||codes[0].length>2048)throw Error("Invalid authorization response");
+  const response=await fetch("https://openrouter.ai/api/v1/auth/keys",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code:codes[0],code_verifier:pending.verifier,code_challenge_method:"S256"}),credentials:"omit",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(15000)});
+  if(!response.ok)throw Error("Exchange failed");
+  const data=await response.json();
+  if(typeof data.key!=="string"||!data.key.trim()||data.key.length>1024)throw Error("Invalid key");
+  signedKey=data.key;signedUntil=Date.now()+3600000;authTimer=setTimeout(disconnect,3600000);
+  $("progress").textContent="OpenRouter connected for this tab · free-only routing remains enforced.";
+ }catch{$("progress").textContent="OpenRouter sign-in was not completed. Sign in again or use a manual key.";}
+ finally{authPending=false;authUI();}
+}
+$("openrouter-login").addEventListener("click",signIn);
+$("openrouter-manual").addEventListener("click",()=>{const field=$("key");field.hidden=!field.hidden;$("openrouter-manual").setAttribute("aria-expanded",String(!field.hidden));if(!field.hidden)field.focus();else{field.value="";void refreshCatalog();}});
+
 const text=(tag,value,cls)=>{const el=document.createElement(tag);el.textContent=String(value??"Unavailable");if(cls)el.className=cls;return el;};
 const mode=()=>document.querySelector("input[name=mode]:checked").value;
 const selected=()=>Array.from($("models").querySelectorAll("input:checked"),x=>x.value);
@@ -11,7 +68,7 @@ function showStates(states){
  for(const p of ["openrouter","groq","gemini","aihubmix"]){
   const el=$("state-"+p),state=states[p]||"not-configured";
   el.dataset.state=state;
-  el.textContent=state==="listed"?(p==="openrouter"&&!$("key").value.trim()?"Listed · key needed":"Listed · free candidate"):state==="not-configured"?"Not configured":state==="no-eligible-models"?"No eligible models":state==="discovering"?"Discovering":"Unavailable";
+  el.textContent=state==="listed"?(p==="openrouter"?(keyValue()?(signedKey?"Signed in · free routes":"Key entered · free routes"):"Listed · sign in needed"):"Listed · free candidate"):state==="not-configured"?"Not configured":state==="no-eligible-models"?"No eligible models":state==="discovering"?"Discovering":"Unavailable";
  }
 }
 function updateCount(){$("selection-count").textContent=selected().length+" / "+MAX_MODELS+" selected";}
@@ -83,7 +140,7 @@ function renderCatalog(found){
  showStates(found.states);filter();updateReviewer();
 }
 async function refreshCatalog(){
- if(busy)return;
+ if(busy||authPending)return;
  const generation=++discovery;
  $("load").disabled=true;$("search").disabled=!["deliver","automate"].includes(mode());
  $("catalog-status").textContent="Discovering eligible models…";
@@ -144,7 +201,7 @@ function render(r){
  root.append(details("Full report data",JSON.stringify(r,null,2)));$("export").disabled=false;
 }
 $("search").addEventListener("click",async()=>{
- if(busy||$("search").disabled)return;busy=true;++discovery;
+ if(busy||authPending||$("search").disabled)return;busy=true;++discovery;
  const controls=[...document.querySelectorAll("input,textarea,select,button")];controls.forEach(x=>x.disabled=true);
  $("progress").textContent="Submitting independent requests…";
  const p=$("prompt").value, m=mode();
@@ -152,12 +209,12 @@ $("search").addEventListener("click",async()=>{
    // Refresh prices immediately before hosted dispatch.
    const active=session(),models=selected(),local=["deliver","automate"].includes(m)||(m==="examine"&&!models.length);
    if(!local){const found=await discoverProviders(active);available=found.models;$("catalog-status").textContent=providerSummary(found.states);showStates(found.states);}
-   const config={session:active,prompt:p,models,mode:m,available,key:$("key").value.trim(),consent:$("consent").checked,query:$("query").value,reviewer:$("reviewer").value,original:m==="fact-check"&&original?.prompt===p?original:null,target:$("target").value,destination:$("destination").value,shareCandidate:m==="workflow"?$("workflow-share").checked:$("share-candidate").checked,workflow:m==="workflow"?workflowConfig():undefined};
+   const config={session:active,prompt:p,models,mode:m,available,key:keyValue(),consent:$("consent").checked,query:$("query").value,reviewer:$("reviewer").value,original:m==="fact-check"&&original?.prompt===p?original:null,target:$("target").value,destination:$("destination").value,shareCandidate:m==="workflow"?$("workflow-share").checked:$("share-candidate").checked,workflow:m==="workflow"?workflowConfig():undefined};
    report=await (MODES.includes(m)?orchestrate:run)(config,fetch,s=>$("progress").textContent=s);
    if(m==="answer"){const first=report.answers.find(a=>a.status==="answered");original=first?{prompt:p,model:first.requestedModel,answer:first.answer}:null;}
    render(report);$("progress").textContent=MODES.includes(m)?"Task recorded · "+report.status:"Complete. Review evidence limitations and all raw answers.";
  }catch(e){$("progress").textContent=e.message||"Search unavailable";}
- finally{busy=false;controls.forEach(x=>x.disabled=false);renderWorkflow();for(const id of ["key","groq-key","gemini-key","aihubmix-key"])$(id).value="";for(const id of ["consent","groq-free","gemini-free","aihubmix-free","allow-training","share-candidate","workflow-share"])$(id).checked=false;$("export").disabled=!report;void refreshCatalog();}
+ finally{busy=false;controls.forEach(x=>x.disabled=false);authUI();renderWorkflow();for(const id of ["key","groq-key","gemini-key","aihubmix-key"])$(id).value="";for(const id of ["consent","groq-free","gemini-free","aihubmix-free","allow-training","share-candidate","workflow-share"])$(id).checked=false;$("export").disabled=!report;void refreshCatalog();}
 });
 $("export").addEventListener("click",()=>{
  if(!report)return;
@@ -165,4 +222,4 @@ $("export").addEventListener("click",()=>{
  const a=document.createElement("a");a.href=url;a.download=report.schema==="model-gateway.task.v1"?"model-gateway-handoff.json":"model-gateway-comparison.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 });
 setMode();
-void refreshCatalog();
+void finishSignIn().finally(()=>refreshCatalog());
