@@ -2,6 +2,7 @@ import { chromium, webkit } from "playwright";
 import assert from "node:assert/strict";
 import {createServer} from "node:http";
 import {readFile} from "node:fs/promises";
+import {createHash} from "node:crypto";
 const server=createServer(async(req,res)=>{
  try{const p=req.url.split("?")[0];const f=p==="/"?"index.html":p.slice(1);if(!["index.html","style.css","app.mjs","engine.mjs","orchestrator.mjs"].includes(f))throw Error("missing");
  res.setHeader("Content-Type",f.endsWith(".mjs")?"text/javascript":f.endsWith(".css")?"text/css":"text/html");
@@ -40,11 +41,16 @@ try{
     assert.equal(await page.locator("#key").inputValue(),"");assert.equal(await page.locator("#consent").isChecked(),false);assert.equal(await page.locator("#export").isEnabled(),true);
     await page.locator('input[value="workflow"]').check();await page.locator("#workflow-mode").selectOption("manual");await page.locator("#workflow-stages select[aria-label='Stage 1 model']").selectOption("test/model-1:free");await page.locator("#key").fill("fixture-only");await page.locator("#key").blur();await page.locator("#search").waitFor({state:"visible"});await page.locator("#consent").check();assert.ok(await page.locator("#consent").isChecked());await page.locator("#search").click();await page.getByText("workflow · review-required").waitFor();assert.ok((await page.locator("#results").textContent()).includes("Fixture answer"));await page.locator('input[value="deliver"]').check();await page.locator("#prompt").fill("const x = 1;");await page.locator("#search").click();await page.getByText("deliver · prepared-not-delivered").waitFor();assert.ok((await page.locator("#results").textContent()).includes("No external delivery"));assert.deepEqual(errors,[]);
     // Exercise the redirect and code exchange without real credentials or provider spend.
+    let expectedChallenge,exchangeCount=0;
     await page.route("https://openrouter.ai/auth?**",async route=>{
       const u=new URL(route.request().url()),callback=new URL(u.searchParams.get("callback_url"));
       assert.equal(u.searchParams.get("code_challenge_method"),"S256");assert.equal(u.searchParams.get("code_challenge").length,43);
       callback.searchParams.set("code","fixture-code");callback.searchParams.set("state",u.searchParams.get("state"));
-      await route.fulfill({status:302,headers:{location:callback.href}});
+      expectedChallenge=u.searchParams.get("code_challenge");
+      // WebKit interception cannot fulfill a 302. A real top-level
+      // navigation from a simulated provider document preserves the round trip.
+      const target=callback.href.replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;");
+      await route.fulfill({status:200,contentType:"text/html",body:'<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url='+target+'"><title>Authorization fixture</title>'});
     });
     await page.route("https://openrouter.ai/api/v1/auth/keys",async route=>{
       if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers:{"access-control-allow-origin":"*","access-control-allow-headers":"*","access-control-allow-methods":"POST, OPTIONS"}});
@@ -53,7 +59,7 @@ try{
     });
     await page.locator("#prompt").fill("");await page.locator("#openrouter-login").click();
     await page.getByRole("button",{name:"Disconnect",exact:true}).waitFor();
-    assert.equal(new URL(page.url()).searchParams.has("code"),false);
+    assert.equal(new URL(page.url()).searchParams.has("code"),false);assert.equal(exchangeCount,1);
     assert.equal(await page.evaluate(()=>JSON.stringify({...sessionStorage,...localStorage}).includes("oauth-fixture-key")),false);
     assert.equal(await page.locator("#key").isVisible(),false);
     await page.locator("#models input").first().waitFor();await page.locator("#models input").first().check();await page.locator("#prompt").fill("Signed-in fixture");await page.locator("#consent").check();await page.locator("#search").click();await page.getByText("Independent answers",{exact:true}).waitFor();assert.ok((await page.locator("#results").textContent()).includes("Fixture answer"));
