@@ -4,11 +4,13 @@ export const WIKI = "https://en.wikipedia.org/w/api.php";
 export const MAX_MODELS = 6;
 export const GROQ = "https://api.groq.com/openai/v1";
 export const GEMINI = "https://generativelanguage.googleapis.com/v1beta";
+export const AIHUBMIX = "https://aihubmix.com";
 // Reviewed exact text IDs, not a general authorization to invoke every listed model.
-export const DIRECT_MODELS = Object.freeze({groq:Object.freeze(["openai/gpt-oss-120b","openai/gpt-oss-20b","qwen/qwen3.8-27b"]),gemini:Object.freeze(["gemini-4-hydrogen","gemini-3.8-flash","gemini-3.6-flash","gemini-3.5-flash-lite"])});
+export const DIRECT_MODELS = Object.freeze({groq:Object.freeze(["openai/gpt-oss-120b","openai/gpt-oss-20b","qwen/qwen3.8-27b"]),gemini:Object.freeze(["gemini-4-hydrogen","gemini-3.8-flash","gemini-3.6-flash","gemini-3.5-flash-lite","gemma-4-31b-it","gemma-4-26b-a4b-it"])});
 export function route(id) {
   if(typeof id!=="string") return null;
   for(const p of ["groq","gemini"]) if(id.startsWith(p+"::") && DIRECT_MODELS[p].includes(id.slice(p.length+2))) return {provider:p,model:id.slice(p.length+2)};
+  if(/^aihubmix::[a-zA-Z0-9][a-zA-Z0-9_.-]*-free$/.test(id)) return {provider:"aihubmix",model:id.slice("aihubmix::".length)};
   if(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+:free$/.test(id)) return {provider:"openrouter",model:id};
   return null;
 }
@@ -23,7 +25,7 @@ export function eligible(row) {
     row.architecture?.input_modalities?.includes("text") &&
     row.architecture?.output_modalities?.includes("text");
 }
-async function request(url, options={}, fetcher=fetch) {
+async function request(url, options={}, fetcher=fetch, byteLimit=2_000_000) {
   const ctl=new AbortController();
   const timer=setTimeout(()=>ctl.abort(),45000);
   try {
@@ -36,7 +38,7 @@ async function request(url, options={}, fetcher=fetch) {
         const {done,value}=await reader.read();
         if(done) break;
         n+=value.length;
-        if(n>2_000_000) throw new Error("Response exceeds limit");
+        if(n>byteLimit) throw new Error("Response exceeds limit");
         chunks.push(value);
       }
     } finally { await reader.cancel().catch(()=>{}); }
@@ -50,9 +52,24 @@ export async function catalog(fetcher=fetch) {
   if(!Array.isArray(raw.data)) throw new Error("Invalid model catalog");
   return raw.data.filter(r=>eligible(r)&&route(r.id)?.provider==="openrouter").map(r=>({id:r.id,name:r.name||r.id,provider:"openrouter",context:r.context_length||null,pricing:r.pricing}));
 }
+// Require an active exact free text model and explicit zero prices.
+export function eligibleAIHubMix(row){
+  const p=row?.pricing,lines=row?.pricing_lines;
+  const modality=v=>typeof v==="string"?v.split(",").map(s=>s.trim()):[];
+  return typeof row?.model_id==="string"&&route("aihubmix::"+row.model_id)?.provider==="aihubmix"&&
+    row.retire_stage==="active"&&row.types==="llm"&&modality(row.input_modalities).includes("text")&&modality(row.output_modalities).includes("text")&&
+    p&&isZero(p.input)&&isZero(p.output)&&Object.values(p).every(isZero)&&
+    (lines===undefined||(Array.isArray(lines)&&lines.every(l=>isZero(l?.cost_usd))));
+}
+export async function aihubmixCatalog(fetcher=fetch){
+  const raw=await request(AIHUBMIX+"/api/v1/models",{},fetcher,8_000_000);
+  if(!Array.isArray(raw.data))throw Error("Invalid catalog");
+  return raw.data.filter(eligibleAIHubMix).map(x=>({id:"aihubmix::"+x.model_id,name:x.model_name||x.model_id,provider:"aihubmix",model:x.model_id,pricing:x.pricing,pricingLines:x.pricing_lines||[],vendor:x.vendor||null,context:x.context_length||null,costBasis:"advertised zero token charges; limited trial or previously activated quota"}));
+}
 export async function discoverProviders(session={},fetcher=fetch) {
   const rows=[], states={};
   const jobs=[["openrouter",async()=>catalog(fetcher)]];
+  if(confirmed(session,"aihubmix"))jobs.push(["aihubmix",()=>aihubmixCatalog(fetcher)]);else states.aihubmix="not-configured";
   for(const p of ["groq","gemini"]) {
     if(!confirmed(session,p)){states[p]="not-configured";continue;}
     jobs.push([p,async()=>{
@@ -72,7 +89,7 @@ export function validateSelection(prompt,models,available,mode,session={}) {
   if(!["answer","fact-check"].includes(mode)) throw new Error("Invalid mode");
   if(typeof prompt!=="string"||!prompt.trim()||prompt.length>3000) throw new Error("Enter a prompt of 1–3000 characters");
   if(!Array.isArray(models)||new Set(models).size!==models.length||models.length<(mode==="fact-check"?2:1)||models.length>MAX_MODELS) throw new Error("Select "+(mode==="fact-check"?"2–6 distinct models":"1–6 distinct models"));
-  if(models.some(m=>{const r=route(m);return !r||!available.some(a=>a.id===m&&(r.provider==="openrouter"?isZero(a.pricing?.prompt)&&isZero(a.pricing?.completion)&&Object.values(a.pricing).every(v=>v==null||isZero(v)):a.provider===r.provider&&confirmed(session,r.provider)));}))throw new Error("Selection is not in the current eligible catalog or account is not confirmed free-only");
+  if(models.some(m=>{const r=route(m);return !r||!available.some(a=>a.id===m&&(r.provider==="openrouter"?isZero(a.pricing?.prompt)&&isZero(a.pricing?.completion)&&Object.values(a.pricing).every(v=>v==null||isZero(v)):a.provider===r.provider&&confirmed(session,r.provider)&&(r.provider!=="aihubmix"||(a.model===r.model&&isZero(a.pricing?.input)&&isZero(a.pricing?.output)&&Object.values(a.pricing).every(isZero)&&Array.isArray(a.pricingLines)&&a.pricingLines.every(l=>isZero(l?.cost_usd))))));}))throw new Error("Selection is not in the current eligible catalog or account is not confirmed free-only");
 }
 async function directAsk(id,messages,session,fetcher,tokens){
   const r=route(id),result={requestedModel:id,provider:r?.provider||null,startedAt:new Date().toISOString(),status:"unavailable",answer:null,costBasis:"user-confirmed free account; billed cost unavailable"};
@@ -80,8 +97,8 @@ async function directAsk(id,messages,session,fetcher,tokens){
     if(!r||r.provider==="openrouter"||!confirmed(session,r.provider))throw Error("Free account confirmation required");
     const key=session[r.provider].key;
     let raw;
-    if(r.provider==="groq"){
-      raw=await request(GROQ+"/chat/completions",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+key},body:JSON.stringify({model:r.model,messages,stream:false,max_completion_tokens:tokens})},fetcher);
+    if(r.provider==="groq"||r.provider==="aihubmix"){
+      raw=await request((r.provider==="groq"?GROQ:AIHUBMIX+"/v1")+"/chat/completions",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+key},body:JSON.stringify({model:r.model,messages,stream:false,...(r.provider==="groq"?{max_completion_tokens:tokens}:{max_tokens:tokens})})},fetcher);
       result.model=raw.model||null;result.generationId=raw.id||null;result.usage=raw.usage||null;result.finishReason=raw.choices?.[0]?.finish_reason||null;
       result.answer=typeof raw.choices?.[0]?.message?.content==="string"?raw.choices[0].message.content:null;
       result.citations=raw.choices?.[0]?.message?.annotations||[];
@@ -98,8 +115,10 @@ async function directAsk(id,messages,session,fetcher,tokens){
     if(raw.usage?.cost!=null&&!isZero(raw.usage.cost))throw Error("Unexpected reported cost");
     if(result.model!==r.model)throw Error("Returned model identity differs from requested model");
     if(!result.answer?.trim())throw Error("Empty answer");
+    if(r.provider==="aihubmix"&&/(?:trial|quota|free (?:calls|requests)).{0,90}(?:used up|exhausted|limit reached|expired|run out)|(?:top up|recharge).{0,80}(?:continue|unlock)/i.test(result.answer))throw Error("Possible provider quota notice");
+    if(r.provider==="aihubmix")result.identityLimit="Reported ID only; provider may reroute retired models, and trial exhaustion may be returned as ordinary text.";
     result.status=["length","MAX_TOKENS"].includes(result.finishReason)?"truncated":(["stop","STOP"].includes(result.finishReason)?"answered":"incomplete");
-  }catch(e){result.reason=e instanceof Error&&/^(HTTP \d+|Free account confirmation required|Unexpected reported cost|Returned model identity differs from requested model|Empty answer|Response exceeds limit)$/.test(e.message)?e.message:"Network, timeout, or invalid response";}
+  }catch(e){result.reason=e instanceof Error&&/^(HTTP \d+|Free account confirmation required|Possible provider quota notice|Unexpected reported cost|Returned model identity differs from requested model|Empty answer|Response exceeds limit)$/.test(e.message)?e.message:"Network, timeout, or invalid response";}
   result.finishedAt=new Date().toISOString();return result;
 }
 export async function ask(model,messages,key,fetcher=fetch,tokens=1200,session={}) {
@@ -107,7 +126,7 @@ export async function ask(model,messages,key,fetcher=fetch,tokens=1200,session={
   if(r&&r.provider!=="openrouter")return directAsk(model,messages,session,fetcher,tokens);
   if(!r||!model.endsWith(":free")||typeof key!=="string"||!key.trim())return {requestedModel:model,status:"unavailable",answer:null,reason:"No authorized exact free route"};
   const startedAt=new Date().toISOString();
-  const body={model,messages,stream:false,max_tokens:tokens,provider:{max_price:maxPrice,allow_fallbacks:false}};
+  const body={model,messages,stream:false,max_tokens:tokens,provider:{max_price:maxPrice,allow_fallbacks:false,data_collection:session.allowTraining===true?"allow":"deny"}};
   const result={requestedModel:model,provider:"openrouter",startedAt,status:"unavailable",answer:null};
   try {
     const raw=await request(API+"/chat/completions",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+key},body:JSON.stringify(body)},fetcher);
