@@ -2,13 +2,13 @@
   "schema": "ea.standalone-gateway-release.v1",
   "upstream": "jbmeadows26/Power-Atlas",
   "sourceCommit": "d0b92e006a443e2001eb8cb1d1e0787636621c5a",
-  "transformation": "Account-first access directory, browser credential restrictions, OAuth recovery and verification, cancellation, stale report and provider policy stabilization.",
+  "transformation": "Direct account access, compact advanced settings, responsive workspace, verified OpenRouter authorization-code recovery and strict viewport acceptance fixtures.",
   "assets": {
-    "index.html": "2fc6a2ced0e50da8589d83fcdc18d1aeda3bebc2aef537aa6b49e06859dad53e",
-    "style.css": "7760cd2a6a0b74498e91d6d7369a6cd3e01351bc995ddb5b590ad8bb4695373f",
+    "index.html": "28a6431a47b945bbd27090a64ad04fc961b4d3355e502afbc74f9a36c8ac59bd",
+    "style.css": "a378f81e60a827568ca5f3d828483630f751c53a4aa3bd5d76e659836bb93c68",
     "engine.mjs": "b7c18427ac98a7b249fde3d21b919b55df5b8893e2694181c4aaff94a0aaf62d",
-    "app.mjs": "ae3c18ff105e0983ef27d8fe3b8349a96c0696846180456e7da849e56a33c291",
+    "app.mjs": "d5f46a44bdff3f6b3aacc8f7fe16ec626dd68add5b11ab5f57300403c04ec8fd",
     "orchestrator.mjs": "0beaa04fdbf8d9c5e9ae9862cb8a45467cce9cd6146310004b0f00124590042d"
   },
-  "downstreamBase": "06861405a19140d80da968aba71d76393e6b31bb"
+  "downstreamBase": "7ca239fb3b968a3e8d37cdd63b28bc1e6c8ebf37"
 }
