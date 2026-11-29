@@ -4,7 +4,7 @@ let available=[], report=null, original=null, busy=false;
 const text=(tag,value,cls)=>{const el=document.createElement(tag);el.textContent=String(value??"Unavailable");if(cls)el.className=cls;return el;};
 const mode=()=>document.querySelector("input[name=mode]:checked").value;
 const selected=()=>Array.from($("models").querySelectorAll("input:checked"),x=>x.value);
-const session=()=>({groq:{key:$("groq-key").value.trim(),confirmed:$("groq-free").checked},gemini:{key:$("gemini-key").value.trim(),confirmed:$("gemini-free").checked}});
+const session=()=>({groq:{key:$("groq-key").value.trim(),confirmed:$("groq-free").checked},gemini:{key:$("gemini-key").value.trim(),confirmed:$("gemini-free").checked},aihubmix:{key:$("aihubmix-key").value.trim(),confirmed:$("aihubmix-free").checked},allowTraining:$("allow-training").checked});
 const providerSummary=states=>Object.entries(states).map(([p,s])=>p+": "+s).join(" · ");
 function filter(){const q=$("model-filter").value.toLowerCase();for(const l of $("models").children)l.hidden=!l.textContent.toLowerCase().includes(q);}
 $("model-filter").addEventListener("input",filter);
@@ -76,7 +76,7 @@ $("search").addEventListener("click",async()=>{
    if(m==="answer"){const first=report.answers.find(a=>a.status==="answered");original=first?{prompt:p,model:first.requestedModel,answer:first.answer}:null;}
    render(report);$("progress").textContent="Complete. Review evidence limitations and all raw answers.";
  }catch(e){$("progress").textContent=e.message||"Search unavailable";}
- finally{busy=false;controls.forEach(x=>x.disabled=false);for(const id of ["key","groq-key","gemini-key"])$(id).value="";for(const id of ["consent","groq-free","gemini-free"])$(id).checked=false;$("export").disabled=!report;}
+ finally{busy=false;controls.forEach(x=>x.disabled=false);for(const id of ["key","groq-key","gemini-key","aihubmix-key"])$(id).value="";for(const id of ["consent","groq-free","gemini-free","aihubmix-free","allow-training"])$(id).checked=false;$("export").disabled=!report;}
 });
 $("export").addEventListener("click",()=>{
  if(!report)return;

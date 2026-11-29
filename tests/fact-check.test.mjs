@@ -110,3 +110,33 @@ test("provider identity mismatch is retained as unavailable",async()=>{
  const r=await ask(v,[{role:"user",content:"x"}],"",async()=>json({modelVersion:"gemini-other",candidates:[{finishReason:"STOP",content:{parts:[{text:"answer"}]}}]}),1200,session);
  assert.equal(r.status,"unavailable");assert.equal(r.model,"gemini-other");
 });
+
+import {AIHUBMIX,eligibleAIHubMix,aihubmixCatalog} from "../site/fact-check/engine.mjs";
+const hubRow=(id,overrides={})=>({model_id:id,model_name:id,retire_stage:"active",types:"llm",input_modalities:"text,image",output_modalities:"text",pricing:{input:0,output:0},...overrides});
+test("AIHubMix dynamic eligibility refuses paid, retired, non-text, and hidden charges",()=>{
+ for(const id of ["ernie-5.5-flash-preview-free","coding-glm-5.4-free","coding-kimi-k3-free","minimax-m2-free","qwen3.8-max-free"])assert.ok(eligibleAIHubMix(hubRow(id)));
+ for(const row of [hubRow("paid-model"),hubRow("x-free",{retire_stage:"retired"}),hubRow("x-free",{types:"image"}),hubRow("x-free",{output_modalities:"audio"}),hubRow("x-free",{pricing:{input:0,output:0,web:1}}),hubRow("x-free",{pricing_lines:[{cost_usd:0.1}]}),hubRow("x-free",{pricing:{input:"",output:0}})])assert.ok(!eligibleAIHubMix(row));
+});
+test("AIHubMix only receives exact live-listed free text model, session credentials stay isolated",async()=>{
+ const session={aihubmix:{key:"hub-private-test",confirmed:true}},id="aihubmix::coding-glm-5.4-free",calls=[];
+ const fetcher=async(url,opt)=>{
+  calls.push(url);
+  if(url===AIHUBMIX+"/api/v1/models"){assert.ok(!opt.headers);return json({data:[hubRow("coding-glm-5.4-free"),hubRow("paid-model")]});}
+  if(url===AIHUBMIX+"/v1/chat/completions"){assert.equal(opt.headers.Authorization,"Bearer hub-private-test");const b=JSON.parse(opt.body);assert.equal(b.model,"coding-glm-5.4-free");assert.equal(b.max_tokens,1200);assert.deepEqual(b.messages,[{role:"user",content:config.prompt}]);return reply("coding-glm-5.4-free","answer");}
+  return json({data:[]});
+ };
+ const found=await discoverProviders(session,fetcher);assert.equal(found.models.length,1);
+ const r=await run({...config,models:[id],available:found.models,mode:"answer",session,key:""},fetcher);
+ assert.equal(r.answers[0].status,"answered");assert.ok(!JSON.stringify(r).includes("hub-private-test"));
+ assert.equal(calls.filter(x=>x.endsWith("/chat/completions")).length,1);
+ await assert.rejects(run({...config,models:[id],available:found.models,mode:"answer",session:{},key:""},fetcher));
+});
+test("AIHubMix quota notice is not treated as a factual answer",async()=>{
+ const r=await ask("aihubmix::coding-glm-5.4-free",[{role:"user",content:"x"}],"",async()=>reply("coding-glm-5.4-free","Your trial calls are used up. Please top up to continue."),1200,{aihubmix:{key:"test",confirmed:true}});
+ assert.equal(r.status,"unavailable");assert.equal(r.reason,"Possible provider quota notice");
+});
+test("OpenRouter denies training routes by default, opt-in is explicit",async()=>{
+ for(const [session,expected] of [[{},"deny"],[{allowTraining:true},"allow"]]){
+ await ask(models[0],[{role:"user",content:"x"}],"key",async(url,opt)=>{assert.equal(JSON.parse(opt.body).provider.data_collection,expected);return reply(models[0],"answer");},1200,session);
+ }
+});

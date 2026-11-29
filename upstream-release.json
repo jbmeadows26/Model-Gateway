@@ -2,11 +2,12 @@
   "schema": "ea.standalone-gateway-release.v1",
   "upstream": "jbmeadows26/Power-Atlas",
   "sourceCommit": "d0b92e006a443e2001eb8cb1d1e0787636621c5a",
-  "transformation": "Only the Eastern Axis navigation link becomes absolute.",
+  "transformation": "Upstream import with independent Model-Gateway provider expansion; current asset hashes below.",
   "assets": {
-    "index.html": "42a3c7282191c86785dd8d3c51ba6e592f67f6bcc6bfe1084c7a8937fe9afee5",
+    "index.html": "c2e81ba8f1ab018d3b413ffd6bb39533d86511d3e5f801643aafbca866cf9d99",
     "style.css": "7305aaeaf1ba684a8f58ffc058e074cb98d5bd51782308fb5aa84d0340655bce",
-    "engine.mjs": "601cf7b91dcd8cd9f96187202e0b6885c19e88956fe4baa35fd18b746aa4abb6",
-    "app.mjs": "0fcdbc51a7e2e7ed52de639e039d87c22f7f6bc1c9930555a9691eb117987acf"
-  }
+    "engine.mjs": "1f0cb8ac4f604faef31ae85584bd9c3f3c5307ae3fcb326522583c33d6df9618",
+    "app.mjs": "aac6e8a5d6ed4dc124691ab791707be592fe65cb9bf3da45bb9d460b9731f29a"
+  },
+  "downstreamBase": "868d5aeec94e5a385613ad9ef6cf10e63ded8bad"
 }

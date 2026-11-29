@@ -1,0 +1,27 @@
+name: Free text model coverage audit
+on:
+  schedule:
+    - cron: '37 12 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Retrieve official free text catalogs
+        run: node scripts/model-coverage.mjs > model-coverage.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: model-coverage
+          path: model-coverage.json
+          if-no-files-found: error
+          retention-days: 7
