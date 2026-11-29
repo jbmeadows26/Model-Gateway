@@ -24,7 +24,17 @@ try{
      const body=r.request().postDataJSON();if(body.messages[0].content==="Signed-in fixture")assert.equal(r.request().headers().authorization,"Bearer oauth-fixture-key");assert.equal(body.provider.max_price.prompt,0);assert.equal(body.provider.allow_fallbacks,false);
      return r.fulfill({json:{model:body.model,usage:{cost:0},choices:[{finish_reason:"stop",message:{content:"Fixture answer"}}]},headers:{"access-control-allow-origin":"*"}});
     });
-    await page.goto(url);await page.locator("#pick-models").click();await page.locator("#models input").first().waitFor();
+    await page.goto(url);
+    const bug=page.locator("#bug-open");const bb=await bug.boundingBox();assert.ok(bb&&bb.width>=44&&bb.height>=44&&bb.x+bb.width<=viewport.width);
+    await page.locator("#prompt").fill("PRIVATE-PROMPT-FIXTURE");
+    await bug.click();assert.equal(await page.locator("#bug-diagnostics").isChecked(),false);assert.ok(await page.locator("#bug-download").isDisabled());
+    await page.locator("#bug-description").fill("Picker does not open");
+    let draft=await page.locator("#bug-preview").inputValue();assert.ok(draft.includes("Picker does not open"));assert.ok(!draft.includes("PRIVATE-PROMPT-FIXTURE"));assert.ok(draft.includes("Not included"));
+    await page.locator("#bug-diagnostics").check();draft=await page.locator("#bug-preview").inputValue();assert.ok(draft.includes("Viewport:"));assert.ok(!draft.includes("PRIVATE-PROMPT-FIXTURE"));
+    const issue=new URL(await page.locator("#bug-submit").getAttribute("href"));assert.equal(issue.origin,"https://github.com");assert.equal(issue.pathname,"/jbmeadows26/Model-Gateway/issues/new");assert.equal(issue.searchParams.get("body"),draft);
+    const downloadPromise=page.waitForEvent("download");await page.locator("#bug-download").click();const download=await downloadPromise;assert.equal(download.suggestedFilename(),"model-gateway-bug-report.txt");
+    await page.locator("#bug-picker [data-close]").click();assert.equal(await page.locator("#prompt").inputValue(),"PRIVATE-PROMPT-FIXTURE");await page.locator("#prompt").fill("");
+    await page.locator("#pick-models").click();await page.locator("#models input").first().waitFor();
     assert.equal(await page.locator("#models input").count(),7);
     const fits=await page.evaluate(()=>({height:document.documentElement.scrollHeight,width:document.documentElement.scrollWidth,viewH:innerHeight,viewW:innerWidth}));
     assert.ok(fits.height<=fits.viewH+1,JSON.stringify(fits));assert.ok(fits.width<=fits.viewW+1,JSON.stringify(fits));
