@@ -1,0 +1,86 @@
+import {discoverProviders,run,MAX_MODELS} from "./engine.mjs";
+const $=id=>document.getElementById(id);
+let available=[], report=null, original=null, busy=false;
+const text=(tag,value,cls)=>{const el=document.createElement(tag);el.textContent=String(value??"Unavailable");if(cls)el.className=cls;return el;};
+const mode=()=>document.querySelector("input[name=mode]:checked").value;
+const selected=()=>Array.from($("models").querySelectorAll("input:checked"),x=>x.value);
+const session=()=>({groq:{key:$("groq-key").value.trim(),confirmed:$("groq-free").checked},gemini:{key:$("gemini-key").value.trim(),confirmed:$("gemini-free").checked}});
+const providerSummary=states=>Object.entries(states).map(([p,s])=>p+": "+s).join(" · ");
+function filter(){const q=$("model-filter").value.toLowerCase();for(const l of $("models").children)l.hidden=!l.textContent.toLowerCase().includes(q);}
+$("model-filter").addEventListener("input",filter);
+function updateReviewer(){
+ const prior=$("reviewer").value;$("reviewer").replaceChildren();
+ for(const id of selected()){const o=text("option",id);o.value=id;$("reviewer").append(o);}
+ if(selected().includes(prior))$("reviewer").value=prior;
+}
+function setMode(){
+ $("review-settings").hidden=mode()!=="fact-check";
+ if(mode()==="fact-check"&&!$("query").value&&$("prompt").value.length<=250)$("query").value=$("prompt").value;
+ updateReviewer();
+}
+document.querySelectorAll("input[name=mode]").forEach(x=>x.addEventListener("change",setMode));
+$("load").addEventListener("click",async()=>{
+ if(busy)return;
+ $("load").disabled=true;$("catalog-status").textContent="Discovering eligible models…";
+ try{
+   const found=await discoverProviders(session());available=found.models;$("models").replaceChildren();
+   for(const m of available){
+     const l=text("label","");const cb=document.createElement("input");cb.type="checkbox";cb.value=m.id;
+     cb.addEventListener("change",()=>{if(selected().length>MAX_MODELS){cb.checked=false;$("progress").textContent="Maximum six models.";}updateReviewer();});
+     l.append(cb,document.createTextNode(" "+m.provider+" · "+m.name+" ("+m.id+")"));$("models").append(l);
+   }
+   $("catalog-status").textContent=available.length+" eligible text model candidates. "+providerSummary(found.states)+". Availability not guaranteed.";filter();
+   updateReviewer();
+ }catch{ $("catalog-status").textContent="Catalog unavailable. No models inferred or substituted.";available=[];$("models").replaceChildren();updateReviewer();}
+ finally{$("load").disabled=false;}
+});
+function details(title,body){const d=document.createElement("details");d.append(text("summary",title),text("pre",body));return d;}
+function answerCard(a){
+ const box=document.createElement("article");box.append(text("h3",a.requestedModel),text("p",a.status+(a.reason?" — "+a.reason:""),"note"),text("pre",a.answer??"No response returned."));
+ box.append(details("Response metadata and model-provided citations",JSON.stringify({...a,answer:undefined},null,2)));return box;
+}
+function render(r){
+ const root=$("results");root.replaceChildren();root.hidden=false;
+ root.append(text("h2",r.mode==="fact-check"?"Fact-check report":"Independent answers"),
+ text("p",r.answers.filter(a=>a.status==="answered").length+"/"+r.models.length+" complete responses. A missing answer is not disagreement.","note"));
+ if(r.original){root.append(details("Original answer (not sent to independent models)",JSON.stringify(r.original,null,2)));}
+ const cards=document.createElement("div");cards.className="answers";r.answers.forEach(a=>cards.append(answerCard(a)));root.append(cards);
+ if(r.mode==="fact-check"){
+  root.append(text("h2","Evidence and claim comparison"),text("p","Source retrieval: "+r.sourceStatus+". Review: "+(r.comparison?.status||"unavailable")+". No numerical accuracy score is inferred.","note"));
+  for(const c of r.comparison?.claims||[]){
+   const art=document.createElement("article");art.append(text("h3",c.claim),text("p",c.assessment+" — provisional comparison","note"));
+   for(const p of c.positions)art.append(text("p",p.model+": "+p.position));
+   for(const e of c.evidence)art.append(text("blockquote",e.sourceId+" — "+e.quote));
+   art.append(text("p",c.explanation),text("p",c.label,"note"));root.append(art);
+  }
+  if(r.comparison?.limitations?.length)root.append(text("p",r.comparison.limitations.join(" • "),"note"));
+  root.append(text("h2","Retrieved source material"));
+  for(const s of r.sources){
+   const art=document.createElement("article"),link=text("a",s.title);link.href=s.url;link.target="_blank";link.rel="noopener noreferrer";
+   art.append(text("h3",s.id),link,text("p","Revision: "+s.revisionAt+" | Retrieved: "+s.retrievedAt,"note"),text("pre",s.excerpt));root.append(art);
+  }
+  if(r.review)root.append(details("Full comparison model response and metadata",JSON.stringify(r.review,null,2)));
+ }
+ root.append(details("Full report data",JSON.stringify(r,null,2)));$("export").disabled=false;
+}
+$("search").addEventListener("click",async()=>{
+ if(busy)return;busy=true;
+ const controls=[...document.querySelectorAll("input,textarea,select,button")];controls.forEach(x=>x.disabled=true);
+ $("progress").textContent="Submitting independent requests…";
+ const p=$("prompt").value, m=mode();
+ try{
+   // Refresh prices immediately before hosted dispatch.
+   const active=session(),found=await discoverProviders(active);available=found.models;
+   $("catalog-status").textContent=providerSummary(found.states);
+   report=await run({session:active,prompt:p,models:selected(),mode:m,available,key:$("key").value.trim(),consent:$("consent").checked,query:$("query").value,reviewer:$("reviewer").value,original:m==="fact-check"&&original?.prompt===p?original:null},fetch,s=>$("progress").textContent=s);
+   if(m==="answer"){const first=report.answers.find(a=>a.status==="answered");original=first?{prompt:p,model:first.requestedModel,answer:first.answer}:null;}
+   render(report);$("progress").textContent="Complete. Review evidence limitations and all raw answers.";
+ }catch(e){$("progress").textContent=e.message||"Search unavailable";}
+ finally{busy=false;controls.forEach(x=>x.disabled=false);for(const id of ["key","groq-key","gemini-key"])$(id).value="";for(const id of ["consent","groq-free","gemini-free"])$(id).checked=false;$("export").disabled=!report;}
+});
+$("export").addEventListener("click",()=>{
+ if(!report)return;
+ const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:"application/json"}));
+ const a=document.createElement("a");a.href=url;a.download="eastern-axis-fact-check.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+});
+setMode();

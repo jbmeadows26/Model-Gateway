@@ -1,0 +1,96 @@
+name: Publish independent Free Model Gateway
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: free-model-gateway-pages-${{ github.event_name }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Validate fact-check contracts
+        run: |
+          node --check site/fact-check/engine.mjs
+          node --check site/fact-check/app.mjs
+          node --test tests/fact-check.test.mjs
+      - name: Verify packaged release and prepare exact static site
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, pathlib, shutil
+          root = pathlib.Path("site/fact-check")
+          expected = {"index.html", "style.css", "engine.mjs", "app.mjs"}
+          assert {p.name for p in root.iterdir()} == expected
+          manifest = json.loads(pathlib.Path("upstream-release.json").read_text())
+          assert set(manifest["assets"]) == expected
+          out = pathlib.Path("public-release")
+          out.mkdir()
+          for name in sorted(expected):
+              p = root / name
+              assert p.is_file() and not p.is_symlink()
+              assert hashlib.sha256(p.read_bytes()).hexdigest() == manifest["assets"][name]
+              shutil.copyfile(p, out / name)
+          shutil.copyfile("upstream-release.json", out / "upstream-release.json")
+          (out / ".nojekyll").touch()
+          PY
+      - name: Configure independent Pages
+        if: github.repository == 'jbmeadows26/Model-Gateway' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+        uses: actions/configure-pages@v5
+      - name: Upload standalone Pages artifact
+        if: github.repository == 'jbmeadows26/Model-Gateway' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: public-release
+  deploy:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    needs: build
+    permissions:
+      pages: write
+      id-token: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish standalone gateway
+        id: deployment
+        uses: actions/deploy-pages@v4
+  verify:
+    needs: deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify published asset bytes and source identity
+        run: |
+          set -euo pipefail
+          BASE=https://jbmeadows26.github.io/Model-Gateway
+          mkdir -p actual
+          for attempt in $(seq 1 12); do
+            if curl -fsS --max-time 15 "$BASE/upstream-release.json?release=$GITHUB_SHA" -o actual/upstream-release.json &&
+               cmp upstream-release.json actual/upstream-release.json; then
+              break
+            fi
+            sleep 5
+          done
+          cmp upstream-release.json actual/upstream-release.json
+          for f in index.html style.css engine.mjs app.mjs; do
+            curl -fsS --max-time 15 "$BASE/$f?release=$GITHUB_SHA" -o "actual/$f"
+            cmp "site/fact-check/$f" "actual/$f"
+          done
+          curl -fsS --max-time 15 "$BASE/?release=$GITHUB_SHA" -o actual/root.html
+          cmp site/fact-check/index.html actual/root.html

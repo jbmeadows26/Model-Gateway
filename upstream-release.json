@@ -1,0 +1,12 @@
+{
+  "schema": "ea.standalone-gateway-release.v1",
+  "upstream": "jbmeadows26/Power-Atlas",
+  "sourceCommit": "d0b92e006a443e2001eb8cb1d1e0787636621c5a",
+  "transformation": "Only the Eastern Axis navigation link becomes absolute.",
+  "assets": {
+    "index.html": "42a3c7282191c86785dd8d3c51ba6e592f67f6bcc6bfe1084c7a8937fe9afee5",
+    "style.css": "7305aaeaf1ba684a8f58ffc058e074cb98d5bd51782308fb5aa84d0340655bce",
+    "engine.mjs": "601cf7b91dcd8cd9f96187202e0b6885c19e88956fe4baa35fd18b746aa4abb6",
+    "app.mjs": "0fcdbc51a7e2e7ed52de639e039d87c22f7f6bc1c9930555a9691eb117987acf"
+  }
+}
