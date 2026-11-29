@@ -55,6 +55,8 @@ try{
     await page.route("https://openrouter.ai/api/v1/auth/keys",async route=>{
       if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers:{"access-control-allow-origin":"*","access-control-allow-headers":"*","access-control-allow-methods":"POST, OPTIONS"}});
       const body=route.request().postDataJSON();assert.equal(body.code,"fixture-code");assert.equal(body.code_verifier.length,43);assert.equal(body.code_challenge_method,"S256");
+      assert.equal(createHash("sha256").update(body.code_verifier).digest("base64url"),expectedChallenge);
+      exchangeCount++;
       return route.fulfill({json:{key:"oauth-fixture-key"},headers:{"access-control-allow-origin":"*"}});
     });
     await page.locator("#prompt").fill("");await page.locator("#openrouter-login").click();
