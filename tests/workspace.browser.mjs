@@ -14,7 +14,7 @@ try{
  for(const engine of [chromium,webkit]){
   const browser=await engine.launch();
   try{
-   for(const viewport of [{width:1280,height:800},{width:390,height:844},{width:320,height:568}]){
+   for(const viewport of [{width:1280,height:800},{width:390,height:844},{width:320,height:568},{width:956,height:440},{width:667,height:375}]){
     console.log("Workspace browser QA:",engine.name(),viewport.width,viewport.height);
     const page=await browser.newPage({viewport});
     const errors=[];page.on("pageerror",e=>errors.push(e.message));
@@ -27,6 +27,33 @@ try{
     });
     await page.goto(url);
     assert.ok((await page.locator("#progress").textContent()).includes("Connect"));
+    // Check the actual primary screen before scrolling or opening any menu.
+    const assertWorkspace=async()=>{
+     const state=await page.evaluate(()=>{
+      const controls=[...document.querySelectorAll(".account-grid .account-choice,.taskbar label,#bug-open,#providers-open,#prompt,#pick-models,#settings-open,#hosted-consent,#search,#output-title,#export")].filter(el=>!el.hidden&&el.getClientRects().length);
+      const inaccessible=controls.filter(el=>{const b=el.getBoundingClientRect(),hit=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2);return b.x<0||b.y<0||b.right>innerWidth+1||b.bottom>innerHeight+1||!(hit===el||el.contains(hit));}).map(el=>({id:el.id||el.textContent,rect:el.getBoundingClientRect().toJSON()}));
+      const composer=document.querySelector(".composer");
+      return {inaccessible,vertical:document.documentElement.scrollHeight-innerHeight,horizontal:document.documentElement.scrollWidth-innerWidth,composerOverflow:composer.scrollHeight-composer.clientHeight,scrollY};
+     });
+     assert.deepEqual(state.inaccessible,[],JSON.stringify({viewport,state}));
+     assert.ok(state.vertical<=1&&state.horizontal<=1&&state.composerOverflow<=1&&state.scrollY===0,JSON.stringify({viewport,state}));
+    };
+    await assertWorkspace();
+    const accounts=page.locator(".account-grid .account-choice");
+    assert.equal(await accounts.count(),8);
+    for(const item of await accounts.all()){const b=await item.boundingBox();assert.ok(b&&b.height>=44&&b.width>=44);}
+    assert.equal(await page.locator(".account-grid a").count(),0,"Consumer chat redirects are forbidden");
+    for(const name of ["ChatGPT","Claude","Gemini","DeepSeek","Grok","Copilot","Groq"]){
+     const button=page.locator(".account-grid button").filter({hasText:name});
+     assert.equal(await button.count(),1,name);assert.ok(await button.isVisible());
+    }
+    const before=page.url();await page.locator('[data-model-family="deepseek"]').click();
+    assert.equal(await page.locator("#model-filter").inputValue(),"deepseek");
+    assert.equal(page.url(),before);await page.locator("#done-models").click();
+    await page.locator("#chatgpt-login").click();assert.ok(await page.locator("#account-info").isVisible());assert.equal(page.url(),before);
+    await page.locator("#account-info [data-close]").click();
+    assert.equal(await page.locator("#key").isVisible(),false);
+    for(const name of ["Fact check","Write code","Review code","Code handoff","Plan jobs","Workflow","Answers"]){await page.locator(".taskbar label").filter({hasText:name}).click();await assertWorkspace();}
     const bug=page.locator("#bug-open");const bb=await bug.boundingBox();assert.ok(bb&&bb.width>=44&&bb.height>=44&&bb.x+bb.width<=viewport.width);
     await page.locator("#prompt").fill("PRIVATE-PROMPT-FIXTURE");
     await bug.click();assert.equal(await page.locator("#bug-diagnostics").isChecked(),false);assert.ok(await page.locator("#bug-download").isDisabled());
@@ -51,7 +78,7 @@ try{
     await page.locator(".taskbar label").filter({hasText:"Fact check"}).click();await page.locator("#settings-open").click();assert.ok(await page.locator("#review-settings").isVisible());await page.locator("#task-settings [data-close]").click();
     await page.locator("#prompt").fill("Updated evidence claim");assert.equal(await page.locator("#query").inputValue(),"Updated evidence claim");
     await page.locator(".taskbar label").filter({hasText:"Answers"}).click();assert.equal(await page.locator("#review-settings").isVisible(),false);
-    await page.locator("#providers-open").click();assert.equal(await page.locator("#groq-key").isVisible(),false);assert.equal(await page.locator("#gemini-key").isVisible(),false);assert.equal(await page.getByRole("link",{name:"DeepSeek · sign in ↗"}).count(),1);await page.locator("#openrouter-manual").click();await page.locator("#key").fill("fixture-only");await page.locator("#provider-picker [data-close]").click();await page.locator("#prompt").fill("Test question");
+    await page.locator("#providers-open").click();assert.equal(await page.locator("#groq-key").isVisible(),false);assert.equal(await page.locator("#gemini-key").isVisible(),false);assert.equal(await page.locator(".account-grid button").filter({hasText:"DeepSeek"}).count(),1);assert.equal(await page.locator("#key").isVisible(),false);await page.locator("#openrouter-manual").click();await page.locator("#key").fill("fixture-only");await page.locator("#provider-picker [data-close]").click();await page.locator("#prompt").fill("Test question");
     await page.locator("#consent").check();await page.locator("#search").click();
     await page.locator("#results").waitFor();assert.ok((await page.locator("#results").textContent()).includes("Fixture answer"));
     assert.equal(await page.locator("#key").inputValue(),"");assert.equal(await page.locator("#consent").isChecked(),false);assert.equal(await page.locator("#export").isEnabled(),true);
@@ -75,15 +102,25 @@ try{
       const body=route.request().postDataJSON();assert.equal(body.code,"fixture-code");assert.equal(body.code_verifier.length,43);assert.equal(body.code_challenge_method,"S256");assert.equal(createHash("sha256").update(body.code_verifier).digest("base64url"),expectedChallenge);exchangeCount++;
       return route.fulfill({json:{key:"oauth-fixture-key"},headers:{"access-control-allow-origin":"*"}});
     });
-    await page.locator("#prompt").fill("");await page.locator("#providers-open").click();await page.locator("#openrouter-login").click();
-    await page.locator("#openrouter-login").filter({hasText:"Disconnect"}).waitFor({state:"attached"});await page.locator("#providers-open").click();await page.getByRole("button",{name:"Disconnect",exact:true}).waitFor();assert.equal(exchangeCount,1);
+    await page.locator("#prompt").fill("");await page.locator("#openrouter-login").click();
+    await page.getByRole("button",{name:"Disconnect OpenRouter",exact:true}).waitFor();assert.equal(exchangeCount,1);
     assert.equal(new URL(page.url()).searchParams.has("code"),false);
     assert.equal(await page.evaluate(()=>JSON.stringify({...sessionStorage,...localStorage}).includes("oauth-fixture-key")),false);
     assert.equal(await page.locator("#key").isVisible(),false);
-    await page.locator("#provider-picker [data-close]").click();await page.locator("#pick-models").click();await page.locator("#models input").first().waitFor();await page.locator("#models input").first().check();await page.locator("#done-models").click();await page.locator("#prompt").fill("Signed-in fixture");await page.locator("#consent").check();await page.locator("#search").click();await page.getByText("Independent answers",{exact:true}).waitFor();assert.ok((await page.locator("#results").textContent()).includes("Fixture answer"));
-    await page.locator("#providers-open").click();await page.getByRole("button",{name:"Disconnect",exact:true}).click();
-    await page.getByRole("button",{name:"Sign in ↗",exact:true}).waitFor();
-    await page.locator("#provider-picker [data-close]").click();assert.deepEqual(errors,[]);await page.close();
+    await page.locator("#pick-models").click();await page.locator("#models input").first().waitFor();await page.locator("#models input").first().check();await page.locator("#done-models").click();await page.locator("#prompt").fill("Signed-in fixture");await page.locator("#consent").check();await page.locator("#search").click();await page.getByText("Independent answers",{exact:true}).waitFor();assert.ok((await page.locator("#results").textContent()).includes("Fixture answer"));
+    await page.getByRole("button",{name:"Disconnect OpenRouter",exact:true}).click();
+    await page.getByRole("button",{name:"Sign in to OpenRouter",exact:true}).waitFor();
+    // Recovery uses a one-time authorization code and the same PKCE/key verification.
+    await page.locator("#providers-open").click();
+    await page.locator("#code-recovery summary").click();await page.locator("#prepare-code").click();await page.locator("#code-provider").waitFor();
+    const recoveryUrl=new URL(await page.locator("#code-provider").getAttribute("href"));
+    assert.equal(recoveryUrl.origin,"https://openrouter.ai");assert.equal(recoveryUrl.searchParams.has("callback_url"),false);expectedChallenge=recoveryUrl.searchParams.get("code_challenge");
+    await page.locator("#auth-code").fill("fixture-code");await page.locator("#exchange-code").click();
+    await page.getByRole("button",{name:"Disconnect OpenRouter",exact:true}).waitFor();assert.equal(exchangeCount,2);
+    assert.equal(await page.locator("#auth-code").inputValue(),"");
+    await page.getByRole("button",{name:"Disconnect OpenRouter",exact:true}).click();
+    await page.getByRole("button",{name:"Sign in to OpenRouter",exact:true}).waitFor();
+    assert.deepEqual(errors,[]);await page.close();
    }
   }finally{await browser.close();}
  }
