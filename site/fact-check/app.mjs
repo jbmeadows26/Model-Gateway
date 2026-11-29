@@ -71,7 +71,7 @@ function showStates(states){
   el.textContent=state==="listed"?(p==="openrouter"?(keyValue()?(signedKey?"Signed in · free routes":"Key entered · free routes"):"Listed · sign in needed"):"Listed · free candidate"):state==="not-configured"?"Not configured":state==="no-eligible-models"?"No eligible models":state==="discovering"?"Discovering":"Unavailable";
  }
 }
-function updateCount(){$("selection-count").textContent=selected().length+" / "+MAX_MODELS+" selected";}
+function updateCount(){const ids=selected(),count=ids.length;$("selection-count").textContent=count+" / "+MAX_MODELS+" selected";$("picker-count").textContent=count+" of "+MAX_MODELS+" selected";$("model-summary").textContent=count?count+" selected":"Choose up to 6";const names=ids.map(id=>available.find(m=>m.id===id)?.name||id);$("selected-names").textContent=names.join(" · ");$("selected-names").hidden=!count||["deliver","automate","workflow"].includes(mode());}
 
 function filter(){const q=$("model-filter").value.toLowerCase();for(const l of $("models").children)l.hidden=!(l.textContent+" "+l.title).toLowerCase().includes(q);}
 $("model-filter").addEventListener("input",filter);
@@ -116,9 +116,10 @@ function setMode(){
  $("share-label").hidden=m!=="develop";
  $("hosted-consent").hidden=local;
  $("prompt").maxLength=engineering?12000:3000;
- $("prompt").placeholder=engineering?"Describe the task or paste source code…":"What are we investigating?";
- $("engineering-note").textContent=m==="develop"?"First selected model in library order develops; others independently examine. No build or merge is implied.":m==="examine"?"Select models for hosted review, or no models for local pattern checks.":m==="deliver"?"Prepare a portable handoff package. No repository write or upload.":"Prepare an automation plan for installation. No scheduler is started.";
- $("search").textContent=local?"Prepare":m==="examine"?"Examine":"Run ↗";
+ const copy={answer:["Compare answers","Your question","Ask multiple models the same question…","Compare answers","Enter a question and choose models."],"fact-check":["Fact-check a claim","Claim or question","What claim should be checked?","Check claims","Choose at least two models and a source query."],develop:["Generate code","Development requirements","Describe the desired code change…","Generate proposal","Model output is a proposal, not tested code."],examine:["Review code","Source code or defect","Paste code or describe a defect…","Review code","No model selection runs local pattern checks."],deliver:["Prepare code handoff","Code or task to package","Paste code or task for the handoff…","Prepare JSON","Download a handoff for manual transfer. Nothing is sent."],automate:["Plan an automation","Automation requirements","What should run, when, and with what output?","Create plan","Creates a plan, not a scheduled job."],workflow:["Run a workflow","Workflow task","Describe the task for your model pipeline…","Run workflow","Configure model roles and dependencies in task options."]}[m];
+ $("setup").textContent=copy[0];$("prompt-label").textContent=copy[1];$("prompt").placeholder=copy[2];$("empty-instructions").textContent=copy[4];$("settings-open").hidden=m==="answer";$("settings-open").textContent=m==="workflow"?"Configure stages":m==="fact-check"?"Evidence options":local?"Handoff options":"Task options";$("pick-models").hidden=local||m==="workflow";$("selected-names").hidden=local||m==="workflow"||!selected().length;$("consent-copy").textContent=m==="fact-check"?"Send task to models, search terms to Wikipedia, and answers/excerpts to the reviewer.":"Send my non-sensitive task to selected free models.";
+ $("engineering-note").textContent=m==="develop"?"First selected model in library order develops; others independently examine. No build or merge is implied.":m==="examine"?"Select models for hosted review, or no models for local pattern checks.":m==="deliver"?"Packages the entered code or task into a JSON handoff. The destination is a label, not an integration. Nothing is uploaded, committed or deployed.":"Prepare an automation plan for installation. No scheduler is started.";
+ $("search").textContent=copy[3];
  $("search").disabled=busy||(!local&&$("load").disabled);
 
  $("review-settings").hidden=mode()!=="fact-check";
@@ -203,7 +204,7 @@ function render(r){
 $("search").addEventListener("click",async()=>{
  if(busy||authPending||$("search").disabled)return;busy=true;++discovery;
  const controls=[...document.querySelectorAll("input,textarea,select,button")];controls.forEach(x=>x.disabled=true);
- $("progress").textContent="Submitting independent requests…";
+ $("progress").textContent="Preparing task…";
  const p=$("prompt").value, m=mode();
  try{
    // Refresh prices immediately before hosted dispatch.
@@ -212,7 +213,7 @@ $("search").addEventListener("click",async()=>{
    const config={session:active,prompt:p,models,mode:m,available,key:keyValue(),consent:$("consent").checked,query:$("query").value,reviewer:$("reviewer").value,original:m==="fact-check"&&original?.prompt===p?original:null,target:$("target").value,destination:$("destination").value,shareCandidate:m==="workflow"?$("workflow-share").checked:$("share-candidate").checked,workflow:m==="workflow"?workflowConfig():undefined};
    report=await (MODES.includes(m)?orchestrate:run)(config,fetch,s=>$("progress").textContent=s);
    if(m==="answer"){const first=report.answers.find(a=>a.status==="answered");original=first?{prompt:p,model:first.requestedModel,answer:first.answer}:null;}
-   render(report);$("progress").textContent=MODES.includes(m)?"Task recorded · "+report.status:"Complete. Review evidence limitations and all raw answers.";
+   render(report);$("export").textContent=report.schema==="model-gateway.task.v1"?"Download handoff":"Download results";$("progress").textContent=MODES.includes(m)?"Task recorded · "+report.status:"Complete. Review evidence limitations and all raw answers.";
  }catch(e){$("progress").textContent=e.message||"Search unavailable";}
  finally{busy=false;controls.forEach(x=>x.disabled=false);authUI();renderWorkflow();for(const id of ["key","groq-key","gemini-key","aihubmix-key"])$(id).value="";for(const id of ["consent","groq-free","gemini-free","aihubmix-free","allow-training","share-candidate","workflow-share"])$(id).checked=false;$("export").disabled=!report;void refreshCatalog();}
 });
@@ -221,5 +222,10 @@ $("export").addEventListener("click",()=>{
  const url=URL.createObjectURL(new Blob([JSON.stringify(report.schema==="model-gateway.task.v1"?handoff(report):report,null,2)],{type:"application/json"}));
  const a=document.createElement("a");a.href=url;a.download=report.schema==="model-gateway.task.v1"?"model-gateway-handoff.json":"model-gateway-comparison.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 });
+const showDialog=id=>{const d=$(id);if(!d.open)d.showModal();};
+$("pick-models").onclick=()=>showDialog("model-picker");
+$("providers-open").onclick=()=>showDialog("provider-picker");
+$("settings-open").onclick=()=>showDialog("task-settings");
+document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>$(b.dataset.close).close());
 setMode();
 void finishSignIn().finally(()=>refreshCatalog());
