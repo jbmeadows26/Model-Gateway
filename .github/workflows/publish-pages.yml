@@ -28,13 +28,30 @@ jobs:
           node --check scripts/gateway-task.mjs
           node --check scripts/check-patch.mjs
           node --check scripts/local-chatgpt.mjs
-          node --test tests/fact-check.test.mjs tests/orchestrator.test.mjs tests/gateway-task.test.mjs tests/local-chatgpt.test.mjs
+          node --test tests/fact-check.test.mjs tests/orchestrator.test.mjs tests/gateway-task.test.mjs tests/local-chatgpt.test.mjs tests/production-observation.test.mjs tests/acceptance.test.mjs
+      - name: Validate authentication acceptance registry
+        run: node scripts/validate-acceptance.mjs
       - name: Install browser QA dependencies
         run: |
           npm install --no-save --package-lock=false playwright@1.51.1
           npx playwright install --with-deps chromium webkit
       - name: Verify single-screen workspace and model picker usability
         run: node tests/workspace.browser.mjs
+      - name: Rehearse rollback from previous main artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          git fetch --no-tags --depth=2 origin "$GITHUB_SHA"
+          node scripts/rollback-rehearsal.mjs
+      - name: Retain verified rollback package
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rollback-rehearsal-${{ github.sha }}
+          path: |
+            rollback-rehearsal/
+            rollback-rehearsal-report.json
+          include-hidden-files: true
+          retention-days: 7
       - name: Verify packaged release and prepare exact static site
         run: |
           python3 - <<'PY'
@@ -80,7 +97,7 @@ jobs:
   verify:
     needs: deploy
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         with:
@@ -104,3 +121,25 @@ jobs:
           done
           curl -fsS --max-time 15 "$BASE/?release=$GITHUB_SHA" -o actual/root.html
           cmp site/fact-check/index.html actual/root.html
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install production browser smoke dependencies
+        run: |
+          npm install --no-save --package-lock=false playwright@1.51.1
+          npx playwright install --with-deps chromium webkit
+      - name: Production browser smoke with fresh and returning visits
+        run: node scripts/production-smoke.mjs
+      - name: Observe production for 30 minutes
+        if: ${{ !cancelled() }}
+        run: node scripts/production-observation.mjs
+      - name: Retain production evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-evidence-${{ github.sha }}
+          path: |
+            production-smoke/
+            production-observation.json
+          retention-days: 7
+          if-no-files-found: warn

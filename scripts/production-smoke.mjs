@@ -1,0 +1,40 @@
+import {chromium,webkit} from "playwright";
+import {writeFile,mkdir} from "node:fs/promises";
+import assert from "node:assert/strict";
+const base="https://jbmeadows26.github.io/Model-Gateway/",records=[];
+await mkdir("production-smoke",{recursive:true});
+for(const engine of [chromium,webkit]){
+ const browser=await engine.launch();
+ try{
+  for(const viewport of [{width:390,height:844},{width:430,height:932},{width:1280,height:800}]){
+   const page=await browser.newPage({viewport});
+   let errors=0;
+   page.on("pageerror",()=>errors++);
+   // Public catalog only: no provider authorization, inference, or credentials.
+   const response=await page.goto(base,{waitUntil:"domcontentloaded"});
+   assert.equal(response.status(),200);
+   for(let visit=0;visit<2;visit++){
+    if(visit)await page.reload({waitUntil:"domcontentloaded"});
+    await page.locator("#openrouter-login").waitFor();
+    const layout=await page.evaluate(()=>{
+     const targets=[...document.querySelectorAll(".account-grid button,.taskbar label,#prompt,#search,#output-title")].filter(e=>e.getClientRects().length);
+     return {overflow:document.documentElement.scrollHeight-innerHeight,wide:document.documentElement.scrollWidth-innerWidth,clipped:targets.filter(e=>{const r=e.getBoundingClientRect();return r.top<0||r.bottom>innerHeight+1||r.left<0||r.right>innerWidth+1;}).length};
+    });
+    assert.ok(layout.overflow<=1&&layout.wide<=1&&!layout.clipped,JSON.stringify(layout));
+    await page.screenshot({path:"production-smoke/"+engine.name()+"-"+viewport.width+"-"+visit+".png"});
+    await page.locator("#providers-open").click();
+    assert.equal(await page.locator("#provider-picker-title").textContent(),"Account connections");
+    assert.equal(await page.locator("#account-connection-state").textContent(),"Not connected");
+    assert.ok(await page.locator("#settings-openrouter-login").isVisible());
+    assert.equal(await page.locator("#key").isVisible(),false);
+    assert.equal(await page.locator("#openrouter-manual").isVisible(),false);
+    await page.screenshot({path:"production-smoke/"+engine.name()+"-"+viewport.width+"-"+visit+"-accounts.png"});
+    await page.locator("#provider-picker [data-close]").click();
+    assert.equal(errors,0);
+    records.push({engine:engine.name(),viewport,visit:visit?"returning":"fresh",layout,pageErrors:errors,passed:true});
+   }
+   await page.close();
+  }
+ }finally{await browser.close();}
+}
+await writeFile("production-smoke/report.json",JSON.stringify({commit:process.env.GITHUB_SHA,at:new Date().toISOString(),scope:"Production browser engine smoke; not real iOS hardware or provider login",records},null,2)+"\n");
