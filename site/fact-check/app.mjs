@@ -15,6 +15,10 @@ function authUI(){
  $("openrouter-login").setAttribute("aria-label",connected?"Disconnect OpenRouter":"Sign in to OpenRouter");
  $("openrouter-login").setAttribute("aria-pressed",String(connected));
  $("openrouter-login").disabled=authPending||busy;
+ $("settings-openrouter-login").textContent=authPending?"Connecting…":connected?"Disconnect OpenRouter account":"Sign in to OpenRouter";
+ $("settings-openrouter-login").disabled=authPending||busy;
+ $("account-connection-state").textContent=connected?"Connected":authPending?"Authorizing":"Not connected";
+ $("manual-access").hidden=connected;
  $("providers-open").textContent="Settings";
  $("chatgpt-login").textContent=chatgptAccount.connected?"ChatGPT ✓":localAccountRuntime?"ChatGPT · Sign in":"ChatGPT · desktop";
  $("chatgpt-login").setAttribute("aria-pressed",String(chatgptAccount.connected));
@@ -73,6 +77,7 @@ async function finishSignIn(){
  finally{authPending=false;authUI();}
 }
 $("openrouter-login").addEventListener("click",signIn);
+$("settings-openrouter-login").addEventListener("click",signIn);
 $("prepare-code").addEventListener("click",async()=>{
  if(busy||authPending||signedKey)return;
  clearRecovery();authPending=true;authUI();
