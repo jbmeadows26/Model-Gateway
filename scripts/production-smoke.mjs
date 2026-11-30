@@ -22,6 +22,7 @@ for(const engine of [chromium,webkit]){
     });
     assert.ok(layout.overflow<=1&&layout.wide<=1&&!layout.clipped,JSON.stringify(layout));
     await page.screenshot({path:"production-smoke/"+engine.name()+"-"+viewport.width+"-"+visit+".png"});
+    await page.locator("#api-open").click();assert.equal(await page.locator("#api-picker .api-provider").count(),8);await page.locator("#api-picker [data-close]").click();
     await page.locator("#providers-open").click();
     assert.equal(await page.locator("#provider-picker-title").textContent(),"Account connections");
     assert.equal(await page.locator("#account-connection-state").textContent(),"Not connected");
