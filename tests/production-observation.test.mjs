@@ -1,0 +1,12 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {ASSETS,digest,probe,observe} from "../scripts/production-observation.mjs";
+const files=Object.fromEntries(ASSETS.map(p=>[p,"asset:"+p]));
+const manifest=JSON.stringify({assets:Object.fromEntries(ASSETS.map(p=>[p,digest(files[p])]))});
+const base="https://example.com/gateway/",sha="a".repeat(40);
+const mock=async(url)=>{const path=url.pathname.split("/").pop();return new Response(path==="upstream-release.json"?manifest:files[path||"index.html"],{status:200});};
+test("canonical and versioned assets are independently verified",async()=>{const r=await probe({base,sha,manifest,fetcher:mock});assert.equal(r.passed,true);assert.equal(r.checks.length,14);});
+test("stale canonical cache fails even when versioned asset is correct",async()=>{const r=await probe({base,sha,manifest,fetcher:async url=>url.pathname.endsWith("app.mjs")&&!url.search?new Response("old"):mock(url)});assert.equal(r.passed,false);assert.equal(r.checks.filter(c=>!c.passed).length,1);});
+test("network failure is recorded without leaking response content",async()=>{const r=await probe({base,sha,manifest,fetcher:async()=>{throw Error("private")}});assert.equal(r.passed,false);assert.equal(r.checks[0].error,"network-or-timeout");assert.ok(!JSON.stringify(r).includes("private"));});
+test("non-200 and slow responses fail",async()=>{let time=0;const r=await probe({base,sha,manifest,now:()=>time+=11000,fetcher:async()=>new Response("unavailable",{status:503})});assert.equal(r.passed,false);assert.equal(r.checks[0].status,503);});
+test("observation records every interval and does not hide a failed sample",async()=>{let time=0,count=0;const r=await observe({base,sha,manifest,now:()=>time,fetcher:async u=>++count===15?new Response("stale"):mock(u)},{interval:5,samples:3,wait:async ms=>{time+=ms},clock:()=>time});assert.equal(r.samples.length,3);assert.equal(r.passed,false);assert.equal(r.durationMs,10);});
