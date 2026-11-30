@@ -1,0 +1,6 @@
+[build]
+  publish = "site/fact-check"
+  functions = "netlify/functions"
+  command = "node --check backend/gateway.mjs"
+[build.environment]
+  NODE_VERSION = "24"

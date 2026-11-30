@@ -1,0 +1,100 @@
+import {randomBytes,createHash,createCipheriv,createDecipheriv,timingSafeEqual} from "node:crypto";
+const token=()=>randomBytes(32).toString("base64url");
+const hash=s=>createHash("sha256").update(s).digest("hex");
+const equal=(a,b)=>typeof a==="string"&&typeof b==="string"&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
+const validToken=s=>typeof s==="string"&&/^[A-Za-z0-9_-]{43}$/.test(s);
+const HOUR=3600000;
+const providers=Object.freeze({groq:{models:["openai/gpt-oss-20b","openai/gpt-oss-120b","qwen/qwen3.8-27b"],catalog:"https://api.groq.com/openai/v1/models"},gemini:{models:["gemini-3.5-flash-lite"],catalog:"https://generativelanguage.googleapis.com/v1beta/models?pageSize=100"}});
+const fail=(status,code)=>{throw Object.assign(new Error(code),{status,code});};
+const headers={"Cache-Control":"no-store","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'"};
+function json(body,status=200,extra={}){return Response.json(body,{status,headers:{...headers,...extra}});}
+function redirect(url,cookies=[]){const h=new Headers({...headers,Location:url});for(const c of cookies)h.append("Set-Cookie",c);return new Response(null,{status:303,headers:h});}
+const cookie=(name,value,age)=>name+"="+value+"; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age="+age;
+const getCookie=(req,name)=>{const match=(req.headers.get("cookie")||"").split(";").map(x=>x.trim()).filter(x=>x.startsWith(name+"="));return match.length===1?match[0].slice(name.length+1):"";};
+async function body(req){if(!/^application\/json(?:;|$)/i.test(req.headers.get("content-type")||""))fail(415,"json_required");const reader=req.body?.getReader();if(!reader)fail(400,"body_required");let size=0;const chunks=[];try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>16000)fail(413,"body_limit");chunks.push(Buffer.from(value));}return JSON.parse(Buffer.concat(chunks).toString("utf8"));}catch(e){if(e.status)throw e;fail(400,"invalid_json");}finally{await reader.cancel().catch(()=>{});}}
+async function upstream(fetcher,url,options={}){
+ let res;try{res=await fetcher(url,{...options,redirect:"error",cache:"no-store",signal:AbortSignal.timeout(12000)});}catch{fail(502,"provider_unavailable");}
+ if(!res.ok)fail(res.status===429?429:res.status===401||res.status===403?403:502,res.status===429?"quota_exhausted":res.status===401||res.status===403?"provider_authorization_failed":"provider_unavailable");
+ const reader=res.body?.getReader();if(!reader)fail(502,"provider_invalid_response");let size=0;const chunks=[];try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>2000000)fail(502,"provider_response_limit");chunks.push(Buffer.from(value));}return JSON.parse(Buffer.concat(chunks).toString("utf8"));}catch(e){if(e.status)throw e;fail(502,"provider_invalid_response");}finally{await reader.cancel().catch(()=>{});}
+}
+export function seal(key,value,aad){const iv=randomBytes(12),cipher=createCipheriv("aes-256-gcm",key,iv);cipher.setAAD(Buffer.from(aad));const data=Buffer.concat([cipher.update(value,"utf8"),cipher.final()]);return [iv,cipher.getAuthTag(),data].map(b=>b.toString("base64url")).join(".");}
+export function unseal(key,value,aad){const [iv,tag,data]=value.split(".").map(x=>Buffer.from(x,"base64url"));const d=createDecipheriv("aes-256-gcm",key,iv);d.setAAD(Buffer.from(aad));d.setAuthTag(tag);return Buffer.concat([d.update(data),d.final()]).toString("utf8");}
+function providerHeaders(p,key){return p==="groq"?{Authorization:"Bearer "+key}:{"x-goog-api-key":key};}
+async function catalog(p,key,fetcher){const raw=await upstream(fetcher,providers[p].catalog,{headers:providerHeaders(p,key)});const entries=p==="groq"?raw.data:raw.models;if(!Array.isArray(entries))fail(502,"provider_invalid_catalog");return providers[p].models.filter(m=>entries.some(x=>p==="groq"?x.id===m&&x.active!==false:x.name==="models/"+m&&x.supportedGenerationMethods?.includes("generateContent")));}
+async function inference(p,model,key,prompt,fetcher){
+ const url=p==="groq"?"https://api.groq.com/openai/v1/chat/completions":"https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent";
+ const input=p==="groq"?{model,messages:[{role:"user",content:prompt}],max_completion_tokens:512,stream:false}:{contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{maxOutputTokens:512}};
+ const raw=await upstream(fetcher,url,{method:"POST",headers:{"Content-Type":"application/json",...providerHeaders(p,key)},body:JSON.stringify(input)});
+ const returned=p==="groq"?raw.model:raw.modelVersion;
+ const result=p==="groq"?raw.choices?.[0]?.message?.content:raw.candidates?.[0]?.content?.parts?.filter(x=>!x.thought&&typeof x.text==="string").map(x=>x.text).join("");
+ if(returned!==model||typeof result!=="string"||!result.trim())fail(502,"provider_response_unverified");
+ if(raw.usage?.cost!=null&&Number(raw.usage.cost)!==0)fail(502,"unexpected_reported_cost");
+ return {provider:p,model,answer:result,finishReason:p==="groq"?raw.choices?.[0]?.finish_reason:raw.candidates?.[0]?.finishReason,accountCostVerified:false};
+}
+// Store API: read(key), create(key,value) atomic create-if-absent, write(key,value), remove(key).
+// The pilot intentionally requires an operator-reviewed key fingerprint, user confirmation,
+// and an expiring approval. Provider billing settings cannot be independently locked by these APIs.
+export function makeHandler({store,env,fetcher=fetch,now=Date.now}){
+ return async(req)=>{
+  try{
+   const url=new URL(req.url),origin=env.GATEWAY_ORIGIN;
+   if(!origin||!/^https:\/\/[a-z0-9.-]+$/.test(origin)||url.origin!==origin)fail(503,"backend_not_configured");
+   const path=url.pathname.replace(/^\/api\/gateway\/?/,"");
+   if(path==="health"&&req.method==="GET")return json({status:"available",identityConfigured:Boolean(env.GITHUB_CLIENT_ID&&env.GITHUB_CLIENT_SECRET),inferencePilotEnabled:env.GATEWAY_DIRECT_PILOT==="true"});
+   if(!env.GITHUB_CLIENT_ID||!env.GITHUB_CLIENT_SECRET)fail(503,"identity_not_configured");
+   const master=Buffer.from(env.GATEWAY_VAULT_KEY||"","base64");if(master.length!==32)fail(503,"vault_not_configured");
+   if(req.method==="POST"&&req.headers.get("origin")!==origin)fail(403,"origin_rejected");
+   if(path==="login"&&req.method==="GET"){
+    const state=token(),verifier=token(),challenge=createHash("sha256").update(verifier).digest("base64url");
+    await store.write("oauth/"+hash(state),{verifier:seal(master,verifier,"oauth:"+hash(state)),expires:now()+600000});
+    const dest=new URL("https://github.com/login/oauth/authorize");dest.search=new URLSearchParams({client_id:env.GITHUB_CLIENT_ID,redirect_uri:origin+"/api/gateway/callback",state,code_challenge:challenge,code_challenge_method:"S256",scope:"read:user"});
+    return redirect(dest.href,[cookie("__Host-gw_oauth",state,600)]);
+   }
+   if(path==="callback"&&req.method==="GET"){
+    const state=url.searchParams.get("state"),code=url.searchParams.get("code");
+    if(!validToken(state)||!equal(getCookie(req,"__Host-gw_oauth"),state)||url.searchParams.getAll("state").length!==1||url.searchParams.getAll("code").length!==1||!code||code.length>1024||url.searchParams.has("error"))fail(400,"oauth_rejected");
+    const ref="oauth/"+hash(state),pending=await store.read(ref);
+    if(!pending||pending.expires<=now()||!await store.create("used/"+hash(state),{expires:now()+600000}))fail(400,"oauth_expired_or_replayed");
+    await store.remove(ref);
+    const auth=await upstream(fetcher,"https://github.com/login/oauth/access_token",{method:"POST",headers:{Accept:"application/json","Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:env.GITHUB_CLIENT_ID,client_secret:env.GITHUB_CLIENT_SECRET,code,redirect_uri:origin+"/api/gateway/callback",code_verifier:unseal(master,pending.verifier,"oauth:"+hash(state))})});
+    if(typeof auth.access_token!=="string"||!auth.access_token)fail(403,"identity_rejected");
+    const identity=await upstream(fetcher,"https://api.github.com/user",{headers:{Authorization:"Bearer "+auth.access_token,Accept:"application/vnd.github+json","User-Agent":"Model-Gateway"}});
+    if(!Number.isSafeInteger(identity.id)||identity.id<=0)fail(403,"identity_rejected");
+    // GitHub identity access token is discarded; no email matching or Copilot authorization is implied.
+    const existing=getCookie(req,"__Host-gw_session");if(validToken(existing)){await store.remove("session/"+hash(existing));for(const p of Object.keys(providers))await store.remove("credential/"+hash(existing)+"/"+p);}
+    const session=token();await store.write("session/"+hash(session),{subject:"github:"+identity.id,expires:now()+HOUR});
+    return redirect(origin+"/",[cookie("__Host-gw_oauth","",0),cookie("__Host-gw_session",session,3600)]);
+   }
+   const sid=getCookie(req,"__Host-gw_session");if(!validToken(sid))fail(401,"sign_in_required");
+   const sessionRef="session/"+hash(sid),session=await store.read(sessionRef);
+   if(!session||session.expires<=now()){if(session){await store.remove(sessionRef);for(const p of Object.keys(providers))await store.remove("credential/"+hash(sid)+"/"+p);}fail(401,"session_expired");}
+   if(path==="session"&&req.method==="GET")return json({signedIn:true,issuer:"github",expires:session.expires,providerAuthorization:false});
+   const credentialRef=p=>"credential/"+hash(sid)+"/"+p;
+   if(path==="logout"&&req.method==="POST"){await store.remove(sessionRef);for(const p of Object.keys(providers))await store.remove(credentialRef(p));return json({signedIn:false},200,{"Set-Cookie":cookie("__Host-gw_session","",0)});}
+   if(req.method!=="POST")fail(404,"not_found");
+   const data=await body(req),p=data?.provider;if(!Object.hasOwn(providers,p))fail(400,"unsupported_provider");
+   if(path==="disconnect"){await store.remove(credentialRef(p));return json({provider:p,connected:false});}
+   if(env.GATEWAY_DIRECT_PILOT!=="true")fail(503,"direct_pilot_disabled");
+   let approvals;try{approvals=JSON.parse(env.GATEWAY_FREE_APPROVALS||"{}");}catch{fail(503,"approval_config_invalid");}
+   const approved=key=>{const a=approvals[session.subject]?.[p];return a&&a.expires>now()&&typeof key==="string"&&key.length<=512&&key.length>=16&&equal(a.keySha256,hash(key));};
+   const ref=credentialRef(p),aad=session.subject+":"+hash(sid)+":"+p;
+   // At most 12 provider operations per hour/user and provider. Each slot is claimed atomically.
+   async function limit(){const hour=Math.floor(now()/HOUR);for(let i=0;i<12;i++)if(await store.create("rate/"+hash(session.subject)+"/"+p+"/"+hour+"/"+i,{expires:(hour+1)*HOUR}))return;fail(429,"gateway_rate_limit");}
+   if(path==="connect"){
+    if(data.confirmNonBillable!==true||!approved(data.key))fail(403,"reviewed_free_account_required");
+    await limit();const models=await catalog(p,data.key,fetcher);if(!models.length)fail(409,"no_eligible_models");
+    await store.write(ref,{sealed:seal(master,data.key,aad),expires:session.expires});
+    return json({provider:p,connected:true,models,integrated:false,accountCostVerified:false});
+   }
+   const saved=await store.read(ref);if(!saved||saved.expires<=now())fail(401,"provider_connection_required");
+   const key=unseal(master,saved.sealed,aad);if(!approved(key))fail(403,"free_approval_expired");
+   if(path==="models"){await limit();return json({provider:p,models:await catalog(p,key,fetcher)});}
+   if(path==="infer"){
+    if(data.consent!==true||typeof data.prompt!=="string"||!data.prompt.trim()||data.prompt.length>3000||!providers[p].models.includes(data.model))fail(400,"invalid_inference_request");
+    await limit();if(!(await catalog(p,key,fetcher)).includes(data.model))fail(409,"model_not_available");
+    return json(await inference(p,data.model,key,data.prompt,fetcher));
+   }
+   fail(404,"not_found");
+  }catch(e){return json({error:e.status?e.code:"backend_error"},e.status||500);}
+ };
+}

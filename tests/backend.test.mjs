@@ -1,0 +1,33 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createHash,randomBytes} from "node:crypto";
+import {makeHandler,seal,unseal} from "../backend/gateway.mjs";
+const origin="https://gateway.example.com",key="test-only-fake-api-key-12345";
+const sha=s=>createHash("sha256").update(s).digest("hex");
+const cookies=r=>r.headers.getSetCookie().map(s=>s.split(";")[0]).join("; ");
+function fixture(){
+ let time=Date.now(),calls=[],map=new Map();
+ const store={read:async k=>map.get(k),write:async(k,v)=>{map.set(k,v);},create:async(k,v)=>{if(map.has(k))return false;map.set(k,v);return true;},remove:async k=>{map.delete(k);}};
+ const env={GATEWAY_ORIGIN:origin,GITHUB_CLIENT_ID:"fixture-id",GITHUB_CLIENT_SECRET:"fixture-secret",GATEWAY_VAULT_KEY:randomBytes(32).toString("base64"),GATEWAY_DIRECT_PILOT:"true",GATEWAY_FREE_APPROVALS:JSON.stringify({"github:123":{groq:{keySha256:sha(key),expires:time+7200000},gemini:{keySha256:sha(key),expires:time+7200000}}})};
+ let expectedChallenge;
+ const fetcher=async(url,opts)=>{
+  calls.push({url,opts});
+  if(url.endsWith("/access_token")){assert.equal(createHash("sha256").update(opts.body.get("code_verifier")).digest("base64url"),expectedChallenge);return Response.json({access_token:"mock-github-token"});}
+  if(url==="https://api.github.com/user")return Response.json({id:123,email:"ignored@example.com"});
+  if(url.endsWith("/models"))return Response.json({data:[{id:"openai/gpt-oss-20b"},{id:"paid-model"}]});
+  if(url.includes("/models?pageSize"))return Response.json({models:[{name:"models/gemini-3.5-flash-lite",supportedGenerationMethods:["generateContent"]}]});
+  if(url.endsWith("/chat/completions"))return Response.json({model:"openai/gpt-oss-20b",choices:[{message:{content:"Groq fixture"},finish_reason:"stop"}]});
+  if(url.endsWith(":generateContent"))return Response.json({modelVersion:"gemini-3.5-flash-lite",candidates:[{content:{parts:[{text:"Gemini fixture"}]},finishReason:"STOP"}]});
+  throw Error("Unexpected URL");
+ };
+ const handle=makeHandler({store,env,fetcher,now:()=>time});
+ const req=(path,{method="GET",cookie="",data,source=origin}={})=>handle(new Request(origin+"/api/gateway/"+path,{method,headers:{cookie,origin:source,...(data?{"content-type":"application/json"}:{})},...(data?{body:JSON.stringify(data)}:{})}));
+ async function login(){const start=await req("login"),u=new URL(start.headers.get("location"));expectedChallenge=u.searchParams.get("code_challenge");const state=u.searchParams.get("state"),callback="callback?code=fixture&state="+state,cookie=cookies(start);const end=await req(callback,{cookie});assert.equal(end.status,303);return {cookie:cookies(end),callback,oauthCookie:cookie};}
+ return {req,login,map,calls,env,advance:ms=>time+=ms};
+}
+test("OAuth callback uses PKCE, one-time state and stable provider subject",async()=>{const f=fixture(),s=await f.login();assert.equal((await f.req(s.callback,{cookie:s.oauthCookie})).status,400);const r=await f.req("session",{cookie:s.cookie});assert.equal((await r.json()).signedIn,true);assert.ok(!JSON.stringify([...f.map.values()]).includes("mock-github-token"));assert.ok(!JSON.stringify([...f.map.values()]).includes("ignored@example.com"));});
+test("reject unauthenticated calls, cross-origin mutations and unsupported paid providers",async()=>{const f=fixture();assert.equal((await f.req("session")).status,401);const s=await f.login();assert.equal((await f.req("connect",{method:"POST",cookie:s.cookie,data:{provider:"groq",key,confirmNonBillable:true},source:"https://evil.example"})).status,403);assert.equal((await f.req("connect",{method:"POST",cookie:s.cookie,data:{provider:"deepseek",key,confirmNonBillable:true}})).status,400);});
+test("both server-side inference paths require approved keys and exact models",async()=>{const f=fixture(),s=await f.login();const post=(path,data)=>f.req(path,{method:"POST",cookie:s.cookie,data});assert.equal((await post("connect",{provider:"groq",key:"unapproved-key-123456",confirmNonBillable:true})).status,403);for(const [provider,model,answer] of [["groq","openai/gpt-oss-20b","Groq fixture"],["gemini","gemini-3.5-flash-lite","Gemini fixture"]]){const r=await post("connect",{provider,key,confirmNonBillable:true});assert.equal(r.status,200);const connected=await r.json();assert.equal(connected.integrated,false);assert.ok(connected.models.includes(model));assert.ok(!JSON.stringify([...f.map.values()]).includes(key));assert.equal((await post("infer",{provider,model:"paid-model",prompt:"hello",consent:true})).status,400);const a=await post("infer",{provider,model,prompt:"hello",consent:true});assert.equal(a.status,200);assert.equal((await a.json()).answer,answer);assert.equal((await post("disconnect",{provider})).status,200);assert.equal((await post("infer",{provider,model,prompt:"hello",consent:true})).status,401);}});
+test("pilot defaults off and session expiry prevents use",async()=>{const f=fixture(),s=await f.login();f.env.GATEWAY_DIRECT_PILOT="false";assert.equal((await f.req("connect",{method:"POST",cookie:s.cookie,data:{provider:"groq",key,confirmNonBillable:true}})).status,503);f.advance(3600001);assert.equal((await f.req("session",{cookie:s.cookie})).status,401);});
+test("vault is bound to session and provider context",()=>{const k=randomBytes(32),v=seal(k,key,"a");assert.equal(unseal(k,v,"a"),key);assert.throws(()=>unseal(k,v,"b"));});
+test("logout invalidates server session",async()=>{const f=fixture(),s=await f.login();assert.equal((await f.req("logout",{method:"POST",cookie:s.cookie})).status,200);assert.equal((await f.req("session",{cookie:s.cookie})).status,401);});
