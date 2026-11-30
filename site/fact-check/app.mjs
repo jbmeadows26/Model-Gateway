@@ -20,7 +20,7 @@ function authUI(){
  $("account-connection-state").textContent=connected?"Connected":authPending?"Authorizing":"Not connected";
  $("manual-access").hidden=connected;
  $("providers-open").textContent="Settings";
- $("chatgpt-login").textContent=chatgptAccount.connected?"ChatGPT ✓":localAccountRuntime?"ChatGPT · Sign in":"ChatGPT · desktop";
+ $("chatgpt-login").textContent=chatgptAccount.connected?"Disconnect local plan":localAccountRuntime?"Sign in to local plan":"Local plan access";
  $("chatgpt-login").setAttribute("aria-pressed",String(chatgptAccount.connected));
  $("chatgpt-login").disabled=busy||authPending;
  $("openrouter-manual").hidden=connected;
@@ -274,20 +274,54 @@ $("export").addEventListener("click",()=>{
 const showDialog=id=>{const d=$(id);if(!d.open)d.showModal();};
 $("pick-models").onclick=()=>{$("model-filter").value="";filter();showDialog("model-picker");};
 function accountInfo(title,message,docs){$("account-info-title").textContent=title;$("account-info-text").textContent=message;$("account-info-docs").href=docs;showDialog("account-info");}
-for(const button of document.querySelectorAll("[data-model-family]")){
- button.onclick=()=>{
-  const family=button.dataset.modelFamily;
-  $("model-filter").value=family;filter();showDialog("model-picker");
-  const count=available.filter(m=>(m.id+" "+m.name).toLowerCase().includes(family)).length;
-  $("catalog-status").textContent=count?count+" exact free routes or authorized account models. No separate consumer login.":"No eligible model in the current catalog. No paid fallback.";
- };
+const hostedOrigin="https://model-gateway-two.vercel.app";
+const hostedRuntime=location.origin===hostedOrigin;
+let gatewaySession=false,directEnabled=false,directProvider=null;
+async function hostedRequest(path,data){
+ const r=await fetch("/api/gateway/"+path,{credentials:"same-origin",cache:"no-store",redirect:"error",...(data===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)})});
+ const result=await r.json();if(!r.ok)throw Error(result.error||"request_failed");return result;
 }
-$("copilot-access").onclick=()=>accountInfo("Copilot account","Direct Copilot execution needs its authorized SDK and an enforced zero-additional-usage budget. This hosted version does not have a registered connection; no login or model dispatch is attempted.","https://docs.github.com/en/copilot/how-tos/copilot-sdk/auth/authenticate");
-$("groq-access").onclick=()=>accountInfo("Groq account","Groq's direct model API requires a credential. A console login is not Gateway authorization. Use eligible OpenRouter models or the authorized local runner; no key is requested here.","https://console.groq.com/docs/quickstart");
+async function refreshGateway(){
+ if(!hostedRuntime)return;
+ try{const h=await hostedRequest("health");directEnabled=h.inferencePilotEnabled===true;const s=await hostedRequest("session");gatewaySession=s.signedIn===true&&Number(s.expires)>Date.now();}catch{gatewaySession=false;}
+ $("gateway-login").textContent=gatewaySession?"Gateway ✓":"GitHub · Sign in";
+ $("gateway-login").setAttribute("aria-label",gatewaySession?"Sign out of Model Gateway":"Sign in to Model Gateway with GitHub");
+ $("gateway-login").setAttribute("aria-pressed",String(gatewaySession));
+}
+$("gateway-login").onclick=async()=>{
+ if(busy||authPending)return;
+ if(gatewaySession&&hostedRuntime){try{await hostedRequest("logout",{});await refreshGateway();$("progress").textContent="Gateway signed out.";}catch{$("progress").textContent="Gateway sign-out failed. Retry.";}return;}
+ if($("prompt").value.trim()&&!confirm("Sign-in redirects this tab and clears the unsaved task. Continue?"))return;
+ location.assign(hostedOrigin+"/api/gateway/login");
+};
+$("api-open").onclick=()=>{showDialog("api-picker");void refreshGateway();};
+$("free-catalog").onclick=()=>$("pick-models").click();
+$("copilot-access").onclick=()=>{ $("copilot-access-status").textContent="SDK authorization pending"; };
+function clearDirect(){ $("direct-key").value="";$("direct-free").checked=false;$("direct-model").replaceChildren();$("direct-prompt").value="";$("direct-result").textContent="";$("direct-infer").disabled=true; }
+function directState(message){$("direct-status").textContent=message;}
+for(const b of document.querySelectorAll("[data-direct-provider]"))b.onclick=async()=>{
+ clearDirect();directProvider=b.dataset.directProvider;await refreshGateway();
+ $("direct-access").hidden=false;$("direct-title").textContent=directProvider==="groq"?"Groq API":"Gemini API";
+ $("direct-controls").hidden=!(hostedRuntime&&gatewaySession&&directEnabled);
+ directState(!hostedRuntime?"Available only on the hosted Gateway when enabled.":!directEnabled?"Hosted API pilot disabled. No credential or paid request is accepted.":!gatewaySession?"Sign in to Gateway first.":"Only operator-approved non-billable credentials are accepted. Test requests do not enter the workflow library.");
+ $("direct-access").scrollIntoView({block:"nearest"});
+};
+$("direct-connect").onclick=async()=>{
+ const p=directProvider,k=$("direct-key").value.trim();$("direct-key").value="";
+ if(!p||!gatewaySession||!directEnabled||!k||!$("direct-free").checked){directState("Approved free account and explicit confirmation required.");return;}
+ try{const a=await hostedRequest("connect",{provider:p,key:k,confirmNonBillable:true});if(p!==directProvider)return;$("direct-model").replaceChildren(...a.models.map(m=>option(m)));$("direct-infer").disabled=!a.models.length;directState("Credential accepted; inference not yet verified.");}catch(e){directState("Authorization rejected: "+e.message);}
+};
+$("direct-disconnect").onclick=async()=>{try{await hostedRequest("disconnect",{provider:directProvider});clearDirect();directState("API disconnected.");}catch(e){directState("Disconnect failed: "+e.message);}};
+$("direct-infer").onclick=async()=>{
+ const prompt=$("direct-prompt").value.trim(),model=$("direct-model").value;if(!prompt||!model||!$("direct-free").checked)return;
+ $("direct-infer").disabled=true;$("direct-result").textContent="Running approved API test…";
+ try{const a=await hostedRequest("infer",{provider:directProvider,model,prompt,consent:true});$("direct-result").textContent=a.model+": "+a.answer;directState("Test response received; billing and production acceptance still require verification.");}catch(e){$("direct-result").textContent="Request failed: "+e.message;}finally{$("direct-infer").disabled=false;}
+};
+$("api-picker").addEventListener("close",()=>{$("direct-key").value="";$("direct-free").checked=false;});
 async function accountRequest(path,body){const opts=body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)};const response=await fetch(LOCAL_ACCOUNT_API+path,{...opts,credentials:"same-origin",cache:"no-store",redirect:"error"});if(!response.ok)throw Error("Account request failed");return response.json();}
 async function refreshAccount(){if(!localAccountRuntime)return;try{chatgptAccount=await accountRequest("/status");}catch{chatgptAccount={connected:false,confirmed:false};}authUI();if(chatgptAccount.message)$("progress").textContent=chatgptAccount.message;$("account-note").textContent=chatgptAccount.connected?"ChatGPT plan authorized · other free routes via OpenRouter.":"Model search is not account sign-in.";}
 $("chatgpt-login").onclick=async()=>{
- if(!localAccountRuntime){accountInfo("ChatGPT plan","Official open-source plan authorization requires the local Gateway runtime. The hosted Pages edition cannot receive its loopback callback. No API key or chat-site redirect.","https://github.com/jbmeadows26/Model-Gateway#local-chatgpt-plan-access");return;}
+ if(!localAccountRuntime){$("chatgpt-login-status").textContent="Hosted subscription authorization pending; API billing separate.";return;}
  if(busy||authPending)return;
  try{
   if(chatgptAccount.connected){await accountRequest("/disconnect",{});await refreshAccount();await refreshCatalog();return;}
@@ -327,5 +361,5 @@ $("bug-download").onclick=()=>{
 
 setMode();
 authUI();
-window.addEventListener("pageshow",e=>{if(e.persisted){authPending=false;authUI();void finishSignIn().finally(async()=>{await refreshAccount();await refreshCatalog();});}});
+window.addEventListener("pageshow",e=>{if(e.persisted){authPending=false;authUI();void finishSignIn().finally(async()=>{await refreshAccount();await refreshGateway();await refreshCatalog();});}});
 void finishSignIn().finally(async()=>{await refreshAccount();await refreshCatalog();});
