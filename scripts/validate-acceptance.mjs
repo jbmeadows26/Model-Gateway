@@ -1,0 +1,35 @@
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import {pathToFileURL} from "node:url";
+export const providers=["openrouter","gemini","copilot","chatgpt","claude","deepseek","grok","groq","aihubmix"];
+const required=["official-permissions","nonbillable-eligibility","security-review","mobile-account","desktop-account","inference","revocation","production-release"];
+export function validate(reg){
+ assert.equal(reg.schema,1);
+ assert.equal(reg.policy.paidFallback,false);
+ assert.equal(reg.policy.consumerRedirectIsIntegration,false);
+ assert.equal(reg.policy.verifiedRequiresRealAccount,true);
+ assert.deepEqual(reg.providers.map(p=>p.id).sort(),[...providers].sort());
+ for(const p of reg.providers){
+  assert.ok(["blocked","partial","implemented-unverified","verified"].includes(p.status),p.id);
+  assert.ok(/^https:\/\//.test(p.source),p.id);
+  assert.ok(Array.isArray(p.evidence),p.id);
+  if(p.status!=="verified"){assert.ok(p.blocker?.trim(),p.id);continue;}
+  assert.ok(!p.blocker,p.id);
+  const types=new Set();
+  for(const e of p.evidence){
+   assert.ok(required.includes(e.type)&&!types.has(e.type),p.id);
+   types.add(e.type);
+   assert.equal(e.result,"pass",p.id);
+   assert.equal(e.fixture,false,p.id);
+   assert.match(e.commit,/^[a-f0-9]{40}$/,p.id);
+   assert.ok(/^https:\/\//.test(e.url)&&e.verifier?.trim()&&Number.isFinite(Date.parse(e.at)),p.id);
+  }
+  assert.deepEqual([...types].sort(),[...required].sort(),p.id);
+  assert.equal(new Set(p.evidence.map(e=>e.commit)).size,1,p.id);
+ }
+ return {verified:reg.providers.filter(p=>p.status==="verified").length,total:providers.length,fullyVerified:reg.providers.every(p=>p.status==="verified")&&reg.gatewayIdentity.status==="verified"&&Object.values(reg.releaseGates).every(x=>x==="verified")};
+}
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+ const result=validate(JSON.parse(await readFile("governance/auth-acceptance.json","utf8")));
+ console.log(JSON.stringify(result));
+}
