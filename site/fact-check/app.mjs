@@ -20,7 +20,7 @@ function authUI(){
  $("account-connection-state").textContent=connected?"Connected":authPending?"Authorizing":"Not connected";
  $("manual-access").hidden=connected;
  $("providers-open").textContent="Settings";
- $("chatgpt-login").textContent=chatgptAccount.connected?"ChatGPT ✓":localAccountRuntime?"ChatGPT · Sign in":"ChatGPT · desktop";
+ $("chatgpt-login").textContent=chatgptAccount.connected?"Disconnect local plan":localAccountRuntime?"Sign in to local plan":"Local plan access";
  $("chatgpt-login").setAttribute("aria-pressed",String(chatgptAccount.connected));
  $("chatgpt-login").disabled=busy||authPending;
  $("openrouter-manual").hidden=connected;
@@ -133,13 +133,15 @@ function renderWorkflow(){
  $("workflow-failover").disabled=manual;
  $("workflow-note").textContent=auto?"Automatically chooses eligible models. Independent stages run concurrently. Capability ranking is heuristic, not benchmarked.":"Assign an exact model per stage; select prior outputs as dependencies.";
  const stages=auto?workflowDefaults($("workflow-kind").value):workflowSteps;
+ $("routing-quick").value=mode;
+ updateWorkflowPreview(stages);
  stages.forEach((s,i)=>{
   const row=document.createElement("div");row.className="workflow-stage";
   const role=document.createElement("select");role.setAttribute("aria-label","Stage "+(i+1)+" responsibility");
-  Object.keys(WORKFLOW_ROLES).forEach(r=>role.append(option(r)));role.value=s.role;role.disabled=auto;role.onchange=()=>{s.role=role.value;};
+  Object.keys(WORKFLOW_ROLES).forEach(r=>role.append(option(r)));role.value=s.role;role.disabled=auto;role.onchange=()=>{s.role=role.value;updateWorkflowPreview(stages);};
   const model=document.createElement("select");model.setAttribute("aria-label","Stage "+(i+1)+" model");model.append(option("auto",manual?"Choose exact model":"Automatic selection"));available.forEach(m=>model.append(option(m.id,m.name+" · "+m.provider)));
   if(s.model!=="auto"&&!available.some(m=>m.id===s.model))model.append(option(s.model,s.model+" (unavailable)"));
-  model.value=s.model;model.disabled=auto;model.onchange=()=>{s.model=model.value;};
+  model.value=s.model;model.disabled=auto;model.onchange=()=>{s.model=model.value;updateWorkflowPreview(stages);};
   const dep=document.createElement("select");dep.multiple=true;dep.size=Math.min(3,Math.max(1,i));dep.setAttribute("aria-label","Stage "+(i+1)+" dependencies");dep.title="Select prior stages; none means independent";
   stages.slice(0,i).forEach(x=>{const e=option(x.id,x.id+" · "+x.role);e.selected=s.dependsOn.includes(x.id);dep.append(e);});
   dep.disabled=auto||i===0;dep.onchange=()=>{s.dependsOn=Array.from(dep.selectedOptions,x=>x.value);};
@@ -149,17 +151,23 @@ function renderWorkflow(){
 }
 $("workflow-mode").onchange=renderWorkflow;$("workflow-kind").onchange=resetWorkflow;
 $("add-stage").onclick=()=>{if(workflowSteps.length<6){workflowSteps.push({id:"s"+stageNumber++,role:"review",model:"auto",dependsOn:[]});renderWorkflow();}};
+function updateWorkflowPreview(stages){
+ const root=$("workflow-preview");root.replaceChildren();
+ stages.forEach((s,i)=>{const item=document.createElement("span");item.className="planned-stage";item.append(text("b",String(i+1)),text("span",s.role));item.title=s.model==="auto"?"Automatic model selection":s.model;root.append(item);});
+}
+$("routing-quick").onchange=()=>{$("workflow-mode").value=$("routing-quick").value;renderWorkflow();};
 function workflowConfig(){return {mode:$("workflow-mode").value,kind:$("workflow-kind").value,strategy:$("workflow-strategy").value,failover:$("workflow-failover").checked,steps:workflowSteps};}
 function setMode(){
  const m=mode(),engineering=MODES.includes(m),local=m==="deliver"||m==="automate";
  $("engineering-settings").hidden=!engineering||m==="workflow";
  $("workflow-settings").hidden=m!=="workflow";
+ $("routing-inline").hidden=m!=="workflow";$("workflow-preview").hidden=m!=="workflow";$("empty-title").textContent=m==="workflow"?"Planned workflow · not run":"No results yet";
  if(m==="workflow")renderWorkflow();
  $("share-label").hidden=m!=="develop";
  $("hosted-consent").hidden=local;
  $("prompt").maxLength=engineering?12000:3000;
- const copy={answer:["Compare answers","Your question","Ask multiple models the same question…","Compare answers","Enter a question and choose models."],"fact-check":["Fact-check a claim","Claim or question","What claim should be checked?","Check claims","Choose at least two models and a source query."],develop:["Generate code","Development requirements","Describe the desired code change…","Generate proposal","Model output is a proposal, not tested code."],examine:["Review code","Source code or defect","Paste code or describe a defect…","Review code","No model selection runs local pattern checks."],deliver:["Prepare code handoff","Code or task to package","Paste code or task for the handoff…","Prepare JSON","Download a handoff for manual transfer. Nothing is sent."],automate:["Plan an automation","Automation requirements","What should run, when, and with what output?","Create plan","Creates a plan, not a scheduled job."],workflow:["Run a workflow","Workflow task","Describe the task for your model pipeline…","Run workflow","Configure model roles and dependencies in task options."]}[m];
- $("setup").textContent=copy[0];$("prompt-label").textContent=copy[1];$("prompt").placeholder=copy[2];$("empty-instructions").textContent=copy[4];$("settings-open").hidden=m==="answer";$("settings-open").textContent=m==="workflow"?"Configure stages":m==="fact-check"?"Evidence options":local?"Handoff options":"Task options";$("pick-models").hidden=local||m==="workflow";$("selected-names").hidden=local||m==="workflow"||!selected().length;$("consent-copy").textContent=m==="fact-check"?"Send task to models, search terms to Wikipedia, and answers/excerpts to the reviewer.":"Send my non-sensitive task to selected authorized models.";
+ const copy={answer:["Compare answers","Your question","Ask multiple models the same question…","Compare answers","Enter a question and choose models."],"fact-check":["Fact-check a claim","Claim or question","What claim should be checked?","Check claims","Choose at least two models and a source query."],develop:["Generate code","Development requirements","Describe the desired code change…","Generate proposal","Model output is a proposal, not tested code."],examine:["Review code","Source code or defect","Paste code or describe a defect…","Review code","No model selection runs local pattern checks."],deliver:["Prepare code handoff","Code or task to package","Paste code or task for the handoff…","Prepare JSON","Download a handoff for manual transfer. Nothing is sent."],automate:["Plan an automation","Automation requirements","What should run, when, and with what output?","Create plan","Creates a plan, not a scheduled job."],workflow:["Workflow","Workflow task","Describe the engineering or analysis task…","Run workflow","Choose routing and stages. Build, tests and delivery are not executed here."]}[m];
+ $("setup").textContent=copy[0];$("prompt-label").textContent=copy[1];$("prompt").placeholder=copy[2];$("empty-instructions").textContent=copy[4];$("settings-open").hidden=m==="answer";$("settings-open").textContent=m==="workflow"?"Stages":m==="fact-check"?"Evidence options":local?"Handoff options":"Task options";$("pick-models").hidden=local||m==="workflow";$("selected-names").hidden=local||m==="workflow"||!selected().length;$("consent-copy").textContent=m==="fact-check"?"Send task to models, search terms to Wikipedia, and answers/excerpts to the reviewer.":"Send my non-sensitive task to selected authorized models.";
  $("engineering-note").textContent=m==="develop"?"First selected model in library order develops; others independently examine. No build or merge is implied.":m==="examine"?"Select models for hosted review, or no models for local pattern checks.":m==="deliver"?"Packages the entered code or task into a JSON handoff. The destination is a label, not an integration. Nothing is uploaded, committed or deployed.":"Prepare an automation plan for installation. No scheduler is started.";
  $("search").textContent=copy[3];
  $("search").disabled=busy||(!local&&$("load").disabled);
@@ -213,7 +221,9 @@ function answerCard(a){
 function renderTask(r){
  const root=$("results");root.replaceChildren();root.hidden=false;$("empty-state").hidden=true;
  root.append(text("h2",r.mode+" · "+r.status),text("p","Target: "+r.target+(r.destination?" · "+r.destination:"")+" · No external delivery","note"));
- const pipeline=document.createElement("div");pipeline.className="pipeline";r.stages.forEach(s=>pipeline.append(text("span",s.name+" · "+s.status)));root.append(pipeline);
+ const evidence=document.createElement("div");evidence.className="evidence-strip";evidence.setAttribute("aria-label","Execution evidence");
+ for(const [label,value] of [["Model responses",String(r.answers.filter(x=>x.status==="answered").length)+"/"+r.answers.length+" complete"],["Build / tests","Not executed"],["Delivery","Not sent"]]){const cell=document.createElement("div");cell.append(text("small",label),text("strong",value));evidence.append(cell);}root.append(evidence);
+ const pipeline=document.createElement("div");pipeline.className="pipeline developer-pipeline";r.stages.forEach(s=>{const stage=document.createElement("div");stage.append(text("strong",s.name),text("span",s.status));pipeline.append(stage);});root.append(pipeline);
  if(r.local){root.append(text("h2","Local examination"),text("p",r.local.limitations,"note"));for(const f of r.local.findings)root.append(text("p",f.rule+" — "+f.detail));if(!r.local.findings.length)root.append(text("p","No configured patterns detected. This is not a security clearance.","note"));}
  if(r.answers.length){const cards=document.createElement("div");cards.className="answers";r.answers.forEach(a=>cards.append(answerCard(a)));root.append(cards);}
  if(r.workflow)root.append(details("Workflow routing and limitations",JSON.stringify(r.workflow,null,2)));
@@ -274,20 +284,54 @@ $("export").addEventListener("click",()=>{
 const showDialog=id=>{const d=$(id);if(!d.open)d.showModal();};
 $("pick-models").onclick=()=>{$("model-filter").value="";filter();showDialog("model-picker");};
 function accountInfo(title,message,docs){$("account-info-title").textContent=title;$("account-info-text").textContent=message;$("account-info-docs").href=docs;showDialog("account-info");}
-for(const button of document.querySelectorAll("[data-model-family]")){
- button.onclick=()=>{
-  const family=button.dataset.modelFamily;
-  $("model-filter").value=family;filter();showDialog("model-picker");
-  const count=available.filter(m=>(m.id+" "+m.name).toLowerCase().includes(family)).length;
-  $("catalog-status").textContent=count?count+" exact free routes or authorized account models. No separate consumer login.":"No eligible model in the current catalog. No paid fallback.";
- };
+const hostedOrigin="https://model-gateway-two.vercel.app";
+const hostedRuntime=location.origin===hostedOrigin;
+let gatewaySession=false,directEnabled=false,directProvider=null;
+async function hostedRequest(path,data){
+ const r=await fetch("/api/gateway/"+path,{credentials:"same-origin",cache:"no-store",redirect:"error",...(data===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)})});
+ const result=await r.json();if(!r.ok)throw Error(result.error||"request_failed");return result;
 }
-$("copilot-access").onclick=()=>accountInfo("Copilot account","Direct Copilot execution needs its authorized SDK and an enforced zero-additional-usage budget. This hosted version does not have a registered connection; no login or model dispatch is attempted.","https://docs.github.com/en/copilot/how-tos/copilot-sdk/auth/authenticate");
-$("groq-access").onclick=()=>accountInfo("Groq account","Groq's direct model API requires a credential. A console login is not Gateway authorization. Use eligible OpenRouter models or the authorized local runner; no key is requested here.","https://console.groq.com/docs/quickstart");
+async function refreshGateway(){
+ if(!hostedRuntime)return;
+ try{const h=await hostedRequest("health");directEnabled=h.inferencePilotEnabled===true;const s=await hostedRequest("session");gatewaySession=s.signedIn===true&&Number(s.expires)>Date.now();}catch{gatewaySession=false;}
+ $("gateway-login").textContent=gatewaySession?"Gateway ✓":"GitHub · Sign in";
+ $("gateway-login").setAttribute("aria-label",gatewaySession?"Sign out of Model Gateway":"Sign in to Model Gateway with GitHub");
+ $("gateway-login").setAttribute("aria-pressed",String(gatewaySession));
+}
+$("gateway-login").onclick=async()=>{
+ if(busy||authPending)return;
+ if(gatewaySession&&hostedRuntime){try{await hostedRequest("logout",{});await refreshGateway();$("progress").textContent="Gateway signed out.";}catch{$("progress").textContent="Gateway sign-out failed. Retry.";}return;}
+ if($("prompt").value.trim()&&!confirm("Sign-in redirects this tab and clears the unsaved task. Continue?"))return;
+ location.assign(hostedOrigin+"/api/gateway/login");
+};
+$("api-open").onclick=()=>{showDialog("api-picker");void refreshGateway();};
+$("free-catalog").onclick=()=>$("pick-models").click();
+$("copilot-access").onclick=()=>{ $("copilot-access-status").textContent="SDK authorization pending"; };
+function clearDirect(){ $("direct-key").value="";$("direct-free").checked=false;$("direct-model").replaceChildren();$("direct-prompt").value="";$("direct-result").textContent="";$("direct-infer").disabled=true; }
+function directState(message){$("direct-status").textContent=message;}
+for(const b of document.querySelectorAll("[data-direct-provider]"))b.onclick=async()=>{
+ clearDirect();directProvider=b.dataset.directProvider;await refreshGateway();
+ $("direct-access").hidden=false;$("direct-title").textContent=directProvider==="groq"?"Groq API":"Gemini API";
+ $("direct-controls").hidden=!(hostedRuntime&&gatewaySession&&directEnabled);
+ directState(!hostedRuntime?"Available only on the hosted Gateway when enabled.":!directEnabled?"Hosted API pilot disabled. No credential or paid request is accepted.":!gatewaySession?"Sign in to Gateway first.":"Only operator-approved non-billable credentials are accepted. Test requests do not enter the workflow library.");
+ $("direct-access").scrollIntoView({block:"nearest"});
+};
+$("direct-connect").onclick=async()=>{
+ const p=directProvider,k=$("direct-key").value.trim();$("direct-key").value="";
+ if(!p||!gatewaySession||!directEnabled||!k||!$("direct-free").checked){directState("Approved free account and explicit confirmation required.");return;}
+ try{const a=await hostedRequest("connect",{provider:p,key:k,confirmNonBillable:true});if(p!==directProvider)return;$("direct-model").replaceChildren(...a.models.map(m=>option(m)));$("direct-infer").disabled=!a.models.length;directState("Credential accepted; inference not yet verified.");}catch(e){directState("Authorization rejected: "+e.message);}
+};
+$("direct-disconnect").onclick=async()=>{try{await hostedRequest("disconnect",{provider:directProvider});clearDirect();directState("API disconnected.");}catch(e){directState("Disconnect failed: "+e.message);}};
+$("direct-infer").onclick=async()=>{
+ const prompt=$("direct-prompt").value.trim(),model=$("direct-model").value;if(!prompt||!model||!$("direct-free").checked)return;
+ $("direct-infer").disabled=true;$("direct-result").textContent="Running approved API test…";
+ try{const a=await hostedRequest("infer",{provider:directProvider,model,prompt,consent:true});$("direct-result").textContent=a.model+": "+a.answer;directState("Test response received; billing and production acceptance still require verification.");}catch(e){$("direct-result").textContent="Request failed: "+e.message;}finally{$("direct-infer").disabled=false;}
+};
+$("api-picker").addEventListener("close",()=>{$("direct-key").value="";$("direct-free").checked=false;});
 async function accountRequest(path,body){const opts=body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)};const response=await fetch(LOCAL_ACCOUNT_API+path,{...opts,credentials:"same-origin",cache:"no-store",redirect:"error"});if(!response.ok)throw Error("Account request failed");return response.json();}
 async function refreshAccount(){if(!localAccountRuntime)return;try{chatgptAccount=await accountRequest("/status");}catch{chatgptAccount={connected:false,confirmed:false};}authUI();if(chatgptAccount.message)$("progress").textContent=chatgptAccount.message;$("account-note").textContent=chatgptAccount.connected?"ChatGPT plan authorized · other free routes via OpenRouter.":"Model search is not account sign-in.";}
 $("chatgpt-login").onclick=async()=>{
- if(!localAccountRuntime){accountInfo("ChatGPT plan","Official open-source plan authorization requires the local Gateway runtime. The hosted Pages edition cannot receive its loopback callback. No API key or chat-site redirect.","https://github.com/jbmeadows26/Model-Gateway#local-chatgpt-plan-access");return;}
+ if(!localAccountRuntime){$("chatgpt-login-status").textContent="Hosted subscription authorization pending; API billing separate.";return;}
  if(busy||authPending)return;
  try{
   if(chatgptAccount.connected){await accountRequest("/disconnect",{});await refreshAccount();await refreshCatalog();return;}
@@ -327,5 +371,5 @@ $("bug-download").onclick=()=>{
 
 setMode();
 authUI();
-window.addEventListener("pageshow",e=>{if(e.persisted){authPending=false;authUI();void finishSignIn().finally(async()=>{await refreshAccount();await refreshCatalog();});}});
+window.addEventListener("pageshow",e=>{if(e.persisted){authPending=false;authUI();void finishSignIn().finally(async()=>{await refreshAccount();await refreshGateway();await refreshCatalog();});}});
 void finishSignIn().finally(async()=>{await refreshAccount();await refreshCatalog();});
