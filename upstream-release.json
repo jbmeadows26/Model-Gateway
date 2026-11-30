@@ -2,12 +2,12 @@
   "schema": "ea.standalone-gateway-release.v1",
   "upstream": "jbmeadows26/Power-Atlas",
   "sourceCommit": "d0b92e006a443e2001eb8cb1d1e0787636621c5a",
-  "transformation": "Remove consumer redirects; expose eligible free-model routes and actual local ChatGPT subscription adapter; strengthen primary viewport tests. Reserve short landscape action row. Issue 16: compact fixed navigation, explicit account vs catalog access, versioned CSS and application entry, regression tests. Account settings now prioritize live OpenRouter authorization and code recovery, with manual keys collapsed and verified status mirrored.",
+  "transformation": "Remove consumer redirects; expose eligible free-model routes and actual local ChatGPT subscription adapter; strengthen primary viewport tests. Reserve short landscape action row. Issue 16: compact fixed navigation, explicit account vs catalog access, versioned CSS and application entry, regression tests. Account settings now prioritize live OpenRouter authorization and code recovery, with manual keys collapsed and verified status mirrored. Separate account sign-in from API/SDK access; hosted GitHub session action and guarded direct API pilot panel.",
   "assets": {
-    "index.html": "1a1ab91c2c7c857ed4bb07102e8c1a57e4e19bb33edbb41712f0e3d00c3531c4",
-    "style.css": "cbf0d82f66d98c6d76023571f0b9bef81b7b5087ca00d899351b716fd064d844",
+    "index.html": "bb73b3b3b34d033f6b11cfc8346eba4d016d96eca12d9fa0b3f58026328cc81c",
+    "style.css": "317de9c1ae81e41d4a2944d66d9b335d33d014de48871cbc75aa3324fce3720e",
     "engine.mjs": "6074283a47473e57fdff71f9e9c95cd3f14664a785ecb61b83c1755e4a7042d6",
-    "app.mjs": "5c5006b14e2f3d1756f266deda18752433dcd1fb3b138e0a2a3fd1a5b0846f97",
+    "app.mjs": "09b02ec7ea9a6a008d9f206dc0c63b65e240db6821ee99fb6a8a0b5a6d175086",
     "orchestrator.mjs": "7b2ff3b02be3faa2b6063d5b791cfe2ea1669d491cf2cc2fb1e13cdb7f1b9a67"
   },
   "downstreamBase": "37db47e70a077b8178e5eee2b68a0e4128b4320b"
