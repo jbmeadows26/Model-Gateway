@@ -28,7 +28,9 @@ jobs:
           node --check scripts/gateway-task.mjs
           node --check scripts/check-patch.mjs
           node --check scripts/local-chatgpt.mjs
-          node --test tests/fact-check.test.mjs tests/orchestrator.test.mjs tests/gateway-task.test.mjs tests/local-chatgpt.test.mjs tests/production-observation.test.mjs tests/acceptance.test.mjs
+          node --check backend/gateway.mjs
+          node --check netlify/functions/gateway.mjs
+          node --test tests/fact-check.test.mjs tests/orchestrator.test.mjs tests/gateway-task.test.mjs tests/local-chatgpt.test.mjs tests/production-observation.test.mjs tests/acceptance.test.mjs tests/backend.test.mjs
       - name: Validate authentication acceptance registry
         run: node scripts/validate-acceptance.mjs
       - name: Install browser QA dependencies
