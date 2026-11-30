@@ -1,0 +1,88 @@
+{
+  "schema": 1,
+  "policy": {
+    "paidFallback": false,
+    "consumerRedirectIsIntegration": false,
+    "verifiedRequiresRealAccount": true
+  },
+  "gatewayIdentity": {
+    "status": "not-implemented",
+    "design": "One gateway principal; provider issuer+subject unique; explicit linking, no email auto-link; independent anonymous local workspaces remain available."
+  },
+  "providers": [
+    {
+      "id": "openrouter",
+      "status": "implemented-unverified",
+      "blocker": "Official PKCE route implemented; real iOS and desktop account authorization/inference not independently verified.",
+      "source": "https://openrouter.ai/docs/guides/overview/auth/oauth",
+      "evidence": []
+    },
+    {
+      "id": "gemini",
+      "status": "blocked",
+      "blocker": "Registered Google Cloud OAuth web client, consent, Generative Language API, verified non-billable quota project and live inference required.",
+      "source": "https://ai.google.dev/gemini-api/docs/oauth",
+      "evidence": []
+    },
+    {
+      "id": "copilot",
+      "status": "blocked",
+      "blocker": "Registered GitHub OAuth application, authorized SDK backend, verified quota and disabled overage required.",
+      "source": "https://docs.github.com/en/copilot/how-tos/copilot-sdk/setup/github-oauth",
+      "evidence": []
+    },
+    {
+      "id": "chatgpt",
+      "status": "partial",
+      "blocker": "Desktop loopback implemented; approved hosted web authorization, cost enforcement and live mobile verification remain.",
+      "source": "https://developers.openai.com/siwc/token-sharing-open-source/sign-in",
+      "evidence": []
+    },
+    {
+      "id": "claude",
+      "status": "blocked",
+      "blocker": "Official delegated inference permission and non-billable eligibility not established.",
+      "source": "https://docs.anthropic.com/",
+      "evidence": []
+    },
+    {
+      "id": "deepseek",
+      "status": "blocked",
+      "blocker": "Documented direct API uses keys; delegated inference authorization not established.",
+      "source": "https://api-docs.deepseek.com/",
+      "evidence": []
+    },
+    {
+      "id": "grok",
+      "status": "blocked",
+      "blocker": "Documented direct API uses keys; delegated subscription inference and no-overage policy not established.",
+      "source": "https://docs.x.ai/",
+      "evidence": []
+    },
+    {
+      "id": "groq",
+      "status": "blocked",
+      "blocker": "Documented direct API uses keys; supported delegated inference and billing enforcement not established.",
+      "source": "https://console.groq.com/docs/quickstart",
+      "evidence": []
+    },
+    {
+      "id": "aihubmix",
+      "status": "blocked",
+      "blocker": "Supported delegated authorization and non-billable eligibility not established.",
+      "source": "https://aihubmix.com/developers",
+      "evidence": []
+    }
+  ],
+  "releaseGates": {
+    "productionBrowser": "automated-on-merge",
+    "assetIntegrity": "automated-on-merge",
+    "observation": "automated-on-merge",
+    "rollbackRehearsal": "automated-on-merge",
+    "realMobileAccount": "pending",
+    "securityReview": "pending",
+    "realUserObservability": "unavailable",
+    "liveRollback": "pending",
+    "designComparison": "pending"
+  }
+}
