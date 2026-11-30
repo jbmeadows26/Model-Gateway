@@ -1,3 +1,9 @@
+# Vercel + Neon hosted candidate
+
+The approved host is now Vercel Hobby for personal/noncommercial use only. The dedicated Git-linked project is model-gateway and its production origin is https://model-gateway-two.vercel.app. Neon Free project Model Gateway uses an isolated gateway database and restricted gateway_runtime read/write role. Runtime-only sensitive variables are configured for DATABASE_URL and GATEWAY_VAULT_KEY; direct inference remains disabled. GitHub OAuth credentials are not registered yet. The current GitHub Pages site remains unchanged and independently deployed. No commercial production use on Hobby, paid plan upgrades, or paid inference is authorized.
+
+The Vercel handler is under api/gateway/[...path].mjs and the storage adapter under backend/neon-store.mjs. Production health verifies actual database connectivity. It reports configuration, not integration. Login requests are capped globally per hour, and expired rows are cleaned in bounded batches at login. Scheduled cleanup, live OAuth, frontend wiring and provider inference still require verification. The Netlify instructions below are historical alternative design notes, not the selected deployment path.
+
 # Model Gateway hosted backend — staged pilot
 
 The existing GitHub Pages deployment is unchanged. This branch adds a separate Netlify-hosted candidate that serves the same static workspace and a same-origin /api/gateway/* serverless API. Serving both on one HTTPS origin avoids cross-site session cookies on iOS Safari. No site has been created, no OAuth application registered, no provider credential acquired and no live inference attempted. Do not point users to it until configured and verified.
