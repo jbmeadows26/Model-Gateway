@@ -62,3 +62,25 @@ dialog{padding:0;border:1px solid var(--line);border-radius:14px;background:var(
 
 /* Short landscape: reserve the action row, rather than clip it or shrink targets. */
 @media(orientation:landscape) and (min-width:568px) and (max-height:420px){.workspace{padding:0 8px}.topbar{min-height:44px}.account-strip{padding:0}.account-grid{margin:1px 0}.account-note{line-height:12px}.taskbar{padding:1px 0}.workarea,.workarea:has(#workflow-settings:not([hidden])){grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:8px}.composer{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:2px;padding:0}.composer .section-head{min-height:24px}.composer .section-head button{min-height:44px}.composer-scroll{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);grid-template-rows:44px auto;align-content:start;align-items:center;gap:2px;min-height:0}.composer textarea{height:44px;min-height:44px;max-height:44px}.composer-scroll .check{padding:0;line-height:1.15;min-height:44px}.composer .action-row{padding:0;min-height:44px;align-self:end}.action-row #progress{line-height:1.2}.output{padding:0 0 0 8px}.output .section-head{flex-wrap:nowrap}.output .section-head button{padding:4px 6px}}
+
+/* Issue 16: retain the compact monochrome workspace. Explicit fixed-height rows
+ * avoid distributing surplus viewport height into the navigation. A provider's
+ * secondary label identifies its access method, not a claimed connection. */
+.workspace{display:grid;grid-template-rows:auto auto auto minmax(0,1fr);align-content:start;gap:0}
+.topbar{flex-wrap:nowrap;min-width:0}
+.account-strip{min-height:0;align-self:start}
+.account-grid{grid-auto-rows:44px;align-content:start;gap:4px}
+.account-grid button.account-choice{height:44px;min-height:44px;max-height:44px;line-height:1.2;padding:3px 4px;font-size:11px;font-weight:600;border:1px solid var(--line);background:var(--panel);color:var(--muted);white-space:normal;overflow-wrap:normal}
+.account-grid button.native-account{border-color:var(--focus);color:var(--text);background:#26364b}
+.account-grid button[aria-pressed=true]{border-color:var(--green);background:#153528;color:var(--text)}
+.account-caption{gap:8px;line-height:1.3}
+.account-note{line-height:1.25}
+.taskbar{align-content:start;grid-auto-rows:44px;align-self:start}
+.taskbar label{min-height:44px;height:44px;max-height:44px;padding:3px 4px;line-height:1.15}
+.taskbar label:has(input:checked){background:var(--panel);border-color:var(--focus);color:var(--text)}
+.workarea,.workarea:has(#workflow-settings:not([hidden])){min-height:0;min-width:0}
+.composer .action-row{position:static}
+.output .empty svg{flex:none}
+@media(max-width:720px){.account-grid{gap:3px}.account-grid button.account-choice{font-size:10px}.taskbar{gap:3px}.taskbar label{font-size:11px}.topbar #providers-open{white-space:nowrap}.empty svg{width:100px;height:26px}}
+@media(max-width:720px) and (max-height:640px){.empty svg{display:none}.account-grid{gap:2px}.taskbar{gap:2px}}
+@media(orientation:landscape) and (min-width:568px) and (max-height:500px){.account-grid{gap:2px}.taskbar{gap:2px}.account-grid button.account-choice{font-size:10px}.empty svg{display:none}}
