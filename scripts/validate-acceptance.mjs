@@ -27,7 +27,13 @@ export function validate(reg){
   assert.deepEqual([...types].sort(),[...required].sort(),p.id);
   assert.equal(new Set(p.evidence.map(e=>e.commit)).size,1,p.id);
  }
- return {verified:reg.providers.filter(p=>p.status==="verified").length,total:providers.length,fullyVerified:reg.providers.every(p=>p.status==="verified")&&reg.gatewayIdentity.status==="verified"&&Object.values(reg.releaseGates).every(x=>x==="verified")};
+ const gates=["productionBrowser","assetIntegrity","observation","rollbackRehearsal","realMobileAccount","securityReview","realUserObservability","liveRollback","designComparison"];
+ assert.deepEqual(Object.keys(reg.releaseGates).sort(),gates.sort());
+ // These entries track implementation, not historical evidence. A separate reviewed
+ // evidence schema is required before the registry can assert end-to-end completion.
+ assert.ok(["not-implemented","partial"].includes(reg.gatewayIdentity.status));
+ for(const state of Object.values(reg.releaseGates))assert.ok(["automated-on-merge","pending","unavailable"].includes(state));
+ return {verified:reg.providers.filter(p=>p.status==="verified").length,total:providers.length,fullyVerified:false};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const result=validate(JSON.parse(await readFile("governance/auth-acceptance.json","utf8")));
