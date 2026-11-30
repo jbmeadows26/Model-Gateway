@@ -15,8 +15,8 @@ function authUI(){
  $("openrouter-login").setAttribute("aria-label",connected?"Disconnect OpenRouter":"Sign in to OpenRouter");
  $("openrouter-login").setAttribute("aria-pressed",String(connected));
  $("openrouter-login").disabled=authPending||busy;
- $("providers-open").textContent="Advanced";
- $("chatgpt-login").textContent=chatgptAccount.connected?"ChatGPT ✓":localAccountRuntime?"ChatGPT · Sign in":"ChatGPT · local";
+ $("providers-open").textContent="Settings";
+ $("chatgpt-login").textContent=chatgptAccount.connected?"ChatGPT ✓":localAccountRuntime?"ChatGPT · Sign in":"ChatGPT · desktop";
  $("chatgpt-login").setAttribute("aria-pressed",String(chatgptAccount.connected));
  $("chatgpt-login").disabled=busy||authPending;
  $("openrouter-manual").hidden=connected;
@@ -280,7 +280,7 @@ for(const button of document.querySelectorAll("[data-model-family]")){
 $("copilot-access").onclick=()=>accountInfo("Copilot account","Direct Copilot execution needs its authorized SDK and an enforced zero-additional-usage budget. This hosted version does not have a registered connection; no login or model dispatch is attempted.","https://docs.github.com/en/copilot/how-tos/copilot-sdk/auth/authenticate");
 $("groq-access").onclick=()=>accountInfo("Groq account","Groq's direct model API requires a credential. A console login is not Gateway authorization. Use eligible OpenRouter models or the authorized local runner; no key is requested here.","https://console.groq.com/docs/quickstart");
 async function accountRequest(path,body){const opts=body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)};const response=await fetch(LOCAL_ACCOUNT_API+path,{...opts,credentials:"same-origin",cache:"no-store",redirect:"error"});if(!response.ok)throw Error("Account request failed");return response.json();}
-async function refreshAccount(){if(!localAccountRuntime)return;try{chatgptAccount=await accountRequest("/status");}catch{chatgptAccount={connected:false,confirmed:false};}authUI();if(chatgptAccount.message)$("progress").textContent=chatgptAccount.message;$("account-note").textContent=chatgptAccount.connected?"ChatGPT plan authorized · other free routes via OpenRouter.":"Free routes via OpenRouter; other account access varies.";}
+async function refreshAccount(){if(!localAccountRuntime)return;try{chatgptAccount=await accountRequest("/status");}catch{chatgptAccount={connected:false,confirmed:false};}authUI();if(chatgptAccount.message)$("progress").textContent=chatgptAccount.message;$("account-note").textContent=chatgptAccount.connected?"ChatGPT plan authorized · other free routes via OpenRouter.":"Model search is not account sign-in.";}
 $("chatgpt-login").onclick=async()=>{
  if(!localAccountRuntime){accountInfo("ChatGPT plan","Official open-source plan authorization requires the local Gateway runtime. The hosted Pages edition cannot receive its loopback callback. No API key or chat-site redirect.","https://github.com/jbmeadows26/Model-Gateway#local-chatgpt-plan-access");return;}
  if(busy||authPending)return;
