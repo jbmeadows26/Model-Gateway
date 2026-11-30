@@ -87,3 +87,21 @@ dialog{padding:0;border:1px solid var(--line);border-radius:14px;background:var(
 
 /* Separate account authorization from API/SDK access without adding a workspace row. */
 .account-grid.access-grid{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:auto;gap:6px;align-items:stretch}.access-box{border:1px solid var(--line);border-radius:6px;padding:4px;min-width:0;display:flex;flex-direction:column;gap:3px}.access-box>strong{font-size:11px;line-height:1.2;color:var(--text)}.access-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}.api-box{background:var(--panel)}.api-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:8px}.api-provider .provider-head{align-items:flex-start;gap:5px}.api-provider .state{font-size:11px}.api-actions{display:flex;align-items:center;flex-wrap:wrap;gap:7px}.api-actions a{font-size:13px}.api-actions button{min-height:44px}#direct-controls{display:grid;gap:6px}#direct-result{white-space:pre-wrap;overflow-wrap:anywhere}#direct-prompt{min-height:60px}.access-box button.account-choice{font-size:12px}@media(max-width:720px){.access-box{padding:3px;gap:2px}.access-box button.account-choice{font-size:10px}.account-grid.access-grid{gap:4px}.access-box>strong{font-size:10px}}@media(orientation:landscape) and (max-height:500px){.access-box{padding:1px 3px;gap:1px}.access-box>strong{font-size:10px}.account-grid.access-grid{gap:3px}}
+
+/* Developer workspace: visible routing, planned stages and honest execution evidence.
+   Preserve the existing viewport grid and 44px primary controls. */
+:root{--bg:#10141a;--panel:#171e27;--line:#303a49;--focus:#a8c8ff;--text:#edf2fa;--muted:#aab6c7}
+.topbar .mark{color:#a8c8ff}.topbar h1{letter-spacing:-.045em}.policy{color:var(--muted)}
+.taskbar label{border-radius:6px}.taskbar label:has(input:checked){background:#24364f;border-color:#86aef5;color:#f1f6ff}
+#search:not(:disabled){background:#b4cdfa;color:#111c2d}
+.routing-inline{margin-left:auto;min-width:0;flex:0 1 112px}.routing-inline select{min-height:44px;padding:4px 6px;font-size:13px}
+#routing-inline[hidden],#workflow-preview[hidden]{display:none!important}
+.workflow-preview{display:flex;flex-wrap:wrap;justify-content:center;gap:5px;max-width:100%;margin-top:4px}
+.planned-stage{display:flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:6px;padding:5px 8px;font-size:12px;color:var(--text)}
+.planned-stage b{font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums}
+.evidence-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:8px 0}
+.evidence-strip>div,.developer-pipeline>div{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}
+.evidence-strip small,.developer-pipeline span{font-size:11px;color:var(--muted)}.evidence-strip strong,.developer-pipeline strong{font-size:13px}
+.developer-pipeline{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr));gap:5px}
+@media(max-width:720px){.routing-inline{flex-basis:96px}.routing-inline select{font-size:12px}.evidence-strip>div{padding:5px}.evidence-strip strong{font-size:12px}}
+@media(max-height:500px){.workflow-preview{margin-top:0}.planned-stage{padding:3px 5px}}
