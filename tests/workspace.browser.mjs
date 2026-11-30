@@ -91,7 +91,7 @@ try{
     await page.locator(".taskbar label").filter({hasText:"Fact check"}).click();await page.locator("#settings-open").click();assert.ok(await page.locator("#review-settings").isVisible());await page.locator("#task-settings [data-close]").click();
     await page.locator("#prompt").fill("Updated evidence claim");assert.equal(await page.locator("#query").inputValue(),"Updated evidence claim");
     await page.locator(".taskbar label").filter({hasText:"Answers"}).click();assert.equal(await page.locator("#review-settings").isVisible(),false);
-    await page.locator("#providers-open").click();assert.equal(await page.locator("#groq-key").isVisible(),false);assert.equal(await page.locator("#gemini-key").isVisible(),false);assert.equal(await page.locator(".account-grid button").filter({hasText:"DeepSeek"}).count(),1);assert.equal(await page.locator("#key").isVisible(),false);await page.locator("#openrouter-manual").click();await page.locator("#key").fill("fixture-only");await page.locator("#provider-picker [data-close]").click();await page.locator("#prompt").fill("Test question");
+    await page.locator("#providers-open").click();assert.equal(await page.locator("#account-connection-state").textContent(),"Not connected");assert.ok(await page.locator("#settings-openrouter-login").isVisible());assert.equal(await page.locator("#openrouter-manual").isVisible(),false);await page.locator("#manual-access summary").click();assert.equal(await page.locator("#groq-key").isVisible(),false);assert.equal(await page.locator("#gemini-key").isVisible(),false);assert.equal(await page.locator(".account-grid button").filter({hasText:"DeepSeek"}).count(),1);assert.equal(await page.locator("#key").isVisible(),false);await page.locator("#openrouter-manual").click();await page.locator("#key").fill("fixture-only");await page.locator("#provider-picker [data-close]").click();await page.locator("#prompt").fill("Test question");
     await page.locator("#consent").check();await page.locator("#search").click();
     await page.locator("#results").waitFor();assert.ok((await page.locator("#results").textContent()).includes("Fixture answer"));
     assert.equal(await page.locator("#key").inputValue(),"");assert.equal(await page.locator("#consent").isChecked(),false);assert.equal(await page.locator("#export").isEnabled(),true);
@@ -115,8 +115,8 @@ try{
       const body=route.request().postDataJSON();assert.equal(body.code,"fixture-code");assert.equal(body.code_verifier.length,43);assert.equal(body.code_challenge_method,"S256");assert.equal(createHash("sha256").update(body.code_verifier).digest("base64url"),expectedChallenge);exchangeCount++;
       return route.fulfill({json:{key:"oauth-fixture-key"},headers:{"access-control-allow-origin":"*"}});
     });
-    await page.locator("#prompt").fill("");await page.locator("#openrouter-login").click();
-    await page.getByRole("button",{name:"Disconnect OpenRouter",exact:true}).waitFor();assert.equal(exchangeCount,1);
+    await page.locator("#prompt").fill("");await page.locator("#providers-open").click();await page.locator("#settings-openrouter-login").click();
+    await page.getByRole("button",{name:"Disconnect OpenRouter",exact:true}).waitFor();assert.equal(exchangeCount,1);await page.locator("#providers-open").click();assert.equal(await page.locator("#account-connection-state").textContent(),"Connected");assert.equal(await page.locator("#manual-access").isVisible(),false);await page.locator("#provider-picker [data-close]").click();
     assert.equal(new URL(page.url()).searchParams.has("code"),false);
     assert.equal(await page.evaluate(()=>JSON.stringify({...sessionStorage,...localStorage}).includes("oauth-fixture-key")),false);
     assert.equal(await page.locator("#key").isVisible(),false);
