@@ -1,7 +1,7 @@
 import {randomBytes,createHash,createCipheriv,createDecipheriv,timingSafeEqual} from "node:crypto";
 const token=()=>randomBytes(32).toString("base64url");
 const hash=s=>createHash("sha256").update(s).digest("hex");
-const equal=(a,b)=>typeof a==="string"&&typeof b==="string"&&a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
+const equal=(a,b)=>typeof a==="string"&&typeof b==="string"&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 const validToken=s=>typeof s==="string"&&/^[A-Za-z0-9_-]{43}$/.test(s);
 const HOUR=3600000;
 const providers=Object.freeze({groq:{models:["openai/gpt-oss-20b","openai/gpt-oss-120b","qwen/qwen3.8-27b"],catalog:"https://api.groq.com/openai/v1/models"},gemini:{models:["gemini-3.5-flash-lite"],catalog:"https://generativelanguage.googleapis.com/v1beta/models?pageSize=100"}});
@@ -61,13 +61,13 @@ export function makeHandler({store,env,fetcher=fetch,now=Date.now}){
     const identity=await upstream(fetcher,"https://api.github.com/user",{headers:{Authorization:"Bearer "+auth.access_token,Accept:"application/vnd.github+json","User-Agent":"Model-Gateway"}});
     if(!Number.isSafeInteger(identity.id)||identity.id<=0)fail(403,"identity_rejected");
     // GitHub identity access token is discarded; no email matching or Copilot authorization is implied.
-    const existing=getCookie(req,"__Host-gw_session");if(validToken(existing))await store.remove("session/"+hash(existing));
+    const existing=getCookie(req,"__Host-gw_session");if(validToken(existing)){await store.remove("session/"+hash(existing));for(const p of Object.keys(providers))await store.remove("credential/"+hash(existing)+"/"+p);}
     const session=token();await store.write("session/"+hash(session),{subject:"github:"+identity.id,expires:now()+HOUR});
     return redirect(origin+"/",[cookie("__Host-gw_oauth","",0),cookie("__Host-gw_session",session,3600)]);
    }
    const sid=getCookie(req,"__Host-gw_session");if(!validToken(sid))fail(401,"sign_in_required");
    const sessionRef="session/"+hash(sid),session=await store.read(sessionRef);
-   if(!session||session.expires<=now()){if(session)await store.remove(sessionRef);fail(401,"session_expired");}
+   if(!session||session.expires<=now()){if(session){await store.remove(sessionRef);for(const p of Object.keys(providers))await store.remove("credential/"+hash(sid)+"/"+p);}fail(401,"session_expired");}
    if(path==="session"&&req.method==="GET")return json({signedIn:true,issuer:"github",expires:session.expires,providerAuthorization:false});
    const credentialRef=p=>"credential/"+hash(sid)+"/"+p;
    if(path==="logout"&&req.method==="POST"){await store.remove(sessionRef);for(const p of Object.keys(providers))await store.remove(credentialRef(p));return json({signedIn:false},200,{"Set-Cookie":cookie("__Host-gw_session","",0)});}
@@ -78,8 +78,8 @@ export function makeHandler({store,env,fetcher=fetch,now=Date.now}){
    let approvals;try{approvals=JSON.parse(env.GATEWAY_FREE_APPROVALS||"{}");}catch{fail(503,"approval_config_invalid");}
    const approved=key=>{const a=approvals[session.subject]?.[p];return a&&a.expires>now()&&typeof key==="string"&&key.length<=512&&key.length>=16&&equal(a.keySha256,hash(key));};
    const ref=credentialRef(p),aad=session.subject+":"+hash(sid)+":"+p;
-   // At most 12 provider operations per hour/session and provider. Each slot is claimed atomically.
-   async function limit(){const hour=Math.floor(now()/HOUR);for(let i=0;i<12;i++)if(await store.create("rate/"+hash(sid)+"/"+p+"/"+hour+"/"+i,{expires:(hour+1)*HOUR}))return;fail(429,"gateway_rate_limit");}
+   // At most 12 provider operations per hour/user and provider. Each slot is claimed atomically.
+   async function limit(){const hour=Math.floor(now()/HOUR);for(let i=0;i<12;i++)if(await store.create("rate/"+hash(session.subject)+"/"+p+"/"+hour+"/"+i,{expires:(hour+1)*HOUR}))return;fail(429,"gateway_rate_limit");}
    if(path==="connect"){
     if(data.confirmNonBillable!==true||!approved(data.key))fail(403,"reviewed_free_account_required");
     await limit();const models=await catalog(p,data.key,fetcher);if(!models.length)fail(409,"no_eligible_models");
