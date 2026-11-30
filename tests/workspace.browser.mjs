@@ -50,21 +50,21 @@ try{
     assert.equal(layout.grid,"grid");
     assert.ok([...layout.accountRows,...layout.modeRows].every(h=>h>=44&&h<=48),JSON.stringify(layout));
     assert.ok(layout.css.includes("?v=")&&layout.js.includes("?v="),"Release assets must be versioned");
-    assert.match(layout.note,/not account sign-in/);
-    assert.match(await page.locator('[data-model-family="deepseek"]').textContent(),/models/);
+    assert.match(layout.note,/not provider account sign-in/);
     const accounts=page.locator(".account-grid .account-choice");
-    assert.equal(await accounts.count(),8);
+    assert.equal(await accounts.count(),4);
     for(const item of await accounts.all()){const b=await item.boundingBox();assert.ok(b&&b.height>=44&&b.width>=44);}
-    assert.equal(await page.locator(".account-grid a").count(),0,"Consumer chat redirects are forbidden");
-    for(const name of ["ChatGPT","Claude","Gemini","DeepSeek","Grok","Copilot","Groq"]){
-     const button=page.locator(".account-grid button").filter({hasText:name});
-     assert.equal(await button.count(),1,name);assert.ok(await button.isVisible());
-    }
-    const before=page.url();await page.locator('[data-model-family="deepseek"]').click();
-    assert.equal(await page.locator("#model-filter").inputValue(),"deepseek");
-    assert.equal(page.url(),before);await page.locator("#done-models").click();
-    await page.locator("#chatgpt-login").click();assert.ok(await page.locator("#account-info").isVisible());assert.equal(page.url(),before);
-    await page.locator("#account-info [data-close]").click();
+    assert.equal(await page.locator(".account-grid a").count(),0);
+    assert.equal(await page.locator("#oauth-title").textContent(),"Account sign-in");
+    assert.equal(await page.locator("#api-title").textContent(),"API & other access");
+    const before=page.url();
+    await page.locator("#api-open").click();
+    assert.equal(await page.locator("#api-picker .api-provider").count(),8);
+    for(const name of ["OpenAI / ChatGPT","Anthropic / Claude","Google / Gemini","DeepSeek","xAI / Grok","GitHub Copilot","Groq","AIHubMix"])assert.equal(await page.locator("#api-picker .api-provider strong").filter({hasText:name}).count(),1,name);
+    await page.locator("#groq-access").click();assert.match(await page.locator("#direct-status").textContent(),/hosted Gateway/);assert.equal(await page.locator("#direct-key").isVisible(),false);
+    await page.locator("#api-picker [data-close]").click();
+    assert.equal(page.url(),before);
+    await page.locator("#free-catalog").click();assert.ok(await page.locator("#model-picker").isVisible());assert.equal(await page.locator("#model-filter").inputValue(),"");await page.locator("#done-models").click();
     assert.equal(await page.locator("#key").isVisible(),false);
     for(const name of ["Fact check","Write code","Review code","Code handoff","Plan jobs","Workflow","Answers"]){await page.locator(".taskbar label").filter({hasText:name}).click();await assertWorkspace();}
     const bug=page.locator("#bug-open");const bb=await bug.boundingBox();assert.ok(bb&&bb.width>=44&&bb.height>=44&&bb.x+bb.width<=viewport.width);
@@ -91,7 +91,7 @@ try{
     await page.locator(".taskbar label").filter({hasText:"Fact check"}).click();await page.locator("#settings-open").click();assert.ok(await page.locator("#review-settings").isVisible());await page.locator("#task-settings [data-close]").click();
     await page.locator("#prompt").fill("Updated evidence claim");assert.equal(await page.locator("#query").inputValue(),"Updated evidence claim");
     await page.locator(".taskbar label").filter({hasText:"Answers"}).click();assert.equal(await page.locator("#review-settings").isVisible(),false);
-    await page.locator("#providers-open").click();assert.equal(await page.locator("#account-connection-state").textContent(),"Not connected");assert.ok(await page.locator("#settings-openrouter-login").isVisible());assert.equal(await page.locator("#openrouter-manual").isVisible(),false);await page.locator("#manual-access summary").click();assert.equal(await page.locator("#groq-key").isVisible(),false);assert.equal(await page.locator("#gemini-key").isVisible(),false);assert.equal(await page.locator(".account-grid button").filter({hasText:"DeepSeek"}).count(),1);assert.equal(await page.locator("#key").isVisible(),false);await page.locator("#openrouter-manual").click();await page.locator("#key").fill("fixture-only");await page.locator("#provider-picker [data-close]").click();await page.locator("#prompt").fill("Test question");
+    await page.locator("#providers-open").click();assert.equal(await page.locator("#account-connection-state").textContent(),"Not connected");assert.ok(await page.locator("#settings-openrouter-login").isVisible());assert.equal(await page.locator("#openrouter-manual").isVisible(),false);await page.locator("#manual-access summary").click();assert.equal(await page.locator("#groq-key").isVisible(),false);assert.equal(await page.locator("#gemini-key").isVisible(),false);assert.equal(await page.locator(".account-grid button").filter({hasText:"DeepSeek"}).count(),0);assert.equal(await page.locator("#key").isVisible(),false);await page.locator("#openrouter-manual").click();await page.locator("#key").fill("fixture-only");await page.locator("#provider-picker [data-close]").click();await page.locator("#prompt").fill("Test question");
     await page.locator("#consent").check();await page.locator("#search").click();
     await page.locator("#results").waitFor();assert.ok((await page.locator("#results").textContent()).includes("Fixture answer"));
     assert.equal(await page.locator("#key").inputValue(),"");assert.equal(await page.locator("#consent").isChecked(),false);assert.equal(await page.locator("#export").isEnabled(),true);
