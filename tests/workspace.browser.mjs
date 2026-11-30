@@ -14,7 +14,7 @@ try{
  for(const engine of [chromium,webkit]){
   const browser=await engine.launch();
   try{
-   for(const viewport of [{width:1280,height:800},{width:390,height:844},{width:320,height:568},{width:956,height:440},{width:667,height:375}]){
+   for(const viewport of [{width:1280,height:800},{width:390,height:844},{width:430,height:932},{width:320,height:568},{width:956,height:440},{width:667,height:375}]){
     console.log("Workspace browser QA:",engine.name(),viewport.width,viewport.height);
     const page=await browser.newPage({viewport});
     const errors=[];page.on("pageerror",e=>errors.push(e.message));
@@ -39,6 +39,19 @@ try{
      assert.ok(state.vertical<=1&&state.horizontal<=1&&state.composerOverflow<=1&&state.scrollY===0,JSON.stringify({viewport,state}));
     };
     await assertWorkspace();
+    const layout=await page.evaluate(()=>({
+      grid:getComputedStyle(document.querySelector(".account-grid")).display,
+      accountRows:[...document.querySelectorAll(".account-grid button")].map(el=>el.getBoundingClientRect().height),
+      modeRows:[...document.querySelectorAll(".taskbar label")].map(el=>el.getBoundingClientRect().height),
+      css:document.querySelector('link[rel="stylesheet"]').getAttribute("href"),
+      js:document.querySelector('script[type="module"]').getAttribute("src"),
+      note:document.querySelector("#account-note").textContent
+    }));
+    assert.equal(layout.grid,"grid");
+    assert.ok([...layout.accountRows,...layout.modeRows].every(h=>h>=44&&h<=48),JSON.stringify(layout));
+    assert.ok(layout.css.includes("?v=")&&layout.js.includes("?v="),"Release assets must be versioned");
+    assert.match(layout.note,/not account sign-in/);
+    assert.match(await page.locator('[data-model-family="deepseek"]').textContent(),/models/);
     const accounts=page.locator(".account-grid .account-choice");
     assert.equal(await accounts.count(),8);
     for(const item of await accounts.all()){const b=await item.boundingBox();assert.ok(b&&b.height>=44&&b.width>=44);}
