@@ -6,6 +6,7 @@
     "node": ">=24"
   },
   "dependencies": {
-    "@netlify/blobs": "11.1.12"
+    "@netlify/blobs": "11.1.12",
+    "@neondatabase/serverless": "1.0.2"
   }
 }
