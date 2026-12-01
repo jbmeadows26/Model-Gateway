@@ -125,3 +125,26 @@ dialog{padding:0;border:1px solid var(--line);border-radius:14px;background:var(
 .unified-copy{min-width:0;display:flex;flex-direction:column;justify-content:center;gap:2px}.unified-copy strong{font-size:12px;line-height:1.2}.unified-copy .account-note{font-size:11px;margin:0}
 .account-grid.unified-access .account-choice{font-size:12px}
 @media(max-width:720px){.account-grid.unified-access{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,.8fr);gap:4px}.account-grid.unified-access .account-choice{font-size:11px}.unified-copy strong{font-size:11px}.unified-copy .account-note{font-size:10px}}
+
+/* OpenRouter-inspired collections and compact selected-model tray. No extra workspace row. */
+.model-marks{display:inline-flex;align-items:center;gap:3px;min-width:0;flex:none}
+.model-mark{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;flex:none;border:1px solid var(--line);border-radius:6px;background:#202b3a;color:#dbe7fa;font-size:10px;font-weight:700;letter-spacing:-.03em}
+#pick-models .model-marks:empty{display:none}
+#pick-models #model-summary{margin-left:auto;font-size:12px}
+#pick-models .model-marks{margin-left:auto}
+#pick-models .model-marks:not(:empty)+#model-summary{margin-left:0}
+.collections{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;min-width:0;width:100%}
+.collections[hidden]{display:none!important}
+.collection-choice.quiet{display:flex;align-items:flex-start;flex-direction:column;justify-content:center;gap:4px;min-height:72px;text-align:left;padding:8px;min-width:0;background:var(--panel);color:var(--text)}
+.collection-choice strong{font-size:13px;font-weight:600}.collection-choice small{font-size:11px;color:var(--muted)}
+.collection-note{margin:4px 0 0}
+#workspace-collections{max-width:520px;margin:6px auto 0}
+.output .empty:has(#workspace-collections:not([hidden])){justify-content:flex-start;padding:10px 3px;min-height:0}
+.picker-selected h3{margin-bottom:6px}.selected-tray{display:flex;flex-direction:column;gap:4px}
+.selected-model{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:6px;padding:2px 6px;min-width:0}
+.selected-model>span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere;font-size:13px}
+.selected-model button{min-height:44px;min-width:44px;font-size:20px}
+.models label .model-mark{align-self:center}
+@media(max-width:720px){#pick-models .model-mark{width:19px;height:19px;font-size:9px}.collection-choice.quiet{padding:6px;min-height:64px}.collection-choice strong{font-size:12px}}
+@media(max-height:640px) and (max-width:720px){#workspace-collections{display:none!important}.output .empty:has(#workspace-collections:not([hidden])){padding:0;justify-content:center}}
+@media(max-height:500px){#workspace-collections{display:none!important}}

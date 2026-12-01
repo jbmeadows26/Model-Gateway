@@ -74,6 +74,9 @@ try{
     await page.locator("#bug-picker [data-close]").click();assert.equal(await page.locator("#prompt").inputValue(),"PRIVATE-PROMPT-FIXTURE");await page.locator("#prompt").fill("Test without provider");await page.locator("#search").click();await page.getByRole("alert").filter({hasText:"Sign in with OpenRouter once"}).waitFor();await page.locator("#prompt").fill("");
     await page.locator("#pick-models").click();await page.locator("#models input").first().waitFor();
     assert.equal(await page.locator("#models input").count(),7);
+    await page.locator("#picker-collections [data-collection=compare]").click();assert.equal(await page.locator("#models input:checked").count(),3);assert.equal(await page.locator("#selected-tray .selected-model").count(),3);assert.equal(await page.locator("#model-marks .model-mark").count(),3);
+    for(let n=0;n<3;n++)await page.locator("#selected-tray button").first().click();assert.equal(await page.locator("#models input:checked").count(),0);
+    assert.ok(await page.locator("#picker-collections [data-collection=coding]").isDisabled());
     const fits=await page.evaluate(()=>({height:document.documentElement.scrollHeight,width:document.documentElement.scrollWidth,viewH:innerHeight,viewW:innerWidth}));
     assert.ok(fits.height<=fits.viewH+1,JSON.stringify(fits));assert.ok(fits.width<=fits.viewW+1,JSON.stringify(fits));
     for(const id of ["model-filter","done-models"])assert.ok(await page.locator("#"+id).isVisible(),id);

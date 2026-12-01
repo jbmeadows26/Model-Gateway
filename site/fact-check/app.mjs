@@ -75,7 +75,52 @@ function showStates(states){
  el.dataset.state=state;
  el.textContent=state==="listed"?(keyValue()?"Free routes listed · signed in":"Free routes listed · sign in to run"):state==="discovering"?"Discovering eligible models":state==="no-eligible-models"?"No eligible free models currently listed":"Model catalog unavailable";
 }
-function updateCount(){const ids=selected(),count=ids.length;$("selection-count").textContent=count+" / "+MAX_MODELS+" selected";$("picker-count").textContent=count+" of "+MAX_MODELS+" selected";$("model-summary").textContent=count?count+" selected":(["answer","develop"].includes(mode())?"Auto · or choose":"Choose up to 6");const names=ids.map(id=>available.find(m=>m.id===id)?.name||id);$("selected-names").textContent=names.join(" · ");$("pick-models").title=names.join(" · ");$("selected-names").hidden=!count||["deliver","automate","workflow"].includes(mode());}
+const modelFamily=id=>id.split("/")[0]||"model";
+function modelMark(id){
+ const family=modelFamily(id),mark=text("span",family.slice(0,2).toUpperCase(),"model-mark");mark.title=family;mark.setAttribute("aria-hidden","true");return mark;
+}
+const collectionSpecs=[
+ {id:"coding",label:"Coding",match:/coder|code|devstral|codestral|starcoder/i},
+ {id:"reasoning",label:"Reasoning",match:/reason|thinking|deepseek-r1|qwq|o[134](?:-|:|$)/i},
+ {id:"lightweight",label:"Lightweight",match:/mini|lite|flash|small|nano|[1-9]b(?:-|:|$)/i},
+ {id:"compare",label:"Compare models",match:/.*/}
+];
+function collectionModels(spec){
+ const candidates=available.filter(m=>route(m.id)?.provider==="openrouter"&&spec.match.test(m.id+" "+m.name));
+ const chosen=[],families=new Set();
+ for(const m of candidates){const family=modelFamily(m.id);if(!families.has(family)){chosen.push(m);families.add(family);}if(chosen.length===3)return chosen;}
+ for(const m of candidates){if(!chosen.includes(m))chosen.push(m);if(chosen.length===3)break;}
+ return chosen;
+}
+function applyCollection(models){
+ if(busy||!models.length)return;
+ const ids=new Set(models.map(m=>m.id));for(const cb of $("models").querySelectorAll("input"))cb.checked=ids.has(cb.value);
+ updateReviewer();$("progress").textContent="Collection selected · "+selected().length+" model(s)";
+}
+function renderCollections(){
+ for(const id of ["workspace-collections","picker-collections"]){
+  const root=$(id);root.replaceChildren();root.hidden=["deliver","automate","workflow"].includes(mode());
+  for(const spec of collectionSpecs){
+   const models=collectionModels(spec),button=document.createElement("button");button.type="button";button.className="collection-choice quiet";button.dataset.collection=spec.id;button.disabled=!models.length||busy;
+   const icons=document.createElement("span");icons.className="model-marks";models.forEach(m=>icons.append(modelMark(m.id)));
+   button.append(text("strong",spec.label),icons,text("small",models.length?models.length+" eligible":"None listed"));
+   button.title=models.length?models.map(m=>m.name).join(" · "):"No matching eligible free models";button.setAttribute("aria-label",spec.label+" collection, "+models.length+" eligible models");
+   button.onclick=()=>applyCollection(models);root.append(button);
+  }
+ }
+}
+function renderSelected(ids){
+ const marks=$("model-marks"),tray=$("selected-tray");marks.replaceChildren();tray.replaceChildren();
+ ids.slice(0,3).forEach(id=>marks.append(modelMark(id)));
+ if(!ids.length){tray.append(text("p","No models selected. Choose a collection or search below.","note"));return;}
+ for(const id of ids){
+  const row=document.createElement("div");row.className="selected-model";const m=available.find(x=>x.id===id);
+  const name=text("span",m?.name||id);name.title=id;
+  const remove=text("button","×","quiet");remove.type="button";remove.setAttribute("aria-label","Remove "+(m?.name||id));remove.onclick=()=>{const cb=[...$("models").querySelectorAll("input")].find(x=>x.value===id);if(cb){cb.checked=false;updateReviewer();}};
+  row.append(modelMark(id),name,remove);tray.append(row);
+ }
+}
+function updateCount(){const ids=selected(),count=ids.length;$("selection-count").textContent=count+" / "+MAX_MODELS+" selected";$("picker-count").textContent=count+" of "+MAX_MODELS+" selected";$("model-summary").textContent=count?count+" selected":(["answer","develop"].includes(mode())?"Auto · or choose":"Choose up to 6");const names=ids.map(id=>available.find(m=>m.id===id)?.name||id);$("selected-names").textContent=names.join(" · ");$("pick-models").title=names.join(" · ");$("selected-names").hidden=!count||["deliver","automate","workflow"].includes(mode());renderSelected(ids);renderCollections();}
 
 function filter(){const q=$("model-filter").value.toLowerCase();for(const l of $("models").children)l.hidden=!(l.textContent+" "+l.title).toLowerCase().includes(q);}
 $("model-filter").addEventListener("input",filter);
@@ -149,7 +194,7 @@ function renderCatalog(found){
   const name=text("span",m.name+" · "+m.provider);name.title=m.id;
   cb.setAttribute("aria-label",m.name+" · "+m.provider+" · "+m.id);
   cb.addEventListener("change",()=>{if(selected().length>MAX_MODELS){cb.checked=false;$("progress").textContent="Maximum six models.";}updateReviewer();});
-  l.append(cb,name);l.title=m.id;$("models").append(l);
+  l.append(cb,modelMark(m.id),name);l.title=m.id;$("models").append(l);
  }
  renderWorkflow();
  $("catalog-status").textContent=available.length+" eligible candidates · availability not guaranteed";
