@@ -24,3 +24,14 @@ test("expired and unapproved native entries never become selectable",async()=>{
  assert.deepEqual(inventory.models,[]);
  assert.equal(route("native::fake::model"),null);
 });
+
+test("unexpected provider charge stops subsequent independent batches",async()=>{
+ const models=["native::openai::one","native::anthropic::two","native::gemini::three"];
+ const available=models.map(id=>({...route(id),id,native:true,expires,maxOutputTokens:512}));
+ let calls=0;
+ const report=await run({prompt:"hello",models,mode:"answer",available,session:{native:true},consent:true},async()=>{
+  calls++;return Response.json({error:"unexpected_reported_cost"},{status:502});
+ });
+ assert.equal(report.status,"blocked-provider-policy");assert.equal(calls,2);
+ assert.equal(report.answers[0].reason,"Unexpected reported cost");
+});
