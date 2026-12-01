@@ -1,3 +1,4 @@
+import {listApprovedText,runApprovedText} from "./direct-service.mjs";
 import {discoverRegistry} from "./model-registry.mjs";
 import {randomBytes,createHash,createCipheriv,createDecipheriv,timingSafeEqual} from "node:crypto";
 const token=()=>randomBytes(32).toString("base64url");
@@ -114,6 +115,26 @@ export function makeHandler({store,env,fetcher=fetch,now=Date.now}){
    if(path==="session"&&req.method==="GET")return json({signedIn:true,issuer:"github",expires:session.expires,providerAuthorization:false});
    const credentialRef=p=>"credential/"+hash(sid)+"/"+p;
    if(path==="logout"&&req.method==="POST"){await store.remove(sessionRef);for(const p of Object.keys(providers))await store.remove(credentialRef(p));return json({signedIn:false},200,{"Set-Cookie":cookie("__Host-gw_session","",0)});}
+   if(path==="native/models"||path==="native/infer"){
+    // Same-origin session only. No provider secrets or approvals in request data.
+    if(req.headers.get("origin")&&req.headers.get("origin")!==origin)fail(403,"origin_rejected");
+    try{
+     if(path==="native/models"&&req.method==="GET")return json(listApprovedText({session,env,clock:now}));
+     if(path!=="native/infer"||req.method!=="POST")fail(405,"method_not_allowed");
+     const request=await body(req);
+     const checkedFetch=async(u,o)=>{
+      const current=await store.read(sessionRef);
+      if(!current||current.subject!==session.subject||current.expires<=now())fail(401,"session_expired");
+      return fetcher(u,o);
+     };
+     return json(await runApprovedText({session,request,env,store,fetcher:checkedFetch,clock:now}));
+    }catch(e){
+     if(e.status)throw e;
+     const codes={identity_required:401,invalid_request:400,unsupported_route:400,credential_required:403,reviewed_nonbillable_route_required:403,provider_authorization_failed:403,model_not_listed:409,quota_exhausted:429,gateway_quota_exhausted:429,direct_execution_disabled:503,approval_config_invalid:503,quota_store_required:503,catalog_unavailable:502,provider_unavailable:502,model_identity_mismatch:502,unexpected_reported_cost:502,no_text_output:502,invalid_response:502,response_limit:502};
+     const code=Object.hasOwn(codes,e.code)?e.code:"native_execution_unavailable";
+     return json({error:code},codes[code]||503);
+    }
+   }
    if(req.method!=="POST")fail(404,"not_found");
    const data=await body(req),p=data?.provider;if(!Object.hasOwn(providers,p))fail(400,"unsupported_provider");
    if(path==="disconnect"){await store.remove(credentialRef(p));return json({provider:p,connected:false});}
