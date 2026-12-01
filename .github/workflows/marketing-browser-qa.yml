@@ -13,7 +13,7 @@ concurrency:
 jobs:
   browser:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 10
     # Match the pinned @playwright/test package. Browsers and OS libraries are preinstalled.
     container:
       image: mcr.microsoft.com/playwright:v1.51.1-noble
@@ -36,7 +36,9 @@ jobs:
       - name: Verify preinstalled Chromium and WebKit
         run: |
           node --input-type=module -e 'import { chromium, webkit } from "@playwright/test"; for (const engine of [chromium, webkit]) { const browser = await engine.launch(); await browser.close(); }'
-      - run: npx playwright test
+      - name: Run bounded marketing browser QA
+        timeout-minutes: 4
+        run: timeout --kill-after=10s 200s ./node_modules/.bin/playwright test
         env:
           GATEWAY_COMBINED_QA: '1'
       - uses: actions/upload-artifact@v4
