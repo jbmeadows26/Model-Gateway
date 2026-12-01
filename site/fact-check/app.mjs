@@ -1,4 +1,4 @@
-import {catalogInventory,discoverProviders,run,route,MAX_MODELS,nativeInventory} from "./engine.mjs";
+import {catalogInventory,discoverProviders,run,route,MAX_MODELS,nativeInventory,rankModels,analyzeAttachment,localAvailability,runLocalPrompt} from "./engine.mjs";
 import {MODES,orchestrate,handoff,workflowDefaults,WORKFLOW_ROLES,inspect} from "./orchestrator.mjs";
 const $=id=>document.getElementById(id);
 let nativeRows=[],nativeAccount=false,gatewaySignedIn=false,gatewayIdentityState="checking";
@@ -172,7 +172,7 @@ function updateCount(){const ids=selected(),count=ids.length;$("selection-count"
 function filter(){
  const q=$("model-filter").value.toLowerCase().trim(),access=$("access-filter").value,spec=collectionSpecs.find(s=>s.id===activeCollection)||collectionSpecs[3],byId=new Map(inventory.map(m=>[m.id,m]));
  let visible=0;
- for(const row of $("models").children){const m=byId.get(row.dataset.model);const matches=m&&spec.match.test(m.id+" "+m.name)&&(access==="all"||access===m.access||(access==="other"&&!["free","paid"].includes(m.access)))&&(m.name+" "+m.id).toLowerCase().includes(q);row.hidden=!matches;if(matches)visible++;}
+ for(const row of $("models").children){const m=byId.get(row.dataset.model);const tags=(m?.tags||[]).join(" ")+" "+(m?.outputModalities||[]).join(" ");const matches=m&&spec.match.test(m.id+" "+m.name)&&(access==="all"||access===m.access||(access==="other"&&!["free","paid"].includes(m.access))||(access==="vision"&&(m.attachmentMimeTypes?.length||/image-text|image-to-text|document-question/.test(tags)))||(access==="media"&&/text-to-image|image-to-image|text-to-video|image-to-video/.test(tags))||(access==="audio"&&/speech|audio/.test(tags)))&&(m.name+" "+m.id).toLowerCase().includes(q);row.hidden=!matches;if(matches)visible++;}
  $("catalog-status").textContent=inventory.length?visible+" of "+inventory.length+" listed · "+inventory.filter(m=>m.freeRunnable).length+" eligible free text models · independent catalog "+independentState:"No catalog entries available · independent catalog "+independentState;
 }
 $("model-filter").addEventListener("input",filter);$("access-filter").addEventListener("change",filter);
@@ -190,7 +190,7 @@ function renderWorkflow(){
  const auto=mode==="automatic",manual=mode==="manual";
  $("add-stage").hidden=auto;$("add-stage").disabled=workflowSteps.length>=6;
  $("workflow-failover").disabled=manual;
- $("workflow-note").textContent=auto?"Automatically chooses eligible models. Independent stages run concurrently. Capability ranking is heuristic, not benchmarked.":"Assign an exact model per stage; select prior outputs as dependencies.";
+ $("workflow-note").textContent=auto?"Automatically chooses eligible models. Independent stages run concurrently. Uses reviewed capability evidence when available; otherwise heuristic ranking.":"Assign an exact model per stage; select prior outputs as dependencies.";
  const stages=auto?workflowDefaults($("workflow-kind").value):workflowSteps;
  $("routing-quick").value=mode;
  updateWorkflowPreview(stages);
@@ -294,7 +294,7 @@ async function refreshCatalog(){
   independentState=independent.status==="fulfilled"?independent.value.state:"unavailable";
   nativeRows=native.status==="fulfilled"?native.value.models:[];nativeAccount=(!hostedRuntime||gatewaySignedIn)&&native.status==="fulfilled"&&native.value.enabled;
   const rows=[...nativeRows,...(legacy.status==="fulfilled"?legacy.value:[]),...(independent.status==="fulfilled"?independent.value.rows:[])];
-  renderCatalog(rows);
+  renderCatalog(rows);refreshSpecialistControls();
   if(legacy.status==="rejected")showStates({openrouter:"unavailable"});
   if(!rows.length)$("catalog-status").textContent="Catalog unavailable or empty. No model substitutions.";
  }
@@ -379,7 +379,7 @@ $("search").addEventListener("click",async()=>{
     if(inspect(p).findings.some(f=>f.rule==="possible-secret"))throw Error("Possible embedded credential. Remove it before hosted processing.");
     const found=await discoverProviders(active,taskFetch);if(signal.aborted)throw Error("Task cancelled");available=found.models.filter(x=>authorized(x.id));$("catalog-status").textContent=providerSummary(found.states);showStates(found.states);
     if(!available.some(x=>authorized(x.id)))throw Error("No authorized eligible free model is currently available. Check provider access and try again.");
-    if(!models.length&&["answer","develop"].includes(m)){models=[(available.find(x=>x.native)||available.find(x=>authorized(x.id))).id];$("progress").textContent="Automatically selected "+models[0];}
+    if(!models.length&&["answer","develop"].includes(m)){models=[rankModels(available.filter(x=>authorized(x.id)),{role:m==="develop"?"develop":"answer"})[0].id];$("progress").textContent="Automatically selected "+models[0];}
    }
    const config={signal,session:active,prompt:p,models,mode:m,available,key:keyValue(),consent:$("consent").checked,query:$("query").value,reviewer:$("reviewer").value,original:m==="fact-check"&&original?.prompt===p?original:null,target:$("target").value,destination:$("destination").value,shareCandidate:m==="workflow"?$("workflow-share").checked:$("share-candidate").checked,workflow:m==="workflow"?workflowConfig():undefined};
    report=await (MODES.includes(m)?orchestrate:run)(config,taskFetch,s=>{if(!signal.aborted)$("progress").textContent=s;});
@@ -401,7 +401,49 @@ $("model-picker").addEventListener("close",()=>{$("pick-models").setAttribute("a
 const hostedOrigin="https://model-gateway-two.vercel.app";
 const hostedRuntime=location.origin===hostedOrigin;
 
-$("providers-open").onclick=()=>showDialog("provider-picker");
+function refreshSpecialistControls(){
+ const s=$("attachment-model"),prior=s.value;
+ s.replaceChildren(option("","Choose approved model"));
+ for(const m of nativeRows.filter(m=>m.attachmentMimeTypes?.length))s.append(option(m.id,m.name));
+ if([...s.options].some(x=>x.value===prior))s.value=prior;
+ $("attachment-run").disabled=!s.value||busy;
+}
+$("attachment-model").onchange=()=>{$("attachment-run").disabled=!$("attachment-model").value||busy;};
+function showSpecialistAnswer(answer,prompt){
+ report={schema:"ea.fact-check.v1",mode:"answer",prompt,models:[answer.requestedModel],answers:[answer],sourceStatus:"not-requested",createdAt:new Date().toISOString()};
+ render(report);$("export").textContent="Download results";$("progress").textContent=answer.status==="answered"?"Specialist response complete":"Specialist response incomplete";$("provider-picker").close();
+}
+async function runSpecialist(kind){
+ if(busy)return;
+ const prompt=$("specialist-prompt").value.trim();
+ if(!prompt){$("specialist-status").textContent="Enter a specialist task.";return;}
+ if(kind==="attachment"&&inspect(prompt).findings.some(f=>f.rule==="possible-secret")){$("specialist-status").textContent="Remove possible credentials before uploading.";return;}
+ busy=true;authUI();const controller=new AbortController();
+ taskController=controller;$("cancel").hidden=false;$("cancel").disabled=false;
+ $("local-run").disabled=true;$("attachment-run").disabled=true;
+ $("specialist-status").textContent="Processing…";
+ try{
+  let answer;
+  if(kind==="local"){
+   answer=await runLocalPrompt(prompt,{allowDownload:$("local-download").checked,signal:controller.signal});
+  }else{
+   const model=nativeRows.find(m=>m.id===$("attachment-model").value),file=$("attachment-file").files[0];
+   if(!gatewaySignedIn||!model||!file||file.size>1048576||!model.attachmentMimeTypes.includes(file.type)||!$("attachment-consent").checked)throw Error("Choose an approved route and a supported file up to 1 MiB, then authorize sending it.");
+   const bytes=new Uint8Array(await file.arrayBuffer());let binary="";for(let i=0;i<bytes.length;i+=16384)binary+=String.fromCharCode(...bytes.subarray(i,i+16384));
+   answer=await analyzeAttachment(model,prompt,{mimeType:file.type,data:btoa(binary)},true,(url,opts={})=>fetch(url,{...opts,signal:opts.signal?AbortSignal.any([opts.signal,controller.signal]):controller.signal}));
+  }
+  if(!controller.signal.aborted)showSpecialistAnswer(answer,prompt);
+ }catch(e){$("specialist-status").textContent=controller.signal.aborted?"Cancelled. A submitted provider request may still finish.":e.message||"Specialist task unavailable.";}
+ finally{busy=false;taskController=null;authUI();$("cancel").hidden=true;$("cancel").disabled=true;$("attachment-file").value="";$("attachment-consent").checked=false;$("local-download").checked=false;refreshSpecialistControls();$("local-run").disabled=(await localAvailability())==="unavailable";}
+}
+$("local-run").onclick=()=>runSpecialist("local");
+$("attachment-run").onclick=()=>runSpecialist("attachment");
+$("providers-open").onclick=async()=>{
+ showDialog("provider-picker");refreshSpecialistControls();
+ const status=await localAvailability();
+ $("local-state").textContent=status==="available"?"Local model available":status==="unavailable"?"Local model unavailable on this browser/device":"Browser model download required";
+ $("local-run").disabled=status==="unavailable"||busy;
+};
 $("settings-open").onclick=()=>showDialog("task-settings");
 document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>$(b.dataset.close).close());
 
