@@ -2,6 +2,7 @@
 import {createHash,randomBytes,createCipheriv,createDecipheriv} from "node:crypto";
 import {normalizeWorkflow,WORKFLOW_ROLES,inspect} from "../site/fact-check/orchestrator.mjs";
 import {route} from "../site/fact-check/engine.mjs";
+import {hostedPerformance} from "./performance.mjs";
 import {listApprovedText,runApprovedText} from "./direct-service.mjs";
 const DAY=86400000,MAX_STATE=300000,MAX_ANSWER=32000;
 const hash=x=>createHash("sha256").update(x).digest("hex");
@@ -41,7 +42,7 @@ async function load(c,id){
 }
 function view(state,row,now){
  const status=state.status==="running"&&now-state.startedAt>=90000?"uncertain":state.status;
- return {schema:"gateway.hosted-workflow.v1",id:state.id,revision:row.revision,expires:row.expires,status,task:state.task,workflow:state.workflow,stages:state.stages,dispatchAttempts:state.attempts,nextStage:status==="awaiting-approval"?state.workflow.steps[state.stages.length]?.id??null:null,validation:"not-executed",delivery:"not-sent",billingVerified:false,qualityVerified:false,backgroundExecution:false};
+ return {schema:"gateway.hosted-workflow.v1",id:state.id,revision:row.revision,expires:row.expires,status,task:state.task,workflow:state.workflow,stages:state.stages,dispatchAttempts:state.attempts,performance:hostedPerformance(state),nextStage:status==="awaiting-approval"?state.workflow.steps[state.stages.length]?.id??null:null,validation:"not-executed",delivery:"not-sent",billingVerified:false,qualityVerified:false,backgroundExecution:false};
 }
 async function update(c,job,state){
  const next=encode(c,job.ref,state,job.row.revision+1,job.row.expires);

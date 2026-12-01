@@ -48,3 +48,12 @@ test("deterministic evaluation distinguishes complete scores from missing answer
  assert.equal(partial.roles.answer.score,.2);assert.equal(partial.roles.answer.complete,false);
  assert.throws(()=>evaluate({...input,responses:[input.responses[0],input.responses[0]]}));
 });
+
+test("only exact-route, complete, unexpired operator-reviewed probes enter native ranking evidence",()=>{
+ const c={evidenceRef:"review/roles",roles:["data"],benchmarkEvidenceRef:"legacy",sampleCount:100,scores:{data:1}},base={provider,model,subject,credential,now};
+ const read=capabilities=>describeApprovedRoute({...base,approval:{...approval,capabilities}}).capabilities;
+ assert.deepEqual(read(c).scores,{});
+ const benchmark={schema:"gateway.reviewed-benchmark.v1",suite:"gateway-exact-v1",provider,model,source:"independently-reviewed-live",reviewRef:"review/probes",reportSha256:"a".repeat(64),reviewedAt:now-1000,expires:now+1000,roles:{data:{total:5,answered:5,correct:4}}};
+ assert.equal(read({...c,benchmark}).scores.data,.8);
+ for(const b of [{...benchmark,model:"different"},{...benchmark,expires:now},{...benchmark,source:"fixture"},{...benchmark,roles:{data:{total:5,answered:4,correct:4}}}])assert.deepEqual(read({...c,benchmark:b}).scores,{});
+});

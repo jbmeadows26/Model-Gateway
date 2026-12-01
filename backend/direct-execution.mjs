@@ -38,15 +38,18 @@ function authorize({provider,model,prompt,subject,credential,approval,enabled,co
     approval.maxCallsPerHour<1||approval.maxCallsPerHour>20)fail("reviewed_nonbillable_route_required");
 }
 const knownRoles=["answer","research","develop","review","test","consolidate","documents","data"];
-function reviewedCapabilities(approval){
+function reviewedCapabilities(approval,now){
  const c=approval.capabilities;
  if(!c||!cleanEvidence(c.evidenceRef)||!Array.isArray(c.roles))return {roles:[],basis:"unknown"};
- const roles=[...new Set(c.roles.filter(r=>knownRoles.includes(r)))];
- const scores={};
- if(cleanEvidence(c.benchmarkEvidenceRef)&&Number.isInteger(c.sampleCount)&&c.sampleCount>=5){
-  for(const role of roles){const n=c.scores?.[role];if(typeof n==="number"&&Number.isFinite(n)&&n>=0&&n<=1)scores[role]=n;}
+ const roles=[...new Set(c.roles.filter(r=>knownRoles.includes(r)))],scores={},sampleCounts={};
+ // Legacy free-form scores are not measured evidence. A reviewed, exact-route,
+ // time-bounded complete probe record is required; this is operator attestation,
+ // not cryptographic proof of live inference or general model competence.
+ const b=c.benchmark;
+ if(b?.schema==="gateway.reviewed-benchmark.v1"&&b.suite==="gateway-exact-v1"&&b.provider===approval.provider&&b.model===approval.model&&b.source==="independently-reviewed-live"&&cleanEvidence(b.reviewRef)&&/^[a-f0-9]{64}$/.test(b.reportSha256||"")&&Number.isSafeInteger(b.reviewedAt)&&Number.isSafeInteger(b.expires)&&b.reviewedAt<=now&&b.expires>now&&b.expires-b.reviewedAt<=30*86400000){
+  for(const role of roles){const row=b.roles?.[role];if(["answer","develop","review","data","documents"].includes(role)&&row?.total===5&&row.answered===5&&Number.isInteger(row.correct)&&row.correct>=0&&row.correct<=5){scores[role]=row.correct/row.total;sampleCounts[role]=row.total;}}
  }
- return {roles,basis:"operator-reviewed",scores,sampleCount:Object.keys(scores).length?c.sampleCount:0};
+ return {roles,basis:"operator-reviewed",scores,sampleCount:Object.keys(scores).length?Math.min(...Object.values(sampleCounts)):0,benchmarkBasis:Object.keys(scores).length?"reviewed-exact-probes":"not-admitted",qualityVerified:false};
 }
 // Read-only policy check used by the authenticated route inventory.
 // This establishes configuration eligibility, not live availability.
@@ -54,7 +57,7 @@ export function describeApprovedRoute({provider,model,subject,credential,approva
  try{
   authorize({provider,model,subject,credential,approval,now,enabled:true,consent:true,prompt:"Configuration check",maxOutputTokens:16});
   if(provider==="gemini"&&!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(model))return null;
-  return {provider,model,maxOutputTokens:Math.min(4096,approval.maxOutputTokens),attachmentMimeTypes:provider==="gemini"&&cleanEvidence(approval.multimodalEvidenceRef)&&Array.isArray(approval.attachmentMimeTypes)?["image/png","image/jpeg","image/webp","application/pdf"].filter(x=>approval.attachmentMimeTypes.includes(x)):[],capabilities:reviewedCapabilities(approval),expires:approval.expires,status:"approved-not-live-tested",accountCostVerified:false};
+  return {provider,model,maxOutputTokens:Math.min(4096,approval.maxOutputTokens),attachmentMimeTypes:provider==="gemini"&&cleanEvidence(approval.multimodalEvidenceRef)&&Array.isArray(approval.attachmentMimeTypes)?["image/png","image/jpeg","image/webp","application/pdf"].filter(x=>approval.attachmentMimeTypes.includes(x)):[],capabilities:reviewedCapabilities(approval,now),expires:approval.expires,status:"approved-not-live-tested",accountCostVerified:false};
  }catch{return null;}
 }
 function checkedAttachment(provider,approval,attachment){

@@ -3,6 +3,10 @@ on:
   pull_request:
     paths:
       - 'backend/direct-execution.mjs'
+      - 'backend/performance.mjs'
+      - 'scripts/run-model-evaluation.mjs'
+      - 'scripts/evaluate-models.mjs'
+      - 'tests/performance.test.mjs'
       - 'backend/direct-service.mjs'
       - 'backend/media-service.mjs'
       - 'scripts/native-automation.mjs'
@@ -26,6 +30,10 @@ on:
     branches: [main]
     paths:
       - 'backend/direct-execution.mjs'
+      - 'backend/performance.mjs'
+      - 'scripts/run-model-evaluation.mjs'
+      - 'scripts/evaluate-models.mjs'
+      - 'tests/performance.test.mjs'
       - 'backend/direct-service.mjs'
       - 'backend/media-service.mjs'
       - 'scripts/native-automation.mjs'
@@ -62,6 +70,8 @@ jobs:
       - name: Check native adapters and service syntax
         run: |
           node --check backend/hosted-workflow.mjs
+          node --check backend/performance.mjs
+          node --check scripts/run-model-evaluation.mjs
           node --check backend/direct-execution.mjs
           node --check backend/direct-service.mjs
           node --check backend/media-service.mjs
@@ -69,4 +79,4 @@ jobs:
           node --check scripts/workflow-checkpoint.mjs
           node --check scripts/apply-reviewed-patch.mjs
       - name: Verify registry and native execution using fixtures only
-        run: node --test tests/model-registry.test.mjs tests/direct-execution.test.mjs tests/native-browser-engine.test.mjs tests/backend.test.mjs tests/specialist-capabilities.test.mjs tests/consolidated-execution.test.mjs tests/workflow-checkpoint.test.mjs tests/hosted-workflow.test.mjs tests/neon-store.test.mjs
+        run: node --test tests/model-registry.test.mjs tests/direct-execution.test.mjs tests/native-browser-engine.test.mjs tests/backend.test.mjs tests/specialist-capabilities.test.mjs tests/consolidated-execution.test.mjs tests/workflow-checkpoint.test.mjs tests/hosted-workflow.test.mjs tests/neon-store.test.mjs tests/performance.test.mjs
