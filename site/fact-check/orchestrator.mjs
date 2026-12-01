@@ -97,7 +97,7 @@ function ranked(config,prompt,role,used){
  const score=a=>{
   const id=a.id.toLowerCase(),code=/coder|code|deepseek|qwen|devstral/.test(id),reason=/reason|thinking|deepseek|nemotron|glm|gemini|qwen/.test(id);
   // Names are weak heuristics, not measured capability or cost estimates.
-  return (used.has(a.id)?-100:0)+(route(a.id).provider==="chatgpt"?25:0)+(route(a.id).provider==="aihubmix"?-12:0)+
+  return (used.has(a.id)?-100:0)+(route(a.id).native?30:0)+(route(a.id).provider==="chatgpt"?25:0)+(route(a.id).provider==="aihubmix"?-12:0)+
    (["develop","test","review"].includes(role)&&code?10:0)+(role==="review"&&reason?4:0)+
    (config.workflow.strategy==="efficiency"&&/mini|lite|flash|small/.test(id)?3:0)+
    (config.workflow.strategy==="quality"&&reason?3:0);
