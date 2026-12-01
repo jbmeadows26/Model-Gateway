@@ -1,0 +1,40 @@
+name: Hosted release evidence
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: hosted-release-evidence
+  cancel-in-progress: true
+jobs:
+  hosted:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify deployed bytes and backend release identity
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 8); do
+            if node scripts/verify-hosted-release.mjs "$GITHUB_SHA" > hosted-release.json; then
+              cat hosted-release.json
+              exit 0
+            fi
+            if [[ "$attempt" != 8 ]]; then sleep 20; fi
+          done
+          cat hosted-release.json
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hosted-release-evidence
+          path: hosted-release.json
+          retention-days: 7

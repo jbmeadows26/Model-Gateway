@@ -16,3 +16,6 @@ See governance/auth-acceptance.json for all nine providers, including blocked in
 
 ## Consolidated execution acceptance
 Separate native media approvals and automation service principals cannot be supplied by browser request bodies. Required verification: exact commit contract and browser fixtures, actual approved provider inference for each modality, billing/terms evidence, real device support, and production smoke. Local patch preparation and remote branch verification are delivery evidence, not test execution or merge approval. Manual GitHub delivery is tested independently; a live remote write requires explicit review and destination consent. No claim of verified provider generation or commercial rights without live evidence.
+
+## Launch readiness and deployment discipline
+The launch registry covers all native text and media routes, account metering, identity, devices, security, automation, delivery and commercialization. Exact-commit evidence is required; fixtures cannot certify live functionality. Keep coherent milestones in as few PRs and pushes as practical, run GitHub QA, and reserve automatic Vercel deployment for main. Manual previews require a specific QA need and authorization. Verify actual deployment behavior before assuming quotas are saved. https://vercel.com/docs/project-configuration/git-configuration .

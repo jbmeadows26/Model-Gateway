@@ -1,3 +1,4 @@
+import {configurationStatus} from "../../backend/account-policy.mjs";
 import {neon} from "@neondatabase/serverless";
 import {makeHandler} from "../../backend/gateway.mjs";
 import {makeNeonStore} from "../../backend/neon-store.mjs";
@@ -11,7 +12,7 @@ export default {async fetch(req){
   if(url.pathname==="/api/gateway/health"&&req.method==="GET"){
    // This reports configuration presence, not provider integration.
    const db=await store.check();
-   return Response.json({status:db?"available":"unavailable",storage:db?"available":"unavailable",identityConfigured:!!(process.env.GITHUB_CLIENT_ID&&process.env.GITHUB_CLIENT_SECRET),inferencePilotEnabled:process.env.GATEWAY_DIRECT_PILOT==="true"},{status:db?200:503,headers:{"Cache-Control":"no-store"}});
+   return Response.json({status:db?"available":"unavailable",storage:db?"available":"unavailable",...configurationStatus(process.env),inferencePilotEnabled:process.env.GATEWAY_DIRECT_PILOT==="true"},{status:db?200:503,headers:{"Cache-Control":"no-store"}});
   }
   if(req.method==="POST"&&url.pathname==="/api/gateway/bug-report"&&[url.origin,"https://jbmeadows26.github.io"].includes(req.headers.get("origin"))){await store.cleanup();}
   if(req.method==="GET"&&url.pathname==="/api/gateway/login"){

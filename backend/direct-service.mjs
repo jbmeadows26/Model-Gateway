@@ -1,3 +1,4 @@
+import {reserveAccountUsage} from "./account-policy.mjs";
 import {executeDirectText,DIRECT_TEXT,describeApprovedRoute} from "./direct-execution.mjs";
 import {PROVIDERS} from "./model-registry.mjs";
 import {createHash} from "node:crypto";
@@ -41,7 +42,8 @@ export async function runApprovedText({session,request,env,store,fetcher=fetch,c
   // A failed subsequent claim conservatively consumes the global slot. The
   // global allowance bounds all users and models; model changes cannot evade it.
   if(!await claim("native-text/global/"+hour,globalLimit))return false;
-  return claim("native-text/subject/"+hash(subject)+"/"+provider+"/"+hour,limit);
+  if(!await claim("native-text/subject/"+hash(subject)+"/"+provider+"/"+hour,limit))return false;
+  await reserveAccountUsage({session,env,store,kind:"text",clock});return true;
  };
  const sessionBoundFetch=async(url,options)=>{
   if(session.expires<=clock())fail("identity_required");

@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {readFile,stat,mkdir,writeFile} from 'node:fs/promises';
+import {resolve,extname,sep} from 'node:path';
+import {chromium,webkit} from 'playwright';
+
+const root=resolve('../vercel-public');
+const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2','.txt':'text/plain; charset=utf-8'};
+const server=createServer(async(req,res)=>{
+  try {
+    const url=new URL(req.url,'http://127.0.0.1');
+    let path=resolve(root,'.'+decodeURIComponent(url.pathname));
+    if(path!==root&&!path.startsWith(root+sep)){res.writeHead(403).end();return;}
+    if((await stat(path)).isDirectory()){
+      if(!url.pathname.endsWith('/')){res.writeHead(308,{Location:url.pathname+'/'+url.search}).end();return;}
+      path=resolve(path,'index.html');
+    }
+    const data=await readFile(path);
+    res.writeHead(200,{'Content-Type':mime[extname(path)]||'application/octet-stream','Content-Length':data.length});
+    res.end(data);
+  }catch{res.writeHead(404).end('Not found');}
+});
+const results=[];
+let failed=false;
+await mkdir('test-results',{recursive:true});
+await new Promise((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',ok);});
+const origin='http://127.0.0.1:'+server.address().port;
+console.log('Local build serving at '+origin);
+const visible=async locator=>{await locator.waitFor({state:'visible',timeout:5000});assert.ok(await locator.isVisible());};
+const link='https://model-gateway-two.vercel.app/';
+async function marketing(page,name){
+ const errors=[],assets=[];
+ const onError=e=>errors.push(e.message);
+ const onResponse=r=>{if(r.url().includes('/_next/')&&r.status()>=400)assets.push(r.url());};
+ page.on('pageerror',onError);page.on('response',onResponse);
+ try{
+   await page.goto(origin+'/marketing/',{waitUntil:'domcontentloaded'});
+   assert.equal(await page.title(),'Model Gateway | AI Orchestration, Model Discovery & Automation');
+   assert.equal(await page.locator('main > section').count(),11);
+   assert.match(await page.getByRole('heading',{level:1}).innerText(),/Limitless intelligence\./);
+   assert.equal(await page.locator('#capabilities article').count(),6);
+   assert.equal(await page.getByRole('link',{name:'Get Started'}).getAttribute('href'),link);
+   for(const title of ['Explore the Model Library','Explore Developer Tools','Open Model Gateway']){
+     for(const item of await page.getByRole('link',{name:title,exact:true}).all())assert.equal(await item.getAttribute('href'),link);
+   }
+   await page.getByRole('link',{name:'Explore Models',exact:true}).click();
+   await page.waitForURL(/#models$/,{timeout:5000});
+   await visible(page.locator('#models'));
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=1),'Horizontal overflow');
+   await page.goto(origin+'/marketing/',{waitUntil:'domcontentloaded'});
+   await page.keyboard.press('Tab');
+   assert.ok(await page.getByRole('link',{name:'Skip to content'}).evaluate(el=>document.activeElement===el),'Skip link must receive keyboard focus');
+   await page.keyboard.press('Enter');
+   await page.waitForURL(/#main$/,{timeout:5000});
+   assert.equal(await page.locator('.hero').evaluate(el=>getComputedStyle(el).display),'grid');
+   await page.getByRole('link',{name:'Model Gateway home'}).click();
+   await page.waitForURL(origin+'/marketing/',{timeout:5000});
+   assert.deepEqual(errors,[]);assert.deepEqual(assets,[]);
+   await page.screenshot({path:'test-results/'+name+'-marketing.png',fullPage:true,animations:'disabled',timeout:10000});
+ }finally{page.off('pageerror',onError);page.off('response',onResponse);}
+}
+async function workspace(page,width,name){
+ await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
+ await visible(page.getByRole('heading',{name:'Compare answers'}));
+ const policy=page.locator('.topbar .policy');
+ assert.equal(await policy.textContent(),'No paid fallback');
+ if(width>720)await visible(policy);
+ await visible(page.getByRole('button',{name:'Sign in to OpenRouter'}));
+ await visible(page.getByRole('heading',{name:'Results',exact:true}));
+ await visible(page.locator('.workspace'));
+ await page.getByRole('button',{name:'Account and privacy settings'}).click();
+ const settings=page.getByRole('dialog',{name:'Account & privacy'});
+ await visible(settings);
+ await visible(settings.getByText(/Only exact free model routes are allowed\. No paid fallback\./));
+ await settings.getByRole('button',{name:'Done',exact:true}).click();
+ await settings.waitFor({state:'hidden',timeout:5000});
+ await page.screenshot({path:'test-results/'+name+'-workspace.png',animations:'disabled',timeout:10000});
+}
+try{
+ for(const [engineName,engine] of [['chromium',chromium],['webkit',webkit]]){
+   console.log('Launching '+engineName);
+   const browser=await engine.launch({timeout:10000});
+   try{
+     for(const width of [320,390,1280]){
+       const name=engineName+'-'+width;
+       const context=await browser.newContext({viewport:{width,height:width===1280?900:844},isMobile:width!==1280,hasTouch:width!==1280});
+       await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort('blockedbyclient'));
+       const page=await context.newPage();page.setDefaultTimeout(7000);page.setDefaultNavigationTimeout(10000);
+       try{
+         for(const [suite,run] of [['marketing',()=>marketing(page,name)],['workspace',()=>workspace(page,width,name)]]){
+           console.log('START '+name+' '+suite);
+           try{await run();results.push({name,suite,status:'pass'});console.log('PASS '+name+' '+suite);}
+           catch(err){failed=true;results.push({name,suite,status:'fail',error:String(err.stack||err)});console.error('FAIL '+name+' '+suite+' '+String(err.stack||err));}
+           await writeFile('test-results/results.json',JSON.stringify(results,null,2));
+         }
+       }finally{await context.close();}
+     }
+   }finally{await browser.close();}
+ }
+}finally{server.closeAllConnections();await new Promise(ok=>server.close(ok));}
+assert.equal(results.length,12,'Every browser/viewport/suite combination must run');
+assert.equal(failed,false,'Browser checks failed; see results.json');

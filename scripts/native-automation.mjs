@@ -20,7 +20,7 @@ export async function executeNativeTask(raw,env={},store,fetcher=fetch,clock=Dat
   if(url==="/api/gateway/native/models"&&!opts.method)return Response.json(listApprovedText(context));
   if(url==="/api/gateway/native/infer"&&opts.method==="POST"){
    try{return Response.json(await runApprovedText({...context,request:JSON.parse(opts.body)}));}
-   catch(e){const codes={unexpected_reported_cost:502,model_identity_mismatch:502,quota_exhausted:429,gateway_quota_exhausted:429,provider_unavailable:502};const code=Object.hasOwn(codes,e.code)?e.code:"native_execution_blocked";return Response.json({error:code},{status:codes[code]||403});}
+   catch(e){const codes={unexpected_reported_cost:502,model_identity_mismatch:502,quota_exhausted:429,gateway_quota_exhausted:429,account_daily_limit:429,account_policy_invalid:503,account_meter_unavailable:503,provider_unavailable:502};const code=Object.hasOwn(codes,e.code)?e.code:"native_execution_blocked";return Response.json({error:code},{status:codes[code]||403});}
   }
   // Independent evidence retrieval is allowed only for explicitly authorized fact-check tasks.
   if(raw.mode==="fact-check"&&typeof url==="string"&&url.startsWith(WIKI+"?")&&(!opts.method||opts.method==="GET"))return fetcher(url,{...opts,redirect:"error"});

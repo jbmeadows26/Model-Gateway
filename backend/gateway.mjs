@@ -1,3 +1,4 @@
+import {accountSummary,configurationStatus} from "./account-policy.mjs";
 import {listMedia,startMedia,mediaStatus} from "./media-service.mjs";
 import {listApprovedText,runApprovedText} from "./direct-service.mjs";
 import {discoverRegistry} from "./model-registry.mjs";
@@ -43,7 +44,7 @@ export function makeHandler({store,env,fetcher=fetch,now=Date.now}){
    const url=new URL(req.url),origin=env.GATEWAY_ORIGIN;
    if(!origin||!/^https:\/\/[a-z0-9.-]+$/.test(origin)||url.origin!==origin)fail(503,"backend_not_configured");
    const path=url.pathname.replace(/^\/api\/gateway\/?/,"");
-   if(path==="health"&&req.method==="GET")return json({status:"available",identityConfigured:Boolean(env.GITHUB_CLIENT_ID&&env.GITHUB_CLIENT_SECRET),inferencePilotEnabled:env.GATEWAY_DIRECT_PILOT==="true"});
+   if(path==="health"&&req.method==="GET")return json({status:"available",...configurationStatus(env),inferencePilotEnabled:env.GATEWAY_DIRECT_PILOT==="true"});
    // Public, read-only catalog. Never passes credentials, prompts or inference requests.
    if(path==="catalog"){
     const source=req.headers.get("origin");
@@ -116,6 +117,12 @@ export function makeHandler({store,env,fetcher=fetch,now=Date.now}){
    if(path==="session"&&req.method==="GET")return json({signedIn:true,issuer:"github",expires:session.expires,providerAuthorization:false});
    const credentialRef=p=>"credential/"+hash(sid)+"/"+p;
    if(path==="logout"&&req.method==="POST"){await store.remove(sessionRef);for(const p of Object.keys(providers))await store.remove(credentialRef(p));return json({signedIn:false},200,{"Set-Cookie":cookie("__Host-gw_session","",0)});}
+   if(path==="native/account"){
+    if(req.method!=="GET")fail(405,"method_not_allowed");
+    if(req.headers.get("origin")&&req.headers.get("origin")!==origin)fail(403,"origin_rejected");
+    try{return json(await accountSummary({session,env,store,clock:now}));}
+    catch{return json({error:"account_meter_unavailable"},503);}
+   }
    if(["native/media","native/media/start","native/media/status"].includes(path)){
     if(req.headers.get("origin")&&req.headers.get("origin")!==origin)fail(403,"origin_rejected");
     const checkedFetch=async(u,o)=>{
@@ -135,7 +142,7 @@ export function makeHandler({store,env,fetcher=fetch,now=Date.now}){
      fail(405,"method_not_allowed");
     }catch(e){
      if(e.status)throw e;
-     const codes={identity_required:401,invalid_request:400,reviewed_nonbillable_route_required:403,provider_authorization_failed:403,job_not_found:404,model_not_listed:409,quota_exhausted:429,gateway_quota_exhausted:429,approval_config_invalid:503,quota_store_required:503,provider_unavailable:502,model_identity_mismatch:502,unexpected_reported_cost:502,invalid_response:502,response_limit:502};
+     const codes={identity_required:401,invalid_request:400,reviewed_nonbillable_route_required:403,provider_authorization_failed:403,job_not_found:404,model_not_listed:409,quota_exhausted:429,gateway_quota_exhausted:429,account_daily_limit:429,account_policy_invalid:503,account_meter_unavailable:503,approval_config_invalid:503,quota_store_required:503,provider_unavailable:502,model_identity_mismatch:502,unexpected_reported_cost:502,invalid_response:502,response_limit:502};
      const code=Object.hasOwn(codes,e.code)?e.code:"native_media_unavailable";
      return json({error:code},codes[code]||503);
     }
@@ -155,7 +162,7 @@ export function makeHandler({store,env,fetcher=fetch,now=Date.now}){
      return json(await runApprovedText({session,request,env,store,fetcher:checkedFetch,clock:now}));
     }catch(e){
      if(e.status)throw e;
-     const codes={identity_required:401,invalid_request:400,unsupported_route:400,unsupported_attachment:400,invalid_attachment:400,multimodal_approval_required:403,credential_required:403,reviewed_nonbillable_route_required:403,provider_authorization_failed:403,model_not_listed:409,quota_exhausted:429,gateway_quota_exhausted:429,direct_execution_disabled:503,approval_config_invalid:503,quota_store_required:503,catalog_unavailable:502,provider_unavailable:502,model_identity_mismatch:502,unexpected_reported_cost:502,no_text_output:502,invalid_response:502,response_limit:502};
+     const codes={identity_required:401,invalid_request:400,unsupported_route:400,unsupported_attachment:400,invalid_attachment:400,multimodal_approval_required:403,credential_required:403,reviewed_nonbillable_route_required:403,provider_authorization_failed:403,model_not_listed:409,quota_exhausted:429,gateway_quota_exhausted:429,account_daily_limit:429,account_policy_invalid:503,account_meter_unavailable:503,direct_execution_disabled:503,approval_config_invalid:503,quota_store_required:503,catalog_unavailable:502,provider_unavailable:502,model_identity_mismatch:502,unexpected_reported_cost:502,no_text_output:502,invalid_response:502,response_limit:502};
      const code=Object.hasOwn(codes,e.code)?e.code:"native_execution_unavailable";
      return json({error:code},codes[code]||503);
     }
@@ -163,7 +170,7 @@ export function makeHandler({store,env,fetcher=fetch,now=Date.now}){
    if(req.method!=="POST")fail(404,"not_found");
    const data=await body(req),p=data?.provider;if(!Object.hasOwn(providers,p))fail(400,"unsupported_provider");
    if(path==="disconnect"){await store.remove(credentialRef(p));return json({provider:p,connected:false});}
-   if(env.GATEWAY_DIRECT_PILOT!=="true")fail(503,"direct_pilot_disabled");
+   if(env.GATEWAY_DIRECT_PILOT!=="true"||env.GATEWAY_ACCOUNT_LIMITS_ENABLED==="true")fail(503,"direct_pilot_disabled");
    let approvals;try{approvals=JSON.parse(env.GATEWAY_FREE_APPROVALS||"{}");}catch{fail(503,"approval_config_invalid");}
    const approved=key=>{const a=approvals[session.subject]?.[p];return a&&a.expires>now()&&typeof key==="string"&&key.length<=512&&key.length>=16&&equal(a.keySha256,hash(key));};
    const ref=credentialRef(p),aad=session.subject+":"+hash(sid)+":"+p;
