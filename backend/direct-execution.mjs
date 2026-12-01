@@ -1,0 +1,112 @@
+// Server-side direct text execution. Not a public proxy; caller must resolve
+// authenticated subject and trusted operator policy independently of request data.
+import {createHash,timingSafeEqual} from "node:crypto";
+import {discoverProvider} from "./model-registry.mjs";
+
+export const DIRECT_TEXT=Object.freeze({
+ openai:{url:"https://api.openai.com/v1/responses",format:"responses"},
+ anthropic:{url:"https://api.anthropic.com/v1/messages",format:"messages"},
+ gemini:{url:"https://generativelanguage.googleapis.com/v1beta/models/",format:"gemini"},
+ deepseek:{url:"https://api.deepseek.com/chat/completions",format:"chat"},
+ groq:{url:"https://api.groq.com/openai/v1/chat/completions",format:"chat"},
+ mistral:{url:"https://api.mistral.ai/v1/chat/completions",format:"chat"},
+ xai:{url:"https://api.x.ai/v1/chat/completions",format:"chat"}
+});
+const digest=x=>createHash("sha256").update(x).digest("hex");
+const fail=code=>{throw Object.assign(Error(code),{code});};
+const exactId=x=>typeof x==="string"&&/^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,255}$/.test(x)&&!x.split("/").some(s=>s==="."||s==="..");
+const matchHash=(a,b)=>typeof a==="string"&&/^[a-f0-9]{64}$/.test(a)&&timingSafeEqual(Buffer.from(a,"hex"),Buffer.from(b,"hex"));
+const cleanEvidence=x=>typeof x==="string"&&/^[A-Za-z0-9._:/-]{1,200}$/.test(x);
+function authorize({provider,model,prompt,subject,credential,approval,enabled,consent,maxOutputTokens,now}){
+ if(enabled!==true)fail("direct_execution_disabled");
+ if(!Object.hasOwn(DIRECT_TEXT,provider)||!exactId(model))fail("unsupported_route");
+ if(typeof subject!=="string"||!/^github:[1-9][0-9]{0,19}$/.test(subject))fail("identity_required");
+ if(consent!==true||typeof prompt!=="string"||!prompt.trim()||Buffer.byteLength(prompt)>12000||!Number.isInteger(maxOutputTokens)||maxOutputTokens<16||maxOutputTokens>4096)fail("invalid_request");
+ if(typeof credential!=="string"||credential.length<16||credential.length>1024||/\s/.test(credential))fail("credential_required");
+ // Free access requires operator evidence of provider-enforced non-billable access,
+ // reviewed commercial/use-case permission and a separate exact-model approval.
+ // Flags record operator review, not independently verified provider guarantees.
+ if(!approval||approval.subject!==subject||approval.provider!==provider||approval.model!==model||
+    approval.modality!=="text"||approval.additionalSpendLimit!==0||approval.providerEnforcedNonBillable!==true||
+    approval.commercialUseApproved!==true||!cleanEvidence(approval.billingEvidenceRef)||!cleanEvidence(approval.termsEvidenceRef)||
+    !Number.isSafeInteger(approval.expires)||approval.expires<=now||approval.expires-now>7*86400000||
+    !matchHash(approval.keySha256,digest(credential))||!Number.isInteger(approval.maxOutputTokens)||
+    approval.maxOutputTokens<maxOutputTokens||!Number.isInteger(approval.maxCallsPerHour)||
+    approval.maxCallsPerHour<1||approval.maxCallsPerHour>20)fail("reviewed_nonbillable_route_required");
+}
+// Read-only policy check used by the authenticated route inventory.
+// This establishes configuration eligibility, not live availability.
+export function describeApprovedRoute({provider,model,subject,credential,approval,now}){
+ try{
+  authorize({provider,model,subject,credential,approval,now,enabled:true,consent:true,prompt:"Configuration check",maxOutputTokens:16});
+  if(provider==="gemini"&&!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(model))return null;
+  return {provider,model,maxOutputTokens:Math.min(4096,approval.maxOutputTokens),expires:approval.expires,status:"approved-not-live-tested",accountCostVerified:false};
+ }catch{return null;}
+}
+function requestFor(provider,model,prompt,key,tokens){
+ const spec=DIRECT_TEXT[provider],headers={"Content-Type":"application/json",Accept:"application/json"};
+ let url=spec.url,body;
+ if(provider==="anthropic"){
+  headers["x-api-key"]=key;headers["anthropic-version"]="2023-06-01";
+  body={model,max_tokens:tokens,messages:[{role:"user",content:prompt}]};
+ }else if(provider==="gemini"){
+  if(!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(model))fail("unsupported_route");
+  headers["x-goog-api-key"]=key;url+=encodeURIComponent(model)+":generateContent";
+  body={contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{maxOutputTokens:tokens}};
+ }else{
+  headers.Authorization="Bearer "+key;
+  if(spec.format==="responses")body={model,input:prompt,max_output_tokens:tokens,store:false,tools:[]};
+  else body={model,messages:[{role:"user",content:prompt}],stream:false,[provider==="groq"?"max_completion_tokens":"max_tokens"]:tokens};
+ }
+ return {url,options:{method:"POST",headers,body:JSON.stringify(body),redirect:"error",cache:"no-store",signal:AbortSignal.timeout(25000)}};
+}
+async function boundedJSON(res){
+ if(!res.ok)fail(res.status===429?"quota_exhausted":res.status===401||res.status===403?"provider_authorization_failed":"provider_unavailable");
+ if(!res.body)fail("invalid_response");
+ const reader=res.body.getReader(),chunks=[];let size=0;
+ try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>2_000_000)fail("response_limit");chunks.push(Buffer.from(value));}return JSON.parse(Buffer.concat(chunks).toString("utf8"));}
+ catch(e){if(e.code)throw e;fail("invalid_response");}finally{await reader.cancel().catch(()=>{});}
+}
+const tokenCount=x=>Number.isSafeInteger(x)&&x>=0?x:null;
+function normalize(provider,model,raw){
+ const format=DIRECT_TEXT[provider].format;
+ let answer,returned=raw?.model,finishReason,usage=raw?.usage;
+ if(format==="responses"){
+  answer=Array.isArray(raw?.output)?raw.output.filter(x=>x.type==="message"&&x.role==="assistant").flatMap(x=>Array.isArray(x.content)?x.content:[]).filter(x=>x.type==="output_text"&&typeof x.text==="string").map(x=>x.text).join("\n"):null;
+  finishReason=raw?.status;
+ }else if(format==="messages"){
+  answer=Array.isArray(raw?.content)?raw.content.filter(x=>x.type==="text"&&typeof x.text==="string").map(x=>x.text).join("\n"):null;
+  finishReason=raw?.stop_reason;
+ }else if(format==="gemini"){
+  returned=raw?.modelVersion;answer=raw?.candidates?.[0]?.content?.parts?.filter(x=>!x.thought&&typeof x.text==="string").map(x=>x.text).join("\n");finishReason=raw?.candidates?.[0]?.finishReason;usage=raw?.usageMetadata;
+ }else{
+  answer=raw?.choices?.[0]?.message?.content;finishReason=raw?.choices?.[0]?.finish_reason;
+ }
+ if(returned!==model)fail("model_identity_mismatch");
+ // Missing cost is unknown, never a claim of zero. Positive or malformed reported
+ // cost blocks the result but cannot undo an upstream charge already incurred.
+ for(const c of [raw?.cost,usage?.cost,usage?.total_cost]){
+  if(c!=null&&(!["number","string"].includes(typeof c)||String(c).trim()===""||!Number.isFinite(Number(c))||Number(c)!==0))fail("unexpected_reported_cost");
+ }
+ if(typeof answer!=="string"||!answer.trim())fail("no_text_output");
+ const complete=["completed","end_turn","stop_sequence","STOP","stop"].includes(finishReason);
+ return {provider,model,answer,status:complete?"answered":"incomplete",finishReason:typeof finishReason==="string"?finishReason:null,
+ usage:{input:tokenCount(usage?.input_tokens??usage?.prompt_tokens??usage?.promptTokenCount),output:tokenCount(usage?.output_tokens??usage?.completion_tokens??usage?.candidatesTokenCount)},
+ accountCostVerified:false,providerIdentityReported:true,independentVerification:false};
+}
+// reserve() MUST atomically consume an hourly allowance in trusted storage.
+// No automatic retries, provider substitutions, tool calls or paid fallback.
+export async function executeDirectText({provider,model,prompt,subject,credential,approval,enabled=false,consent=false,maxOutputTokens=512,reserve,fetcher=fetch,clock=Date.now}){
+ const now=clock();
+ authorize({provider,model,prompt,subject,credential,approval,enabled,consent,maxOutputTokens,now});
+ if(typeof reserve!=="function")fail("quota_store_required");
+ const request=requestFor(provider,model,prompt,credential,maxOutputTokens);
+ if(!await reserve({subject,provider,model,hour:Math.floor(now/3600000),limit:approval.maxCallsPerHour}))fail("gateway_quota_exhausted");
+ const source=await discoverProvider(provider,{credentials:{[provider]:credential},fetcher,maxPages:3});
+ if(source.status!=="listed-not-inference-tested"&&!source.status.startsWith("partial-"))fail("catalog_unavailable");
+ if(!source.models.some(m=>m.id===model&&(provider!=="gemini"||m.reportedMethods.includes("generateContent"))))fail("model_not_listed");
+ // Re-check expiry after catalog lookup and never fall back on a different model.
+ authorize({provider,model,prompt,subject,credential,approval,enabled,consent,maxOutputTokens,now:clock()});
+ let res;try{res=await fetcher(request.url,request.options);}catch{fail("provider_unavailable");}
+ return normalize(provider,model,await boundedJSON(res));
+}

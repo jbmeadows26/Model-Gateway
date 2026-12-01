@@ -1,0 +1,58 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
+import {executeDirectText,DIRECT_TEXT} from "../backend/direct-execution.mjs";
+import {runApprovedText} from "../backend/direct-service.mjs";
+const now=1700000000000,key="fixture-not-a-real-secret",subject="github:123",model="fixture-model";
+const hash=createHash("sha256").update(key).digest("hex");
+const approval=provider=>({subject,provider,model,modality:"text",additionalSpendLimit:0,providerEnforcedNonBillable:true,commercialUseApproved:true,billingEvidenceRef:"fixture/billing",termsEvidenceRef:"fixture/terms",expires:now+3600000,keySha256:hash,maxOutputTokens:1024,maxCallsPerHour:2});
+const base=provider=>({provider,model,prompt:"Fixture task",subject,credential:key,approval:approval(provider),enabled:true,consent:true,clock:()=>now,reserve:async()=>true});
+function mock(provider,mutate=x=>x){
+ const calls=[];
+ return {calls,fetcher:async(url,options)=>{
+  calls.push({url,options});assert.equal(options.redirect,"error");assert.ok(!url.includes(key));
+  if(options.method==="GET")return Response.json(provider==="gemini"?{models:[{name:"models/"+model,supportedGenerationMethods:["generateContent"]}]}:{data:[{id:model}]});
+  assert.equal(options.method,"POST");const body=JSON.parse(options.body);
+  assert.ok(!body.tools?.length);assert.equal(body.stream===true,false);
+  let result;
+  if(provider==="openai"){assert.equal(body.store,false);assert.equal(body.max_output_tokens,512);result={model,status:"completed",output:[{type:"message",role:"assistant",content:[{type:"output_text",text:"ok"}]}]};}
+  else if(provider==="anthropic"){assert.equal(options.headers["x-api-key"],key);assert.equal(body.max_tokens,512);result={model,stop_reason:"end_turn",content:[{type:"text",text:"ok"}]};}
+  else if(provider==="gemini"){assert.equal(options.headers["x-goog-api-key"],key);assert.equal(body.generationConfig.maxOutputTokens,512);result={modelVersion:model,candidates:[{finishReason:"STOP",content:{parts:[{thought:true,text:"hidden"},{text:"ok"}]}}]};}
+  else{assert.equal(body[provider==="groq"?"max_completion_tokens":"max_tokens"],512);result={model,choices:[{finish_reason:"stop",message:{content:"ok"}}]};}
+  if(!["anthropic","gemini"].includes(provider))assert.equal(options.headers.Authorization,"Bearer "+key);
+  return Response.json(mutate(result));
+ }};
+}
+for(const provider of Object.keys(DIRECT_TEXT))test("direct "+provider+" protocol, exact model and bounded output",async()=>{
+ const f=mock(provider),out=await executeDirectText({...base(provider),fetcher:f.fetcher});
+ assert.equal(out.answer,"ok");assert.equal(out.status,"answered");assert.equal(out.accountCostVerified,false);assert.equal(f.calls.length,2);assert.ok(!JSON.stringify(out).includes(key));
+});
+test("policy failures do not reserve quota or touch provider",async()=>{
+ const b=base("openai"),fetcher=()=>assert.fail("network"),reserve=()=>assert.fail("quota");
+ for(const patch of [{enabled:false},{consent:false},{subject:"github:456"},{credential:"another-fixture-key"},{maxOutputTokens:4097},{approval:{...b.approval,expires:now}},{approval:{...b.approval,commercialUseApproved:false}},{approval:{...b.approval,additionalSpendLimit:1}},{approval:{...b.approval,providerEnforcedNonBillable:false}},{model:"other"}]){
+  await assert.rejects(executeDirectText({...b,...patch,fetcher,reserve}));
+ }
+});
+test("quota, missing model and unexpected identity/cost fail closed",async()=>{
+ const b=base("openai");
+ await assert.rejects(executeDirectText({...b,reserve:async()=>false,fetcher:()=>assert.fail("network")}),/gateway_quota_exhausted/);
+ await assert.rejects(executeDirectText({...b,fetcher:async(u,o)=>{assert.equal(o.method,"GET");return Response.json({data:[]});}}),/model_not_listed/);
+ for(const [mutate,error] of [[x=>({...x,model:"other"}),/model_identity_mismatch/],[x=>({...x,usage:{cost:0.01}}),/unexpected_reported_cost/]]){
+  const f=mock("openai",mutate);await assert.rejects(executeDirectText({...b,fetcher:f.fetcher}),error);assert.equal(f.calls.length,2);
+ }
+});
+test("truncation remains incomplete and rate limit never retries",async()=>{
+ const b=base("openai"),f=mock("openai",x=>({...x,status:"incomplete"}));
+ assert.equal((await executeDirectText({...b,fetcher:f.fetcher})).status,"incomplete");
+ let calls=0;await assert.rejects(executeDirectText({...b,fetcher:async(u,o)=>{calls++;return o.method==="GET"?Response.json({data:[{id:model}]}):new Response(null,{status:429});}}),/quota_exhausted/);assert.equal(calls,2);
+});
+test("trusted service ignores no client approval, enforces identity and shared quota",async()=>{
+ const f=mock("openai"),map=new Map(),store={create:async(k,v)=>{if(map.has(k))return false;map.set(k,v);return true;}};
+ const env={GATEWAY_NATIVE_TEXT_ENABLED:"true",GATEWAY_NATIVE_TEXT_APPROVALS:JSON.stringify([approval("openai")]),GATEWAY_NATIVE_OPENAI_API_KEY:key,GATEWAY_NATIVE_TEXT_GLOBAL_HOURLY_LIMIT:"1"};
+ const options={session:{subject,expires:now+100000},request:{provider:"openai",model,prompt:"fixture",consent:true},env,store,fetcher:f.fetcher,clock:()=>now};
+ await assert.rejects(runApprovedText({...options,session:null}),/identity_required/);
+ await assert.rejects(runApprovedText({...options,request:{...options.request,approval:approval("openai")}}),/invalid_request/);
+ assert.equal((await runApprovedText(options)).answer,"ok");
+ await assert.rejects(runApprovedText(options),/gateway_quota_exhausted/);
+ assert.equal(f.calls.length,2);assert.ok(!JSON.stringify([...map]).includes(key));
+});

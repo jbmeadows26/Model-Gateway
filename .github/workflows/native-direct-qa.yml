@@ -1,0 +1,45 @@
+name: Native direct provider contract QA
+on:
+  pull_request:
+    paths:
+      - 'backend/direct-execution.mjs'
+      - 'backend/direct-service.mjs'
+      - 'backend/model-registry.mjs'
+      - 'tests/direct-execution.test.mjs'
+      - 'tests/native-browser-engine.test.mjs'
+      - 'tests/backend.test.mjs'
+      - 'backend/gateway.mjs'
+      - 'site/fact-check/engine.mjs'
+      - '.github/workflows/native-direct-qa.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'backend/direct-execution.mjs'
+      - 'backend/direct-service.mjs'
+      - 'backend/model-registry.mjs'
+      - 'tests/direct-execution.test.mjs'
+      - 'tests/native-browser-engine.test.mjs'
+      - 'tests/backend.test.mjs'
+      - 'backend/gateway.mjs'
+      - 'site/fact-check/engine.mjs'
+      - '.github/workflows/native-direct-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check native adapters and service syntax
+        run: |
+          node --check backend/direct-execution.mjs
+          node --check backend/direct-service.mjs
+      - name: Verify registry and native execution using fixtures only
+        run: node --test tests/model-registry.test.mjs tests/direct-execution.test.mjs tests/native-browser-engine.test.mjs tests/backend.test.mjs
