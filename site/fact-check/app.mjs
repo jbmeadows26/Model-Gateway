@@ -1,13 +1,29 @@
 import {catalogInventory,discoverProviders,run,route,MAX_MODELS,nativeInventory} from "./engine.mjs";
 import {MODES,orchestrate,handoff,workflowDefaults,WORKFLOW_ROLES,inspect} from "./orchestrator.mjs";
 const $=id=>document.getElementById(id);
-let nativeRows=[],nativeAccount=false;
+let nativeRows=[],nativeAccount=false,gatewaySignedIn=false,gatewayIdentityState="checking";
 let available=[], inventory=[], independentState="not checked", activeCollection="compare", restoreModels=[], report=null, original=null, busy=false, discovery=0;
 let signedKey="",signedUntil=0,authTimer=null,authPending=false,taskController=null,queryAuto=true;
 const oauthStorage="model-gateway.openrouter.pkce.v1";
 const keyValue=()=>signedKey&&Date.now()<signedUntil?signedKey:"";
 const base64url=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 function authUI(){
+ if(hostedRuntime){
+  const connected=gatewaySignedIn;
+  const login=$("openrouter-login");
+  login.textContent=authPending?"Connecting…":connected?"Sign out":"Sign in to Gateway";
+  login.setAttribute("aria-label",connected?"Sign out of Model Gateway":"Sign in to Model Gateway");
+  login.setAttribute("aria-pressed",String(connected));login.disabled=authPending||busy;
+  $("account-status").textContent=connected?"Signed in":gatewayIdentityState==="unavailable"?"Unavailable":"Signed out";
+  $("account-connection-state").textContent=connected?"Connected":"Not connected";
+  $("account-note").textContent=connected?"One account · approved direct models":"One account. Direct AI access.";
+  $("account-provider-name").textContent="Model Gateway";
+  $("account-provider-description").textContent="Sign in through GitHub to your Gateway account. Provider credentials are managed server-side; no model API key is entered here.";
+  $("account-provider-privacy").textContent="The server session expires after one hour. Sign-out revokes the session. Provider access requires separate operator approval; a Gateway login alone does not grant inference.";
+  $("openrouter-manage").hidden=true;$("allow-training").parentElement.hidden=true;$("allow-training").checked=false;
+  $("search").disabled=authPending||busy;
+  return;
+ }
  const connected=Boolean(keyValue());
  $("openrouter-login").textContent=authPending?"Connecting…":connected?"Sign out":"Sign in with OpenRouter";
  $("openrouter-login").setAttribute("aria-label",connected?"Disconnect OpenRouter":"Sign in to OpenRouter");
@@ -32,8 +48,39 @@ async function exchangeAuthorization(code,verifier){
  signedKey=data.key;signedUntil=Date.now()+3600000;clearTimeout(authTimer);authTimer=setTimeout(disconnect,3600000);
  $("progress").textContent="OpenRouter connected · free-only routing enforced.";
 }
+async function refreshGatewayIdentity(){
+ if(!hostedRuntime)return;
+ try{
+  const r=await fetch("/api/gateway/session",{credentials:"same-origin",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(8000)});
+  if(r.status===401){gatewaySignedIn=false;gatewayIdentityState="signed-out";return;}
+  if(!r.ok)throw Error("session unavailable");
+  const data=await r.json();gatewaySignedIn=data.signedIn===true;gatewayIdentityState=gatewaySignedIn?"signed-in":"signed-out";
+ }catch{gatewaySignedIn=false;gatewayIdentityState="unavailable";}
+ finally{if(!gatewaySignedIn){nativeAccount=false;nativeRows=[];}authUI();}
+}
 async function signIn(){
  if(busy||authPending)return;
+ if(hostedRuntime){
+  if(gatewaySignedIn){
+   authPending=true;authUI();
+   try{
+    const r=await fetch("/api/gateway/logout",{method:"POST",credentials:"same-origin",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(8000)});
+    if(!r.ok||(await r.json()).signedIn!==false)throw Error("sign-out failed");
+    gatewaySignedIn=false;gatewayIdentityState="signed-out";nativeRows=[];nativeAccount=false;
+    $("progress").textContent="Gateway session ended.";
+   }catch{$("progress").textContent="Sign-out not confirmed. Retry to revoke the server session.";}
+   finally{authPending=false;authUI();void refreshCatalog();}
+   return;
+  }
+  if($("prompt").value.trim()&&!window.confirm("Sign-in redirects this tab. Your unsaved task will be cleared. Continue?"))return;
+  authPending=true;authUI();
+  try{
+   const r=await fetch("/api/gateway/health",{credentials:"same-origin",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(8000)});
+   if(!r.ok||(await r.json()).identityConfigured!==true)throw Error("Gateway identity not configured");
+   location.assign("/api/gateway/login");
+  }catch{authPending=false;gatewayIdentityState="unavailable";authUI();$("progress").textContent="Gateway sign-in is not configured or unavailable. No provider credentials were sent.";}
+  return;
+ }
  if(signedKey&&Date.now()<signedUntil){disconnect();return;}
  if($("prompt").value.trim()&&!window.confirm("Sign-in redirects this tab. Your unsaved task will be cleared. Continue?"))return;
  try{
@@ -49,6 +96,7 @@ async function signIn(){
  }catch{authPending=false;authUI();$("progress").textContent="Unable to start OpenRouter sign-in. Retry in your browser.";}
 }
 async function finishSignIn(){
+ if(hostedRuntime){await refreshGatewayIdentity();return;}
  const url=new URL(location.href),codes=url.searchParams.getAll("code"),states=url.searchParams.getAll("state");
  if(!codes.length&&!url.searchParams.has("error")&&!url.searchParams.has("state")){try{if(sessionStorage.getItem(oauthStorage)){sessionStorage.removeItem(oauthStorage);$("progress").textContent="Sign-in interrupted. Select OpenRouter and retry.";}}catch{}return;}
  const denied=url.searchParams.has("error");
@@ -69,9 +117,10 @@ $("openrouter-login").addEventListener("click",signIn);
 const text=(tag,value,cls)=>{const el=document.createElement(tag);el.textContent=String(value??"Unavailable");if(cls)el.className=cls;return el;};
 const mode=()=>document.querySelector("input[name=mode]:checked").value;
 const selected=()=>Array.from($("models").querySelectorAll("input:checked"),x=>x.value);
-const session=()=>({allowTraining:$("allow-training").checked,native:nativeAccount,nativeOnly:nativeAccount&&!keyValue(),nativeLimits:Object.fromEntries(nativeRows.map(m=>[m.id,m.maxOutputTokens]))});
+const session=()=>({allowTraining:!hostedRuntime&&$("allow-training").checked,native:nativeAccount,nativeOnly:hostedRuntime||nativeAccount&&!keyValue(),nativeLimits:Object.fromEntries(nativeRows.map(m=>[m.id,m.maxOutputTokens]))});
 const providerSummary=states=>Object.entries(states).map(([p,s])=>p+": "+s).join(" · ");
 function showStates(states){
+ if(hostedRuntime){$("state-openrouter").textContent=gatewaySignedIn?(nativeRows.length?nativeRows.length+" direct routes approved; live inference unverified":"No approved direct models available"):"Sign in to view account-approved models";return;}
  const state=states.openrouter||"unavailable",el=$("state-openrouter");
  el.dataset.state=state;
  el.textContent=state==="listed"?(keyValue()?"Free routes listed · signed in":"Free routes listed · sign in to run"):state==="discovering"?"Discovering eligible models":state==="no-eligible-models"?"No eligible free models currently listed":"Model catalog unavailable";
@@ -240,10 +289,10 @@ function renderCatalog(rows){
 async function refreshCatalog(){
  if(busy||authPending)return;const generation=++discovery;$("load").disabled=true;$("catalog-status").textContent="Discovering all listed models…";showStates({openrouter:"discovering"});
  try{
-  const [legacy,independent,native]=await Promise.allSettled([catalogInventory(),independentCatalog(),hostedRuntime?nativeInventory():Promise.resolve({enabled:false,models:[]})]);
+  const [legacy,independent,native]=await Promise.allSettled([hostedRuntime?Promise.resolve([]):catalogInventory(),independentCatalog(),hostedRuntime&&gatewaySignedIn?nativeInventory():Promise.resolve({enabled:false,models:[]})]);
   if(generation!==discovery||busy)return;
   independentState=independent.status==="fulfilled"?independent.value.state:"unavailable";
-  nativeRows=native.status==="fulfilled"?native.value.models:[];nativeAccount=native.status==="fulfilled"&&native.value.enabled;
+  nativeRows=native.status==="fulfilled"?native.value.models:[];nativeAccount=(!hostedRuntime||gatewaySignedIn)&&native.status==="fulfilled"&&native.value.enabled;
   const rows=[...nativeRows,...(legacy.status==="fulfilled"?legacy.value:[]),...(independent.status==="fulfilled"?independent.value.rows:[])];
   renderCatalog(rows);
   if(legacy.status==="rejected")showStates({openrouter:"unavailable"});
@@ -298,7 +347,7 @@ function render(r){
 }
 function showTaskError(message,action){
  const root=$("results");root.replaceChildren();const panel=document.createElement("article");panel.className="task-error";panel.setAttribute("role","alert");panel.append(text("h3","Task not completed"),text("p",message));
- if(action){const button=text("button",action==="provider"?"Sign in with OpenRouter":action==="models"?"Choose models":"Review task options","quiet");button.type="button";button.onclick=()=>{if(action==="provider")void signIn();else if(action==="models")openModelLibrary();else showDialog("task-settings");};panel.append(button);}
+ if(action){const button=text("button",action==="provider"?(hostedRuntime?"Sign in to Gateway":"Sign in with OpenRouter"):action==="models"?"Choose models":"Review task options","quiet");button.type="button";button.onclick=()=>{if(action==="provider")void signIn();else if(action==="models")openModelLibrary();else showDialog("task-settings");};panel.append(button);}
  root.append(panel);root.hidden=false;$("empty-state").hidden=true;$("progress").textContent=message;
 }
 $("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();$("search").click();}});
@@ -310,7 +359,9 @@ $("search").addEventListener("click",async()=>{
  const local=["deliver","automate"].includes(m)||(m==="examine"&&!models.length);
  const authorized=id=>route(id)?.native?active.native&&nativeRows.some(m=>m.id===id):route(id)?.provider==="openrouter"&&Boolean(keyValue());
  if(!local){
-  if(!keyValue()&&!nativeRows.length){showTaskError("Sign in with OpenRouter once to run selected free models.","provider");return;}
+  if(hostedRuntime&&!gatewaySignedIn){showTaskError("Sign in to Model Gateway to run approved models.","provider");return;}
+  if(hostedRuntime&&!nativeRows.length){showTaskError("No direct model routes have been approved for this account. No inference was attempted.");return;}
+  if(!hostedRuntime&&!keyValue()&&!nativeRows.length){showTaskError("Sign in with OpenRouter once to run selected free models.","provider");return;}
   if(!$("consent").checked){showTaskError("Enable the hosted processing consent checkbox, then submit again.");$("consent").focus();return;}
   if(m!=="workflow"&&models.some(id=>!authorized(id))){showTaskError("A selected model has no authorized provider. Connect its provider or change selection.","models");return;}
   if(m==="fact-check"&&models.length<2){showTaskError("Select at least two distinct models for fact checking.","models");return;}
