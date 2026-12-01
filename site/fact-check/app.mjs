@@ -1,5 +1,5 @@
 import {catalogInventory,discoverProviders,run,route,MAX_MODELS,nativeInventory,rankModels,analyzeAttachment,localAvailability,runLocalPrompt,mediaInventory,generateMedia,pollMedia} from "./engine.mjs";
-import {MODES,orchestrate,handoff,workflowDefaults,WORKFLOW_ROLES,inspect} from "./orchestrator.mjs";
+import {MODES,orchestrate,handoff,workflowDefaults,WORKFLOW_ROLES,inspect,exportWorkflowTemplate,importWorkflowTemplate} from "./orchestrator.mjs";
 const $=id=>document.getElementById(id);
 let mediaRows=[],mediaJob=null,mediaArtifact=null,accountRequest=0;
 let nativeRows=[],nativeAccount=false,gatewaySignedIn=false,gatewayIdentityState="checking";
@@ -204,9 +204,18 @@ function renderWorkflow(){
   model.value=s.model;model.disabled=auto;model.onchange=()=>{$("workflow-preset").value="";s.model=model.value;updateWorkflowPreview(stages);};
   const dep=document.createElement("select");dep.multiple=true;dep.size=Math.min(3,Math.max(1,i));dep.setAttribute("aria-label","Stage "+(i+1)+" dependencies");dep.title="Select prior stages; none means independent";
   stages.slice(0,i).forEach(x=>{const e=option(x.id,x.id+" · "+x.role);e.selected=s.dependsOn.includes(x.id);dep.append(e);});
-  dep.disabled=auto||i===0;dep.onchange=()=>{$("workflow-preset").value="";s.dependsOn=Array.from(dep.selectedOptions,x=>x.value);$("workflow-share").checked=false;};
-  const del=text("button","×","quiet");del.type="button";del.setAttribute("aria-label","Remove stage "+(i+1));del.disabled=auto||stages.length===1;del.onclick=()=>{$("workflow-preset").value="";workflowSteps=workflowSteps.filter(x=>x.id!==s.id).map(x=>({...x,dependsOn:x.dependsOn.filter(id=>id!==s.id)}));renderWorkflow();};
-  row.append(text("span",s.id,"note"),role,model);if(i>0)row.append(dep);if(!auto)row.append(del);root.append(row);
+  dep.disabled=auto||i===0;dep.onchange=()=>{$("workflow-preset").value="";s.dependsOn=Array.from(dep.selectedOptions,x=>x.value);if(s.when&&!s.dependsOn.includes(s.when.stage))delete s.when;$("workflow-share").checked=false;renderWorkflow();};
+  const del=text("button","×","quiet");del.type="button";del.setAttribute("aria-label","Remove stage "+(i+1));del.disabled=auto||stages.length===1;del.onclick=()=>{$("workflow-preset").value="";workflowSteps=workflowSteps.filter(x=>x.id!==s.id).map(x=>{const next={...x,dependsOn:x.dependsOn.filter(id=>id!==s.id)};if(next.when?.stage===s.id)delete next.when;return next;});$("workflow-share").checked=false;renderWorkflow();};
+  row.append(text("span",s.id,"note"),role,model);if(i>0)row.append(dep);
+  if(!auto&&i>0){
+   const condition=document.createElement("select");condition.setAttribute("aria-label","Stage "+(i+1)+" condition");condition.style.gridColumn="1 / -1";
+   condition.append(option("","Always, when dependencies succeed"));
+   for(const id of s.dependsOn){condition.append(option(id+":local-findings",id+" · local patterns detected"),option(id+":no-local-findings",id+" · no local patterns detected"));}
+   condition.value=s.when?s.when.stage+":"+s.when.check:"";condition.disabled=!s.dependsOn.length;
+   condition.onchange=()=>{if(condition.value){const [stage,check]=condition.value.split(":");s.when={stage,check};}else delete s.when;$("workflow-preset").value="";$("workflow-share").checked=false;updateWorkflowPreview(stages);};
+   row.append(condition);
+  }
+  if(!auto)row.append(del);root.append(row);
  });
 }
 const engineeringPresets=Object.freeze({
@@ -225,10 +234,30 @@ $("workflow-mode").onchange=()=>{$("workflow-preset").value="";renderWorkflow();
 $("add-stage").onclick=()=>{if(workflowSteps.length<6){$("workflow-preset").value="";workflowSteps.push({id:"s"+stageNumber++,role:"review",model:"auto",dependsOn:[]});renderWorkflow();}};
 function updateWorkflowPreview(stages){
  const root=$("workflow-preview");root.replaceChildren();
- stages.forEach((s,i)=>{const item=document.createElement("span");item.className="planned-stage";item.append(text("b",String(i+1)),text("span",s.role));item.title=s.model==="auto"?"Automatic model selection":s.model;root.append(item);});
+ stages.forEach((s,i)=>{const item=document.createElement("span");item.className="planned-stage";item.append(text("b",String(i+1)),text("span",s.role+(s.when?" · if":"")));item.title=s.model==="auto"?"Automatic model selection":s.model;root.append(item);});
 }
 $("routing-quick").onchange=()=>{$("workflow-preset").value="";$("workflow-mode").value=$("routing-quick").value;renderWorkflow();};
-function workflowConfig(){return {mode:$("workflow-mode").value,kind:$("workflow-kind").value,strategy:$("workflow-strategy").value,failover:$("workflow-failover").checked,steps:workflowSteps};}
+function workflowConfig(){return {mode:$("workflow-mode").value,kind:$("workflow-kind").value,strategy:$("workflow-strategy").value,failover:$("workflow-failover").checked,maxAttempts:Number($("workflow-budget").value),independentReview:$("workflow-independent").checked,steps:workflowSteps};}
+$("workflow-export").onclick=()=>{
+ if(busy)return;
+ try{
+  const template=exportWorkflowTemplate(workflowConfig()),url=URL.createObjectURL(new Blob([JSON.stringify(template,null,2)],{type:"application/json"}));
+  const link=document.createElement("a");link.href=url;link.download="model-gateway-workflow.json";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  $("workflow-template-status").textContent="Configuration exported; no task, consent or credential included.";
+ }catch(e){$("workflow-template-status").textContent=e.message;}
+};
+$("workflow-import").onchange=async()=>{
+ const input=$("workflow-import"),file=input.files?.[0];if(!file||busy)return;
+ try{
+  if(file.size>24000)throw Error("Workflow template exceeds size limit");
+  const w=importWorkflowTemplate(await file.text());if(busy)return;
+  $("workflow-mode").value=w.mode;$("workflow-kind").value=w.kind;$("workflow-strategy").value=w.strategy;
+  $("workflow-budget").value=String(w.maxAttempts);$("workflow-independent").checked=w.independentReview;$("workflow-failover").checked=w.failover;
+  workflowSteps=w.steps;stageNumber=Math.max(...w.steps.map(s=>Number(s.id.slice(1))))+1;
+  $("workflow-preset").value="";$("workflow-share").checked=false;$("consent").checked=false;renderWorkflow();
+  $("workflow-template-status").textContent="Template loaded. Review models, conditions and consent before running.";
+ }catch(e){$("workflow-template-status").textContent=e.message;}finally{input.value="";}
+};
 function setMode(){
  const m=mode(),engineering=MODES.includes(m),local=m==="deliver"||m==="automate";
  $("engineering-settings").hidden=!engineering||m==="workflow";
@@ -316,6 +345,7 @@ function renderTask(r){
  const pipeline=document.createElement("div");pipeline.className="pipeline developer-pipeline";r.stages.forEach(s=>{const stage=document.createElement("div");stage.append(text("strong",s.name),text("span",s.status));pipeline.append(stage);});root.append(pipeline);
  if(r.local){root.append(text("h2","Local examination"),text("p",r.local.limitations,"note"));for(const f of r.local.findings)root.append(text("p",f.rule+" — "+f.detail));if(!r.local.findings.length)root.append(text("p","No configured patterns detected. This is not a security clearance.","note"));}
  if(r.answers.length){const cards=document.createElement("div");cards.className="answers";r.answers.forEach(a=>cards.append(answerCard(a)));root.append(cards);}
+ if(r.workflow?.execution){const e=r.workflow.execution;root.append(text("p",e.respondedStages+"/"+e.plannedStages+" stages answered · "+e.skippedStages+" skipped · "+e.incompleteStages+" incomplete · "+e.dispatchAttempts+"/"+e.attemptBudget+" logical attempts","note"),text("p","Quality and actual billing not independently verified.","note"));}
  if(r.workflow)root.append(details("Workflow routing and limitations",JSON.stringify(r.workflow,null,2)));
  if(r.plan)root.append(text("h2","Automation plan"),text("pre",JSON.stringify(r.plan,null,2)));
  root.append(details("Full task and handoff package",JSON.stringify(handoff(r),null,2)));$("export").disabled=false;
