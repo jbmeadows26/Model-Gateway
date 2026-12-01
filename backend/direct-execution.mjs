@@ -40,10 +40,23 @@ export function describeApprovedRoute({provider,model,subject,credential,approva
  try{
   authorize({provider,model,subject,credential,approval,now,enabled:true,consent:true,prompt:"Configuration check",maxOutputTokens:16});
   if(provider==="gemini"&&!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(model))return null;
-  return {provider,model,maxOutputTokens:Math.min(4096,approval.maxOutputTokens),expires:approval.expires,status:"approved-not-live-tested",accountCostVerified:false};
+  return {provider,model,maxOutputTokens:Math.min(4096,approval.maxOutputTokens),attachmentMimeTypes:provider==="gemini"&&cleanEvidence(approval.multimodalEvidenceRef)&&Array.isArray(approval.attachmentMimeTypes)?["image/png","image/jpeg","image/webp","application/pdf"].filter(x=>approval.attachmentMimeTypes.includes(x)):[],expires:approval.expires,status:"approved-not-live-tested",accountCostVerified:false};
  }catch{return null;}
 }
-function requestFor(provider,model,prompt,key,tokens){
+function checkedAttachment(provider,approval,attachment){
+ if(attachment===undefined)return null;
+ if(provider!=="gemini"||!attachment||typeof attachment!=="object"||Array.isArray(attachment)||Object.keys(attachment).some(k=>!["mimeType","data"].includes(k)))fail("unsupported_attachment");
+ const {mimeType,data}=attachment;
+ const allowed=["image/png","image/jpeg","image/webp","application/pdf"];
+ if(!allowed.includes(mimeType)||!Array.isArray(approval?.attachmentMimeTypes)||!approval.attachmentMimeTypes.includes(mimeType)||!cleanEvidence(approval.multimodalEvidenceRef))fail("multimodal_approval_required");
+ if(typeof data!=="string"||data.length>1398104||! /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(data))fail("invalid_attachment");
+ const bytes=Buffer.from(data,"base64");
+ if(!bytes.length||bytes.length>1048576||bytes.toString("base64")!==data)fail("invalid_attachment");
+ const signature=mimeType==="image/png"?bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):mimeType==="image/jpeg"?bytes.subarray(0,3).equals(Buffer.from([255,216,255])):mimeType==="image/webp"?bytes.subarray(0,4).toString()==="RIFF"&&bytes.subarray(8,12).toString()==="WEBP":bytes.subarray(0,5).toString()==="%PDF-";
+ if(!signature)fail("invalid_attachment");
+ return {mimeType,data};
+}
+function requestFor(provider,model,prompt,key,tokens,attachment){
  const spec=DIRECT_TEXT[provider],headers={"Content-Type":"application/json",Accept:"application/json"};
  let url=spec.url,body;
  if(provider==="anthropic"){
@@ -52,7 +65,7 @@ function requestFor(provider,model,prompt,key,tokens){
  }else if(provider==="gemini"){
   if(!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(model))fail("unsupported_route");
   headers["x-goog-api-key"]=key;url+=encodeURIComponent(model)+":generateContent";
-  body={contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{maxOutputTokens:tokens}};
+  body={contents:[{role:"user",parts:[{text:prompt},...(attachment?[{inlineData:attachment}]:[])]}],generationConfig:{maxOutputTokens:tokens}};
  }else{
   headers.Authorization="Bearer "+key;
   if(spec.format==="responses")body={model,input:prompt,max_output_tokens:tokens,store:false,tools:[]};
@@ -96,11 +109,12 @@ function normalize(provider,model,raw){
 }
 // reserve() MUST atomically consume an hourly allowance in trusted storage.
 // No automatic retries, provider substitutions, tool calls or paid fallback.
-export async function executeDirectText({provider,model,prompt,subject,credential,approval,enabled=false,consent=false,maxOutputTokens=512,reserve,fetcher=fetch,clock=Date.now}){
+export async function executeDirectText({provider,model,prompt,subject,credential,approval,enabled=false,consent=false,maxOutputTokens=512,attachment,reserve,fetcher=fetch,clock=Date.now}){
  const now=clock();
  authorize({provider,model,prompt,subject,credential,approval,enabled,consent,maxOutputTokens,now});
  if(typeof reserve!=="function")fail("quota_store_required");
- const request=requestFor(provider,model,prompt,credential,maxOutputTokens);
+ const media=checkedAttachment(provider,approval,attachment);
+ const request=requestFor(provider,model,prompt,credential,maxOutputTokens,media);
  if(!await reserve({subject,provider,model,hour:Math.floor(now/3600000),limit:approval.maxCallsPerHour}))fail("gateway_quota_exhausted");
  const source=await discoverProvider(provider,{credentials:{[provider]:credential},fetcher,maxPages:3});
  if(source.status!=="listed-not-inference-tested"&&!source.status.startsWith("partial-"))fail("catalog_unavailable");
