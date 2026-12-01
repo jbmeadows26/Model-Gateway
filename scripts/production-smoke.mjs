@@ -22,17 +22,15 @@ for(const engine of [chromium,webkit]){
     });
     assert.ok(layout.overflow<=1&&layout.wide<=1&&!layout.clipped,JSON.stringify(layout));
     await page.screenshot({path:"production-smoke/"+engine.name()+"-"+viewport.width+"-"+visit+".png"});
-    await page.locator("#api-open").click();assert.equal(await page.locator("#api-picker .api-provider").count(),8);await page.locator("#api-picker [data-close]").click();
+    assert.equal(await page.locator("#openrouter-login").count(),1);
+    assert.equal(await page.locator("input[type=password],#gateway-login,#api-open,#api-picker,#chatgpt-login").count(),0);
     await page.locator("#providers-open").click();
-    assert.equal(await page.locator("#provider-picker-title").textContent(),"Account connections");
+    assert.equal(await page.locator("#provider-picker-title").textContent(),"Account & privacy");
     assert.equal(await page.locator("#account-connection-state").textContent(),"Not connected");
-    assert.ok(await page.locator("#settings-openrouter-login").isVisible());
-    assert.equal(await page.locator("#key").isVisible(),false);
-    assert.equal(await page.locator("#openrouter-manual").isVisible(),false);
     await page.screenshot({path:"production-smoke/"+engine.name()+"-"+viewport.width+"-"+visit+"-accounts.png"});
     await page.locator("#provider-picker [data-close]").click();
     await page.locator("#bug-open").click();await page.locator("#bug-description").fill("Production UI smoke — not submitted");const submit=page.locator("#bug-submit");assert.ok(await submit.isEnabled());const sb=await submit.boundingBox();assert.ok(sb&&sb.y>=0&&sb.y+sb.height<=viewport.height+1);await page.locator("#bug-picker [data-close]").click();
-    await page.locator("#prompt").fill("Production preflight — not sent");await page.locator("#search").click();await page.getByRole("alert").filter({hasText:"Connect OpenRouter"}).waitFor();
+    await page.locator("#prompt").fill("Production preflight — not sent");await page.locator("#search").click();await page.getByRole("alert").filter({hasText:"Sign in with OpenRouter once"}).waitFor();
     assert.equal(errors,0);
     records.push({engine:engine.name(),viewport,visit:visit?"returning":"fresh",layout,pageErrors:errors,passed:true});
    }

@@ -7,13 +7,13 @@
   },
   "gatewayIdentity": {
     "status": "not-implemented",
-    "design": "One gateway principal; provider issuer+subject unique; explicit linking, no email auto-link; independent anonymous local workspaces remain available."
+    "design": "Single OpenRouter PKCE authorization is the browser access boundary; no separate Gateway identity or provider-account linking required. Browser-only short-lived authorization, not a durable identity principal. Local/CI integrations remain separate."
   },
   "providers": [
     {
       "id": "openrouter",
       "status": "implemented-unverified",
-      "blocker": "Official PKCE route implemented; real iOS and desktop account authorization/inference not independently verified.",
+      "blocker": "Unified browser PKCE login implemented; real iOS and desktop account authorization/inference not independently verified.",
       "source": "https://openrouter.ai/docs/guides/overview/auth/oauth",
       "evidence": []
     },
