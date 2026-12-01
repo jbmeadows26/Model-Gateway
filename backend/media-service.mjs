@@ -1,3 +1,4 @@
+import {reserveAccountUsage} from "./account-policy.mjs";
 import {createHash,randomBytes} from "node:crypto";
 import {discoverProvider} from "./model-registry.mjs";
 const fail=code=>{throw Object.assign(Error(code),{code});};
@@ -55,6 +56,7 @@ export async function startMedia({session,env,store,request,fetcher=fetch,clock=
  if(!a)fail("reviewed_nonbillable_route_required");
  const spec=SPECS[a.kind],key=env[spec.key];
  await reserve(store,session.subject,a,env,now);
+ await reserveAccountUsage({session,env,store,kind:"media",clock});
  // Model identity must be explicitly approved. The OpenAI catalog is checked before generation.
  if(a.provider==="openai"){
   const catalog=await discoverProvider("openai",{credentials:{openai:key},fetcher,maxPages:1});

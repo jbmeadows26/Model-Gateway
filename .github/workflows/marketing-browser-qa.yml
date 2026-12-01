@@ -9,7 +9,8 @@ permissions:
   contents: read
 jobs:
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: marketing
@@ -19,7 +20,7 @@ jobs:
         with:
           node-version: '24'
       - run: npm install --no-audit --no-fund
-      - run: npm install --no-save --package-lock=false --no-audit --no-fund @playwright/test
+      - run: npm install --no-save --package-lock=false --no-audit --no-fund @playwright/test@1.51.1
       - run: node ../scripts/build-vercel-public.mjs
         env:
           GATEWAY_SKIP_INSTALL: '1'

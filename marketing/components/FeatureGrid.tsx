@@ -1,9 +1,9 @@
 const features = [
-  { title: "Intelligent Routing", body: "Match your task with suitable AI models based on capabilities, availability, performance and cost.", nodes: ["Task","Role","Model"], note: "Current routing uses heuristics. Upcoming: benchmark and live quota-aware selection." },
+  { title: "Intelligent Routing", body: "Match your task with suitable AI models based on capabilities, availability, performance and cost.", nodes: ["Task","Role","Model"], note: "Current routing uses reviewed role evidence where available and heuristics otherwise. Live performance and quotas are not guaranteed." },
   { title: "Collaborative Intelligence", body: "Assign different models to different stages of a task, creating coordinated workflows rather than isolated conversations.", nodes: ["Develop","Review","Deliver"], note: "Hosted execution depends on eligible authorized routes." },
   { title: "Independent Verification", body: "Compare responses, identify inconsistencies and challenge conclusions before accepting an output.", nodes: ["Answer A","Answer B","Compare"], note: "Evidence coverage is limited; model agreement is not proof." },
-  { title: "Software Engineering", body: "Plan, generate, examine, refine and test code through specialized AI workflows.", nodes: ["Write","Examine","Test"], note: "Upcoming: integrated build execution and final repository integration." },
-  { title: "Workflow Automation", body: "Transform repetitive assignments into structured, repeatable AI processes.", nodes: ["Plan","Export","Run"], note: "Upcoming: hosted unattended scheduling." },
+  { title: "Software Engineering", body: "Plan, generate, examine, refine and test code through specialized AI workflows.", nodes: ["Write","Examine","Test"], note: "Reviewed Git patch delivery is implemented; independent build/test execution and live repository certification remain separate." },
+  { title: "Workflow Automation", body: "Transform repetitive assignments into structured, repeatable AI processes.", nodes: ["Plan","Export","Run"], note: "Authorized manual native CI execution is implemented. Hosted unattended scheduling is not enabled." },
   { title: "Cost Optimization", body: "Prioritize available free and cost-effective models without unnecessarily compromising task requirements.", nodes: ["Eligible","Free","Route"], note: "No paid fallback; free availability and quotas vary." },
 ];
 
