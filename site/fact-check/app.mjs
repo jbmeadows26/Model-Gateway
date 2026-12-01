@@ -1,7 +1,7 @@
 import {catalogInventory,discoverProviders,run,route,MAX_MODELS} from "./engine.mjs";
 import {MODES,orchestrate,handoff,workflowDefaults,WORKFLOW_ROLES,inspect} from "./orchestrator.mjs";
 const $=id=>document.getElementById(id);
-let available=[], inventory=[], activeCollection="compare", restoreModels=[], report=null, original=null, busy=false, discovery=0;
+let available=[], inventory=[], independentState="not checked", activeCollection="compare", restoreModels=[], report=null, original=null, busy=false, discovery=0;
 let signedKey="",signedUntil=0,authTimer=null,authPending=false,taskController=null,queryAuto=true;
 const oauthStorage="model-gateway.openrouter.pkce.v1";
 const keyValue=()=>signedKey&&Date.now()<signedUntil?signedKey:"";
@@ -120,10 +120,10 @@ function renderSelected(ids){
 function updateCount(){const ids=selected(),count=ids.length;$("selection-count").textContent=count+" / "+MAX_MODELS+" selected";$("picker-count").textContent=count+" of "+MAX_MODELS+" selected";$("model-summary").textContent=count?count+" selected":(["answer","develop"].includes(mode())?"Auto · or choose":"Choose up to 6");const names=ids.map(id=>available.find(m=>m.id===id)?.name||id);$("selected-names").textContent=names.join(" · ");$("pick-models").title=names.join(" · ");$("selected-names").hidden=!count||["deliver","automate","workflow"].includes(mode());renderSelected(ids);renderCollections();}
 
 function filter(){
- const q=$("model-filter").value.toLowerCase().trim(),access=$("access-filter").value,spec=collectionSpecs.find(s=>s.id===activeCollection)||collectionSpecs[3];
+ const q=$("model-filter").value.toLowerCase().trim(),access=$("access-filter").value,spec=collectionSpecs.find(s=>s.id===activeCollection)||collectionSpecs[3],byId=new Map(inventory.map(m=>[m.id,m]));
  let visible=0;
- for(const row of $("models").children){const m=inventory.find(x=>x.id===row.dataset.model);const matches=m&&spec.match.test(m.id+" "+m.name)&&(access==="all"||access===m.access||(access==="other"&&!["free","paid"].includes(m.access)))&&(m.name+" "+m.id).toLowerCase().includes(q);row.hidden=!matches;if(matches)visible++;}
- $("catalog-status").textContent=inventory.length?visible+" of "+inventory.length+" listed · "+inventory.filter(m=>m.freeRunnable).length+" eligible free text models":"No catalog entries available";
+ for(const row of $("models").children){const m=byId.get(row.dataset.model);const matches=m&&spec.match.test(m.id+" "+m.name)&&(access==="all"||access===m.access||(access==="other"&&!["free","paid"].includes(m.access)))&&(m.name+" "+m.id).toLowerCase().includes(q);row.hidden=!matches;if(matches)visible++;}
+ $("catalog-status").textContent=inventory.length?visible+" of "+inventory.length+" listed · "+inventory.filter(m=>m.freeRunnable).length+" eligible free text models · independent catalog "+independentState:"No catalog entries available · independent catalog "+independentState;
 }
 $("model-filter").addEventListener("input",filter);$("access-filter").addEventListener("change",filter);
 function updateReviewer(){
@@ -201,19 +201,36 @@ function syncQuery(){const p=$("prompt").value.trim();$("query").value=p.length<
 $("prompt").addEventListener("input",()=>{if(queryAuto)syncQuery();});
 $("query").addEventListener("input",()=>{queryAuto=!$("query").value.trim();if(queryAuto)syncQuery();});
 document.querySelectorAll("input[name=mode]").forEach(x=>x.addEventListener("change",setMode));
+async function independentCatalog(){
+ const endpoint="https://model-gateway-two.vercel.app/api/gateway/catalog";
+ const res=await fetch(endpoint,{credentials:"omit",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(8000)});
+ if(!res.ok)throw Error("Independent catalog unavailable");
+ const raw=await res.json();
+ if(raw.schema!=="model-gateway.independent-registry.v1"||!Array.isArray(raw.sources))throw Error("Invalid independent catalog");
+ const rows=[];
+ for(const source of raw.sources){
+  if(!["hf-hub","hf-router"].includes(source.provider)||!Array.isArray(source.models))continue;
+  for(const m of source.models.slice(0,500)){
+   if(typeof m.id!=="string"||! /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/.test(m.id)||m.executionAuthorized!==false)continue;
+   rows.push({id:"registry::"+source.provider+"::"+m.id,name:m.id,sourceId:m.id,provider:source.provider,access:"not-approved",freeRunnable:false,tags:Array.isArray(m.tags)?m.tags:[],outputModalities:Array.isArray(m.outputModalities)?m.outputModalities:[]});
+  }
+ }
+ const complete=!raw.stale&&raw.sources.filter(s=>["hf-hub","hf-router"].includes(s.provider)).every(s=>s.status==="listed-not-inference-tested"&&!s.truncated);
+ return {rows:[...new Map(rows.map(m=>[m.id,m])).values()],state:complete?"listed":"partial or stale"};
+}
 function renderCatalog(rows){
  const prior=new Set([...selected(),...restoreModels]);restoreModels=[];inventory=rows;available=rows.filter(m=>m.freeRunnable);$("models").replaceChildren();
  for(const m of inventory){
   const row=document.createElement(m.freeRunnable?"label":"div");row.className="catalog-model";row.dataset.model=m.id;row.title=m.id;
   const name=text("span",m.name,"catalog-name");name.title=m.id;
-  const status=m.freeRunnable?(keyValue()?"Free · ready":"Free · sign in to run"):m.access==="paid"?"Paid · OpenRouter":m.access==="unsupported-modality"?"Other modality · OpenRouter":m.access==="pricing-unknown"?"Pricing unknown · OpenRouter":"Not approved · OpenRouter";
+  const status=m.provider!=="openrouter"?"Hugging Face · listed only · authorization required":m.freeRunnable?(keyValue()?"Free · ready":"Free · sign in to run"):m.access==="paid"?"Paid · OpenRouter":m.access==="unsupported-modality"?"Other modality · OpenRouter":m.access==="pricing-unknown"?"Pricing unknown · OpenRouter":"Not approved · OpenRouter";
   const copy=document.createElement("span");copy.className="catalog-copy";copy.append(name,text("small",status,"note"));
   if(m.freeRunnable){
    const cb=document.createElement("input");cb.type="checkbox";cb.value=m.id;cb.checked=prior.has(m.id)&&$("models").querySelectorAll("input:checked").length<MAX_MODELS;cb.setAttribute("aria-label",m.name+" · "+m.id);
    cb.addEventListener("change",()=>{if(selected().length>MAX_MODELS){cb.checked=false;$("progress").textContent="Maximum six models.";}updateReviewer();});
    row.append(cb,modelMark(m.id),copy);
   }else{
-   const link=text("a","Open ↗","catalog-open");link.href="https://openrouter.ai/"+m.id.split("/").map(encodeURIComponent).join("/");link.target="_blank";link.rel="noopener noreferrer";link.setAttribute("aria-label","Open "+m.name+" on OpenRouter (account or credits may be required)");row.append(modelMark(m.id),copy,link);
+   const link=text("a","Open ↗","catalog-open");link.href=m.provider==="openrouter"?"https://openrouter.ai/"+m.id.split("/").map(encodeURIComponent).join("/"):"https://huggingface.co/"+m.sourceId.split("/").map(encodeURIComponent).join("/");link.target="_blank";link.rel="noopener noreferrer";link.setAttribute("aria-label","Open "+m.name+" on "+(m.provider==="openrouter"?"OpenRouter":"Hugging Face")+" (account or credits may be required)");row.append(modelMark(m.sourceId||m.id),copy,link);
   }
   $("models").append(row);
  }
@@ -221,7 +238,15 @@ function renderCatalog(rows){
 }
 async function refreshCatalog(){
  if(busy||authPending)return;const generation=++discovery;$("load").disabled=true;$("catalog-status").textContent="Discovering all listed models…";showStates({openrouter:"discovering"});
- try{const rows=await catalogInventory();if(generation!==discovery||busy)return;renderCatalog(rows);}
+ try{
+  const [legacy,independent]=await Promise.allSettled([catalogInventory(),independentCatalog()]);
+  if(generation!==discovery||busy)return;
+  independentState=independent.status==="fulfilled"?independent.value.state:"unavailable";
+  const rows=[...(legacy.status==="fulfilled"?legacy.value:[]),...(independent.status==="fulfilled"?independent.value.rows:[])];
+  renderCatalog(rows);
+  if(legacy.status==="rejected")showStates({openrouter:"unavailable"});
+  if(!rows.length)$("catalog-status").textContent="Catalog unavailable or empty. No model substitutions.";
+ }
  catch{if(generation!==discovery||busy)return;renderCatalog([]);showStates({openrouter:"unavailable"});$("inventory-total").textContent="Catalog unavailable";$("catalog-status").textContent="Catalog unavailable. No model substitutions.";}
  finally{if(generation===discovery&&!busy){$("load").disabled=false;$("search").disabled=authPending;}}
 }
