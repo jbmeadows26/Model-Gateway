@@ -25,6 +25,7 @@ try{
      const body=r.request().postDataJSON();if(body.messages[0].content==="Signed-in fixture")assert.equal(r.request().headers().authorization,"Bearer oauth-fixture-key");assert.equal(body.provider.max_price.prompt,0);assert.equal(body.provider.allow_fallbacks,false);
      return r.fulfill({json:{model:body.model,usage:{cost:0},choices:[{finish_reason:"stop",message:{content:"Fixture answer"}}]},headers:{"access-control-allow-origin":"*"}});
     });
+    await page.route("https://model-gateway-two.vercel.app/api/gateway/bug-report",async r=>{const headers={"access-control-allow-origin":"*","access-control-allow-headers":"Content-Type","access-control-allow-methods":"POST, OPTIONS"};if(r.request().method()==="OPTIONS")return r.fulfill({status:204,headers});const data=r.request().postDataJSON();assert.equal(data.description,"Picker does not open");assert.ok(!JSON.stringify(data).includes("PRIVATE-PROMPT-FIXTURE"));return r.fulfill({status:201,headers,json:{receipt:"bug_"+"a".repeat(43),status:"submitted"}});});
     await page.goto(url);
     assert.ok((await page.locator("#progress").textContent()).includes("Connect"));
     // Check the actual primary screen before scrolling or opening any menu.
@@ -73,9 +74,10 @@ try{
     await page.locator("#bug-description").fill("Picker does not open");
     let draft=await page.locator("#bug-preview").inputValue();assert.ok(draft.includes("Picker does not open"));assert.ok(!draft.includes("PRIVATE-PROMPT-FIXTURE"));assert.ok(draft.includes("Not included"));
     await page.locator("#bug-diagnostics").check();draft=await page.locator("#bug-preview").inputValue();assert.ok(draft.includes("Viewport:"));assert.ok(!draft.includes("PRIVATE-PROMPT-FIXTURE"));
-    const issue=new URL(await page.locator("#bug-submit").getAttribute("href"));assert.equal(issue.origin,"https://github.com");assert.equal(issue.pathname,"/jbmeadows26/Model-Gateway/issues/new");assert.equal(issue.searchParams.get("body"),draft);
+    const issue=new URL(await page.locator("#bug-github").getAttribute("href"));assert.equal(issue.origin,"https://github.com");assert.equal(issue.pathname,"/jbmeadows26/Model-Gateway/issues/new");assert.equal(issue.searchParams.get("body"),draft);
     const downloadPromise=page.waitForEvent("download");await page.locator("#bug-download").click();const download=await downloadPromise;assert.equal(download.suggestedFilename(),"model-gateway-bug-report.txt");
-    await page.locator("#bug-picker [data-close]").click();assert.equal(await page.locator("#prompt").inputValue(),"PRIVATE-PROMPT-FIXTURE");await page.locator("#prompt").fill("");
+    const submit=page.locator("#bug-submit");const sb=await submit.boundingBox();assert.ok(sb&&sb.y>=0&&sb.y+sb.height<=viewport.height+1);await submit.click();await page.getByText("Report submitted. Reference:",{exact:false}).waitFor();assert.ok(await submit.isDisabled());
+    await page.locator("#bug-picker [data-close]").click();assert.equal(await page.locator("#prompt").inputValue(),"PRIVATE-PROMPT-FIXTURE");await page.locator("#prompt").fill("Test without provider");await page.locator("#search").click();await page.getByRole("alert").filter({hasText:"GitHub sign-in alone"}).waitFor();await page.locator("#prompt").fill("");
     await page.locator("#pick-models").click();await page.locator("#models input").first().waitFor();
     assert.equal(await page.locator("#models input").count(),7);
     const fits=await page.evaluate(()=>({height:document.documentElement.scrollHeight,width:document.documentElement.scrollWidth,viewH:innerHeight,viewW:innerWidth}));
@@ -120,7 +122,7 @@ try{
     assert.equal(new URL(page.url()).searchParams.has("code"),false);
     assert.equal(await page.evaluate(()=>JSON.stringify({...sessionStorage,...localStorage}).includes("oauth-fixture-key")),false);
     assert.equal(await page.locator("#key").isVisible(),false);
-    await page.locator("#pick-models").click();await page.locator("#models input").first().waitFor();await page.locator("#models input").first().check();await page.locator("#done-models").click();await page.locator("#prompt").fill("Signed-in fixture");await page.locator("#consent").check();await page.locator("#search").click();await page.getByText("Independent answers",{exact:true}).waitFor();assert.ok((await page.locator("#results").textContent()).includes("Fixture answer"));
+    await page.locator("#pick-models").click();await page.locator("#models input").first().waitFor();for(const cb of await page.locator("#models input:checked").all())await cb.uncheck();await page.locator("#done-models").click();await page.locator("#prompt").fill("Signed-in fixture");await page.locator("#consent").check();await page.locator("#search").click();await page.getByText("Independent answers",{exact:true}).waitFor();assert.ok((await page.locator("#results").textContent()).includes("Fixture answer"));
     await page.getByRole("button",{name:"Disconnect OpenRouter",exact:true}).click();
     await page.getByRole("button",{name:"Sign in to OpenRouter",exact:true}).waitFor();
     // Recovery uses a one-time authorization code and the same PKCE/key verification.
