@@ -38,8 +38,17 @@ test('existing workspace remains at root', async ({ page }) => {
   test.skip(!process.env.GATEWAY_COMBINED_QA, 'Combined release only');
   await page.goto('/');
   await expect(page.getByRole('heading', {name: 'Compare answers'})).toBeVisible();
-  await expect(page.getByText('No paid fallback',{exact:true}).first()).toBeVisible();
+  // The existing compact header hides the policy label below 721px; the policy must remain accessible in Settings.
+  const policy = page.locator('.topbar .policy');
+  await expect(policy).toHaveText('No paid fallback');
+  if (page.viewportSize().width > 720) await expect(policy).toBeVisible();
   await expect(page.getByRole('button',{name:'Sign in to OpenRouter'})).toBeVisible();
   await expect(page.getByRole('heading',{name:'Results',exact:true})).toBeVisible();
   await expect(page.locator('.workspace')).toBeVisible();
+  await page.getByRole('button', {name:'Account and privacy settings'}).click();
+  const settings = page.getByRole('dialog', {name:'Account & privacy'});
+  await expect(settings).toBeVisible();
+  await expect(settings.getByText(/Only exact free model routes are allowed\. No paid fallback\./)).toBeVisible();
+  await settings.getByRole('button',{name:'Done',exact:true}).click();
+  await expect(settings).not.toBeVisible();
 });
