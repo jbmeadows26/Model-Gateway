@@ -31,6 +31,8 @@ for(const engine of [chromium,webkit]){
     assert.equal(await page.locator("#openrouter-manual").isVisible(),false);
     await page.screenshot({path:"production-smoke/"+engine.name()+"-"+viewport.width+"-"+visit+"-accounts.png"});
     await page.locator("#provider-picker [data-close]").click();
+    await page.locator("#bug-open").click();await page.locator("#bug-description").fill("Production UI smoke — not submitted");const submit=page.locator("#bug-submit");assert.ok(await submit.isEnabled());const sb=await submit.boundingBox();assert.ok(sb&&sb.y>=0&&sb.y+sb.height<=viewport.height+1);await page.locator("#bug-picker [data-close]").click();
+    await page.locator("#prompt").fill("Production preflight — not sent");await page.locator("#search").click();await page.getByRole("alert").filter({hasText:"Connect OpenRouter"}).waitFor();
     assert.equal(errors,0);
     records.push({engine:engine.name(),viewport,visit:visit?"returning":"fresh",layout,pageErrors:errors,passed:true});
    }

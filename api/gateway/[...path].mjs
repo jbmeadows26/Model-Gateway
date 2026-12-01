@@ -13,6 +13,7 @@ export default {async fetch(req){
    const db=await store.check();
    return Response.json({status:db?"available":"unavailable",storage:db?"available":"unavailable",identityConfigured:!!(process.env.GITHUB_CLIENT_ID&&process.env.GITHUB_CLIENT_SECRET),inferencePilotEnabled:process.env.GATEWAY_DIRECT_PILOT==="true"},{status:db?200:503,headers:{"Cache-Control":"no-store"}});
   }
+  if(req.method==="POST"&&url.pathname==="/api/gateway/bug-report"&&[url.origin,"https://jbmeadows26.github.io"].includes(req.headers.get("origin"))){await store.cleanup();}
   if(req.method==="GET"&&url.pathname==="/api/gateway/login"){
    // Global hourly login budget; slots are atomic across instances.
    const hour=Math.floor(Date.now()/3600000);let allowed=false;

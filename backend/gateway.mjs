@@ -41,6 +41,27 @@ export function makeHandler({store,env,fetcher=fetch,now=Date.now}){
    if(!origin||!/^https:\/\/[a-z0-9.-]+$/.test(origin)||url.origin!==origin)fail(503,"backend_not_configured");
    const path=url.pathname.replace(/^\/api\/gateway\/?/,"");
    if(path==="health"&&req.method==="GET")return json({status:"available",identityConfigured:Boolean(env.GITHUB_CLIENT_ID&&env.GITHUB_CLIENT_SECRET),inferencePilotEnabled:env.GATEWAY_DIRECT_PILOT==="true"});
+   // Private, bounded anonymous report intake. No OAuth or provider account required.
+   if(path==="bug-report"){
+    const source=req.headers.get("origin");
+    if(source!==origin&&source!=="https://jbmeadows26.github.io")return json({error:"origin_rejected"},403);
+    const cors={"Access-Control-Allow-Origin":source,"Vary":"Origin","Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type"};
+    if(req.method==="OPTIONS")return new Response(null,{status:204,headers:{...headers,...cors}});
+    if(req.method!=="POST")return json({error:"method_not_allowed"},405,cors);
+    try{
+     const data=await body(req),areas=["Workspace / layout","Model selection","Provider sign-in","Task execution","Results / export","Other"];
+     if(!data||!areas.includes(data.area)||typeof data.description!=="string"||!data.description.trim()||data.description.length>1200||Object.keys(data).some(k=>!["area","description","diagnostics"].includes(k)))fail(400,"invalid_report");
+     const d=data.diagnostics;
+     if(d!==null&&(!d||Object.keys(d).some(k=>!["width","height","browser"].includes(k))||![d.width,d.height].every(x=>Number.isInteger(x)&&x>0&&x<=20000)||!["Firefox","Edge","Chromium","Safari/WebKit","Other"].includes(d.browser)))fail(400,"invalid_diagnostics");
+     if(/(?:api[_-]?key|password|secret|token)\s*[:=]\s*["']?[^\s"']{8,}/i.test(data.description))fail(400,"possible_secret");
+     const hour=Math.floor(now()/HOUR);let allowed=false;
+     for(let i=0;i<20;i++)if(await store.create("bug-rate/"+hour+"/"+i,{expires:(hour+1)*HOUR})){allowed=true;break;}
+     if(!allowed)fail(429,"report_rate_limit");
+     const receipt="bug_"+token(),createdAt=now(),expires=createdAt+30*24*HOUR;
+     if(!await store.create("bug-report/"+receipt,{area:data.area,description:data.description.trim(),diagnostics:d,createdAt,expires}))fail(503,"report_storage_failed");
+     return json({receipt,status:"submitted"},201,cors);
+    }catch(e){return json({error:e.status?e.code:"report_storage_failed"},e.status||503,cors);}
+   }
    if(!env.GITHUB_CLIENT_ID||!env.GITHUB_CLIENT_SECRET)fail(503,"identity_not_configured");
    const master=Buffer.from(env.GATEWAY_VAULT_KEY||"","base64");if(master.length!==32)fail(503,"vault_not_configured");
    if(req.method==="POST"&&req.headers.get("origin")!==origin)fail(403,"origin_rejected");

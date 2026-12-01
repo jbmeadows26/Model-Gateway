@@ -105,3 +105,17 @@ dialog{padding:0;border:1px solid var(--line);border-radius:14px;background:var(
 .developer-pipeline{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr));gap:5px}
 @media(max-width:720px){.routing-inline{flex-basis:96px}.routing-inline select{font-size:12px}.evidence-strip>div{padding:5px}.evidence-strip strong{font-size:12px}}
 @media(max-height:500px){.workflow-preview{margin-top:0}.planned-stage{padding:3px 5px}}
+
+/* Submission feedback and controls remain visible above the safe area. */
+#bug-picker .dialog-shell{height:min(89dvh,740px);max-height:89dvh}
+#bug-picker .dialog-body{flex:1;min-height:0}
+#bug-picker .bug-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px;padding-bottom:max(12px,env(safe-area-inset-bottom))}
+#bug-picker .bug-actions>*{min-width:0;min-height:44px}
+#bug-picker .bug-actions #bug-status{grid-column:1/-1;min-height:0;margin:0;overflow-wrap:anywhere;text-align:left;font-size:12px}
+#bug-picker .bug-actions #bug-status:empty{display:none}
+#bug-submit{background:#b4cdfa;color:#111c2d;white-space:normal}
+#bug-submit:disabled{opacity:.55}
+.task-error{padding:8px;border:1px solid #b8875d;border-radius:6px;background:var(--panel);overflow-wrap:anywhere}
+.task-error h3{color:#ffd1a7;margin-bottom:4px}
+.task-error button{min-height:44px;margin-top:6px}
+@media(max-width:720px){#bug-picker .dialog-shell{height:min(95dvh,740px);max-height:95dvh}}

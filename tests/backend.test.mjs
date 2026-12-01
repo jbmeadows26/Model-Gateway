@@ -31,3 +31,16 @@ test("both server-side inference paths require approved keys and exact models",a
 test("pilot defaults off and session expiry prevents use",async()=>{const f=fixture(),s=await f.login();f.env.GATEWAY_DIRECT_PILOT="false";assert.equal((await f.req("connect",{method:"POST",cookie:s.cookie,data:{provider:"groq",key,confirmNonBillable:true}})).status,503);f.advance(3600001);assert.equal((await f.req("session",{cookie:s.cookie})).status,401);});
 test("vault is bound to session and provider context",()=>{const k=randomBytes(32),v=seal(k,key,"a");assert.equal(unseal(k,v,"a"),key);assert.throws(()=>unseal(k,v,"b"));});
 test("logout invalidates server session",async()=>{const f=fixture(),s=await f.login();assert.equal((await f.req("logout",{method:"POST",cookie:s.cookie})).status,200);assert.equal((await f.req("session",{cookie:s.cookie})).status,401);});
+
+test("private bug intake works without OAuth; limits and CORS enforced",async()=>{
+ const f=fixture();delete f.env.GITHUB_CLIENT_ID;delete f.env.GITHUB_CLIENT_SECRET;
+ const source="https://jbmeadows26.github.io",data={area:"Task execution",description:"Run did not return a result",diagnostics:{width:390,height:844,browser:"Safari/WebKit"}};
+ const pre=await f.req("bug-report",{method:"OPTIONS",source});assert.equal(pre.status,204);assert.equal(pre.headers.get("access-control-allow-origin"),source);
+ const submit=(body=data,from=source)=>f.req("bug-report",{method:"POST",source:from,data:body});
+ assert.equal((await submit(data,"https://evil.example")).status,403);
+ assert.equal((await submit({...data,prompt:"private"})).status,400);
+ assert.equal((await submit({...data,description:'api_key = "abcdefghijk"'})).status,400);
+ const r=await submit();assert.equal(r.status,201);assert.equal(r.headers.get("access-control-allow-origin"),source);const receipt=(await r.json()).receipt;assert.match(receipt,/^bug_[A-Za-z0-9_-]{43}$/);assert.equal(f.map.get("bug-report/"+receipt).description,data.description);assert.equal(f.calls.length,0);
+ for(let i=1;i<20;i++)assert.equal((await submit()).status,201);
+ assert.equal((await submit()).status,429);
+});
