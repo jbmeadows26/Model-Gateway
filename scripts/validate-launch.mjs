@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {DIRECT_TEXT} from "../backend/direct-execution.mjs";
 import {pathToFileURL} from "node:url";
-const others=["media-image-openai","media-audio-openai","media-video-xai","media-attachment-gemini","github-identity","browser-local","automation","reviewed-delivery","account-meter","production-security","device-compatibility","commercial-hosting","billing","privacy-terms","team-authorization","real-user-observability","hosted-workflow"];
+const others=["media-image-openai","media-audio-openai","media-video-xai","media-attachment-gemini","github-identity","browser-local","automation","reviewed-delivery","account-meter","production-security","device-compatibility","commercial-hosting","billing","privacy-terms","team-authorization","real-user-observability","hosted-workflow","scheduled-execution"];
 const required=id=>id.startsWith("native-text-")?["commercial-permission","nonbillable-enforcement","live-inference","revocation"]:id.startsWith("media-")?["commercial-permission","nonbillable-enforcement","live-inference","artifact-validation","revocation"]:id==="github-identity"?["live-login","mobile-device","revocation"]:id==="commercial-hosting"?["commercial-permission","hosting-plan"]:id==="billing"?["commercial-hosting","payment-provider","user-approval","webhook-security","refunds-tax"]:["independent-verification","production-release"];
 export function validateLaunch(reg,{commit=null}={}){
  assert.equal(reg.schema,"gateway.launch-acceptance.v1");

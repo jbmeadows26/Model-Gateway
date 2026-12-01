@@ -285,6 +285,15 @@
         "production-release"
       ],
       "evidence": []
+    },
+    {
+      "id": "scheduled-execution",
+      "status": "implemented-unverified",
+      "required": [
+        "independent-verification",
+        "production-release"
+      ],
+      "evidence": []
     }
   ]
 }
