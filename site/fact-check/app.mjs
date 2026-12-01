@@ -1,6 +1,7 @@
-import {catalogInventory,discoverProviders,run,route,MAX_MODELS,nativeInventory,rankModels,analyzeAttachment,localAvailability,runLocalPrompt} from "./engine.mjs";
+import {catalogInventory,discoverProviders,run,route,MAX_MODELS,nativeInventory,rankModels,analyzeAttachment,localAvailability,runLocalPrompt,mediaInventory,generateMedia,pollMedia} from "./engine.mjs";
 import {MODES,orchestrate,handoff,workflowDefaults,WORKFLOW_ROLES,inspect} from "./orchestrator.mjs";
 const $=id=>document.getElementById(id);
+let mediaRows=[],mediaJob=null,mediaArtifact=null;
 let nativeRows=[],nativeAccount=false,gatewaySignedIn=false,gatewayIdentityState="checking";
 let available=[], inventory=[], independentState="not checked", activeCollection="compare", restoreModels=[], report=null, original=null, busy=false, discovery=0;
 let signedKey="",signedUntil=0,authTimer=null,authPending=false,taskController=null,queryAuto=true;
@@ -56,7 +57,7 @@ async function refreshGatewayIdentity(){
   if(!r.ok)throw Error("session unavailable");
   const data=await r.json();gatewaySignedIn=data.signedIn===true;gatewayIdentityState=gatewaySignedIn?"signed-in":"signed-out";
  }catch{gatewaySignedIn=false;gatewayIdentityState="unavailable";}
- finally{if(!gatewaySignedIn){nativeAccount=false;nativeRows=[];}authUI();}
+ finally{if(!gatewaySignedIn){nativeAccount=false;nativeRows=[];clearMedia();}authUI();}
 }
 async function signIn(){
  if(busy||authPending)return;
@@ -66,7 +67,7 @@ async function signIn(){
    try{
     const r=await fetch("/api/gateway/logout",{method:"POST",credentials:"same-origin",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(8000)});
     if(!r.ok||(await r.json()).signedIn!==false)throw Error("sign-out failed");
-    gatewaySignedIn=false;gatewayIdentityState="signed-out";nativeRows=[];nativeAccount=false;
+    gatewaySignedIn=false;gatewayIdentityState="signed-out";nativeRows=[];nativeAccount=false;clearMedia();
     $("progress").textContent="Gateway session ended.";
    }catch{$("progress").textContent="Sign-out not confirmed. Retry to revoke the server session.";}
    finally{authPending=false;authUI();void refreshCatalog();}
@@ -401,6 +402,55 @@ $("model-picker").addEventListener("close",()=>{$("pick-models").setAttribute("a
 const hostedOrigin="https://model-gateway-two.vercel.app";
 const hostedRuntime=location.origin===hostedOrigin;
 
+function clearMedia(){
+ mediaRows=[];mediaJob=null;mediaArtifact=null;
+ if($("media-model")){$("media-model").replaceChildren(option("","No approved routes"));$("media-start").disabled=true;$("media-poll").hidden=true;$("media-download").hidden=true;$("media-status").textContent="";}
+}
+async function refreshMedia(){
+ if(!hostedRuntime||!gatewaySignedIn){clearMedia();return;}
+ try{
+  const rows=await mediaInventory();
+  if(!gatewaySignedIn)return;
+  mediaRows=rows;const select=$("media-model"),prior=select.value;
+  select.replaceChildren(option("","Choose approved media route"));
+  rows.forEach((r,i)=>select.append(option(String(i),r.kind+" · "+r.model+" · "+r.provider)));
+  if([...select.options].some(x=>x.value===prior))select.value=prior;
+  $("media-start").disabled=busy||!select.value;
+  if(!rows.length)$("media-status").textContent="No separately approved generation routes.";
+ }catch{$("media-status").textContent="Media inventory unavailable.";}
+}
+function displayMedia(result,route){
+ const status=$("media-status");mediaArtifact=null;
+ $("media-download").hidden=true;
+ if(["submitted","processing"].includes(result.status)){
+  mediaJob={route,id:result.jobId};
+  $("media-poll").hidden=false;
+  status.textContent="Video job "+result.status+". Use Check status; no automatic resubmission.";
+ }else{
+  mediaJob=null;$("media-poll").hidden=true;
+  status.textContent=result.status==="completed"?"Artifact available. Provider billing and returned model identity may be unverified.":"Generation "+result.status+".";
+  if(result.status==="completed"){mediaArtifact=result.artifact;$("media-download").hidden=false;}
+ }
+}
+async function mediaAction(poll){
+ if(busy||!gatewaySignedIn)return;
+ const val=$("media-model").value,route=poll?mediaJob?.route:val===""?null:mediaRows[Number(val)];
+ const prompt=$("specialist-prompt").value.trim();
+ if(!route||(!poll&&(!$("media-consent").checked||!prompt||inspect(prompt).findings.some(f=>f.rule==="possible-secret")))){$("media-status").textContent="Choose an approved route, enter a non-sensitive prompt and grant consent.";return;}
+ busy=true;authUI();$("media-start").disabled=true;$("media-poll").disabled=true;$("media-status").textContent="Requesting provider…";
+ try{displayMedia(poll?await pollMedia(route,mediaJob.id):await generateMedia(route,prompt,true),route);}
+ catch(e){$("media-status").textContent=(e.message||"Media request failed.")+" Do not assume a submitted request was cancelled.";}
+ finally{busy=false;authUI();$("media-start").disabled=!$("media-model").value;$("media-poll").disabled=false;$("media-consent").checked=false;}
+}
+$("media-model").onchange=()=>{$("media-start").disabled=busy||!$("media-model").value;};
+$("media-start").onclick=()=>mediaAction(false);
+$("media-poll").onclick=()=>mediaAction(true);
+$("media-download").onclick=()=>{
+ const a=mediaArtifact;if(!a)return;
+ if(a.url){const link=document.createElement("a");link.href=a.url;link.target="_blank";link.rel="noopener noreferrer";link.click();return;}
+ const bytes=Uint8Array.from(atob(a.data),c=>c.charCodeAt(0)),url=URL.createObjectURL(new Blob([bytes],{type:a.mimeType}));
+ const link=document.createElement("a");link.href=url;link.download=a.mimeType==="image/png"?"gateway-image.png":"gateway-speech.mp3";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
 function refreshSpecialistControls(){
  const s=$("attachment-model"),prior=s.value;
  s.replaceChildren(option("","Choose approved model"));
@@ -439,7 +489,7 @@ async function runSpecialist(kind){
 $("local-run").onclick=()=>runSpecialist("local");
 $("attachment-run").onclick=()=>runSpecialist("attachment");
 $("providers-open").onclick=async()=>{
- showDialog("provider-picker");refreshSpecialistControls();
+ showDialog("provider-picker");refreshSpecialistControls();void refreshMedia();
  const status=await localAvailability();
  $("local-state").textContent=status==="available"?"Local model available":status==="unavailable"?"Local model unavailable on this browser/device":"Browser model download required";
  $("local-run").disabled=status==="unavailable"||busy;

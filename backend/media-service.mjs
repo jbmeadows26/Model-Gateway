@@ -17,9 +17,9 @@ function approvals(session,env,now){
  let rows;try{rows=JSON.parse(env.GATEWAY_NATIVE_MEDIA_APPROVALS||"[]");}catch{fail("approval_config_invalid");}
  if(!Array.isArray(rows)||rows.length>1000)fail("approval_config_invalid");
  return rows.filter(a=>{
-  const spec=SPECS[a?.kind],key=spec&&env[spec.key];
+  const spec=Object.hasOwn(SPECS,a?.kind)?SPECS[a.kind]:null,key=spec&&env[spec.key];
   return spec&&a.subject===session.subject&&a.provider===spec.provider&&id(a.model)&&typeof key==="string"&&key.length>=16&&key.length<=1024&&!/\s/.test(key)&&a.keySha256===hash(key)&&a.additionalSpendLimit===0&&a.providerEnforcedNonBillable===true&&a.commercialUseApproved===true&&evidence(a.billingEvidenceRef)&&evidence(a.termsEvidenceRef)&&evidence(a.capabilityEvidenceRef)&&Number.isSafeInteger(a.expires)&&a.expires>now&&a.expires-now<=7*86400000&&Number.isSafeInteger(a.maxCallsPerHour)&&a.maxCallsPerHour>=1&&a.maxCallsPerHour<=5;
- }).filter((a,_,all)=>all.filter(b=>b.kind===a.kind&&b.provider===a.provider&&b.model===a.model).length===1);
+ }).filter(a=>rows.filter(b=>b?.subject===a.subject&&b.kind===a.kind&&b.provider===a.provider&&b.model===a.model).length===1);
 }
 export function listMedia({session,env,clock=Date.now}){
  return {enabled:env.GATEWAY_NATIVE_MEDIA_ENABLED==="true",routes:approvals(session,env,clock()).map(({kind,provider,model,expires})=>({kind,provider,model,expires,status:"approved-not-live-tested"}))};
@@ -39,7 +39,7 @@ function artifact(kind,bytes,mime){
  return {mimeType:mime,data:bytes.toString("base64")};
 }
 async function send(fetcher,url,key,method="GET",body){
- try{return await fetcher(url,{method,headers:{Authorization:"Bearer "+key,Accept:method==="GET"?"application/json":"*/*",...(body?{"Content-Type":"application/json"}:{})},...(body?{body:JSON.stringify(body)}:{}),redirect:"error",cache:"no-store",signal:AbortSignal.timeout(45000)});}catch{fail("provider_unavailable");}
+ try{return await fetcher(url,{method,headers:{Authorization:"Bearer "+key,Accept:method==="GET"?"application/json":"*/*",...(body?{"Content-Type":"application/json"}:{})},...(body?{body:JSON.stringify(body)}:{}),redirect:"error",cache:"no-store",signal:AbortSignal.timeout(38000)});}catch{fail("provider_unavailable");}
 }
 const summary=(a,status)=>({kind:a.kind,provider:a.provider,requestedModel:a.model,status,accountCostVerified:false,providerIdentityReported:false});
 async function reserve(store,subject,a,env,now){
@@ -54,12 +54,12 @@ export async function startMedia({session,env,store,request,fetcher=fetch,clock=
  const a=routes.find(a=>a.kind===request.kind&&a.provider===request.provider&&a.model===request.model);
  if(!a)fail("reviewed_nonbillable_route_required");
  const spec=SPECS[a.kind],key=env[spec.key];
+ await reserve(store,session.subject,a,env,now);
  // Model identity must be explicitly approved. The OpenAI catalog is checked before generation.
  if(a.provider==="openai"){
   const catalog=await discoverProvider("openai",{credentials:{openai:key},fetcher,maxPages:1});
   if(!catalog.models.some(m=>m.id===a.model))fail("model_not_listed");
  }
- await reserve(store,session.subject,a,env,now);
  if(!approvals(session,env,clock()).some(x=>x.kind===a.kind&&x.model===a.model&&x.provider===a.provider))fail("reviewed_nonbillable_route_required");
  if(a.kind==="image"){
   const raw=await json(await send(fetcher,spec.url,key,"POST",{model:a.model,prompt:request.prompt,n:1,size:"1024x1024",quality:"low",output_format:"png"}));checkCost(raw);

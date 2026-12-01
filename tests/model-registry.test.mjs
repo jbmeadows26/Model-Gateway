@@ -57,5 +57,5 @@ test("page limit and unavailable source are explicit",async()=>{
 test("all defined task families have measurable acceptance and no automatic authorization",()=>{
  assert.equal(Object.keys(TASKS).length,15);
  assert.ok(Object.values(TASKS).every(t=>t.evaluation));
- assert.equal(Object.keys(PROVIDERS).length,9);
+ assert.equal(Object.keys(PROVIDERS).length,12);
 });

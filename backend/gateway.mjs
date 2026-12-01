@@ -1,3 +1,4 @@
+import {listMedia,startMedia,mediaStatus} from "./media-service.mjs";
 import {listApprovedText,runApprovedText} from "./direct-service.mjs";
 import {discoverRegistry} from "./model-registry.mjs";
 import {randomBytes,createHash,createCipheriv,createDecipheriv,timingSafeEqual} from "node:crypto";
@@ -115,6 +116,30 @@ export function makeHandler({store,env,fetcher=fetch,now=Date.now}){
    if(path==="session"&&req.method==="GET")return json({signedIn:true,issuer:"github",expires:session.expires,providerAuthorization:false});
    const credentialRef=p=>"credential/"+hash(sid)+"/"+p;
    if(path==="logout"&&req.method==="POST"){await store.remove(sessionRef);for(const p of Object.keys(providers))await store.remove(credentialRef(p));return json({signedIn:false},200,{"Set-Cookie":cookie("__Host-gw_session","",0)});}
+   if(["native/media","native/media/start","native/media/status"].includes(path)){
+    if(req.headers.get("origin")&&req.headers.get("origin")!==origin)fail(403,"origin_rejected");
+    const checkedFetch=async(u,o)=>{
+     const current=await store.read(sessionRef);
+     if(!current||current.subject!==session.subject||current.expires<=now())fail(401,"session_expired");
+     return fetcher(u,o);
+    };
+    try{
+     const ctx={session,env,store,fetcher:checkedFetch,clock:now};
+     if(path==="native/media"&&req.method==="GET")return json(listMedia(ctx));
+     if(path==="native/media/start"&&req.method==="POST")return json(await startMedia({...ctx,request:await body(req)}));
+     if(path==="native/media/status"&&req.method==="POST"){
+      const data=await body(req);
+      if(!data||Object.keys(data).length!==1||!Object.hasOwn(data,"jobId"))fail(400,"invalid_request");
+      return json(await mediaStatus({...ctx,jobId:data.jobId}));
+     }
+     fail(405,"method_not_allowed");
+    }catch(e){
+     if(e.status)throw e;
+     const codes={identity_required:401,invalid_request:400,reviewed_nonbillable_route_required:403,provider_authorization_failed:403,job_not_found:404,model_not_listed:409,quota_exhausted:429,gateway_quota_exhausted:429,approval_config_invalid:503,quota_store_required:503,provider_unavailable:502,model_identity_mismatch:502,unexpected_reported_cost:502,invalid_response:502,response_limit:502};
+     const code=Object.hasOwn(codes,e.code)?e.code:"native_media_unavailable";
+     return json({error:code},codes[code]||503);
+    }
+   }
    if(path==="native/models"||path==="native/infer"){
     // Same-origin session only. No provider secrets or approvals in request data.
     if(req.headers.get("origin")&&req.headers.get("origin")!==origin)fail(403,"origin_rejected");

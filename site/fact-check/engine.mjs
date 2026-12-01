@@ -11,7 +11,7 @@ export const AIHUBMIX = "https://aihubmix.com";
 export const DIRECT_MODELS = Object.freeze({groq:Object.freeze(["openai/gpt-oss-120b","openai/gpt-oss-20b","qwen/qwen3.8-27b"]),gemini:Object.freeze(["gemini-4-hydrogen","gemini-3.8-flash","gemini-3.6-flash","gemini-3.5-flash-lite","gemma-4-31b-it","gemma-4-26b-a4b-it"])});
 export function route(id) {
   if(typeof id!=="string") return null;
-  const native=id.match(/^native::(openai|anthropic|gemini|deepseek|groq|mistral|xai)::([A-Za-z0-9][A-Za-z0-9_.:/-]{0,255})$/);
+  const native=id.match(/^native::(openai|anthropic|gemini|deepseek|groq|mistral|xai|cerebras|together|fireworks)::([A-Za-z0-9][A-Za-z0-9_.:/-]{0,255})$/);
   if(native&&!native[2].split("/").some(x=>x==="."||x===".."))return {provider:native[1],model:native[2],native:true};
   if(/^chatgpt::[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(id))return {provider:"chatgpt",model:id.slice(9)};
   for(const p of ["groq","gemini"]) if(id.startsWith(p+"::") && DIRECT_MODELS[p].includes(id.slice(p.length+2))) return {provider:p,model:id.slice(p.length+2)};
@@ -300,4 +300,31 @@ export async function runLocalPrompt(prompt,{api=globalThis.LanguageModel,allowD
   if(typeof answer!=="string"||!answer.trim())throw Error("Local model returned no response.");
   return {requestedModel:"browser-local",provider:"browser",model:"browser-local",status:"answered",answer,costBasis:"Browser-managed local inference; no hosted Gateway inference request."};
  }finally{session.destroy?.();}
+}
+
+const mediaProviders={image:"openai",audio:"openai",video:"xai"};
+export async function mediaInventory(fetcher=fetch){
+ const raw=await request("/api/gateway/native/media",{},fetcher);
+ if(typeof raw.enabled!=="boolean"||!Array.isArray(raw.routes))throw Error("Invalid media inventory");
+ return raw.enabled?raw.routes.filter(r=>r&&Object.hasOwn(mediaProviders,r.kind)&&r.provider===mediaProviders[r.kind]&&typeof r.model==="string"&&/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(r.model)&&r.status==="approved-not-live-tested"&&r.expires>Date.now()):[];
+}
+function checkedMedia(raw,route){
+ if(raw.kind!==route.kind||raw.provider!==route.provider||raw.requestedModel!==route.model||!["completed","submitted","processing","failed","expired"].includes(raw.status))throw Error("Invalid media response");
+ if(raw.status==="completed"){
+  const a=raw.artifact;
+  if(route.kind==="video"){
+   let u;try{u=new URL(a?.url);}catch{throw Error("Invalid video URL");}
+   if(a.mimeType!=="video/mp4"||u.protocol!=="https:"||u.hostname!=="vidgen.x.ai"||u.username||u.password||u.port)throw Error("Invalid video URL");
+  }else if(a?.mimeType!==(route.kind==="image"?"image/png":"audio/mpeg")||typeof a.data!=="string"||a.data.length>4000000||!/^[A-Za-z0-9+/]+={0,2}$/.test(a.data))throw Error("Invalid media artifact");
+ }else if(["submitted","processing"].includes(raw.status)&&(!/^[a-f0-9]{48}$/.test(raw.jobId||"")||route.kind!=="video"))throw Error("Invalid job");
+ return raw;
+}
+export async function generateMedia(route,prompt,consent,fetcher=fetch){
+ if(!route||!Object.hasOwn(mediaProviders,route.kind)||route.provider!==mediaProviders[route.kind]||route.expires<=Date.now()||consent!==true||typeof prompt!=="string"||!prompt.trim()||new TextEncoder().encode(prompt).length>3000)throw Error("Select an approved media route and authorize a task up to 3000 bytes.");
+ const body={kind:route.kind,provider:route.provider,model:route.model,prompt,consent:true};
+ return checkedMedia(await request("/api/gateway/native/media/start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)},fetcher,4200000),route);
+}
+export async function pollMedia(route,jobId,fetcher=fetch){
+ if(!/^[a-f0-9]{48}$/.test(jobId||"")||route.kind!=="video")throw Error("Invalid job");
+ return checkedMedia(await request("/api/gateway/native/media/status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId})},fetcher,4200000),route);
 }
