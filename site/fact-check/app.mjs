@@ -1,6 +1,7 @@
-import {catalogInventory,discoverProviders,run,route,MAX_MODELS} from "./engine.mjs";
+import {catalogInventory,discoverProviders,run,route,MAX_MODELS,nativeInventory} from "./engine.mjs";
 import {MODES,orchestrate,handoff,workflowDefaults,WORKFLOW_ROLES,inspect} from "./orchestrator.mjs";
 const $=id=>document.getElementById(id);
+let nativeRows=[],nativeAccount=false;
 let available=[], inventory=[], independentState="not checked", activeCollection="compare", restoreModels=[], report=null, original=null, busy=false, discovery=0;
 let signedKey="",signedUntil=0,authTimer=null,authPending=false,taskController=null,queryAuto=true;
 const oauthStorage="model-gateway.openrouter.pkce.v1";
@@ -68,7 +69,7 @@ $("openrouter-login").addEventListener("click",signIn);
 const text=(tag,value,cls)=>{const el=document.createElement(tag);el.textContent=String(value??"Unavailable");if(cls)el.className=cls;return el;};
 const mode=()=>document.querySelector("input[name=mode]:checked").value;
 const selected=()=>Array.from($("models").querySelectorAll("input:checked"),x=>x.value);
-const session=()=>({allowTraining:$("allow-training").checked});
+const session=()=>({allowTraining:$("allow-training").checked,native:nativeAccount,nativeOnly:nativeAccount&&!keyValue(),nativeLimits:Object.fromEntries(nativeRows.map(m=>[m.id,m.maxOutputTokens]))});
 const providerSummary=states=>Object.entries(states).map(([p,s])=>p+": "+s).join(" · ");
 function showStates(states){
  const state=states.openrouter||"unavailable",el=$("state-openrouter");
@@ -223,7 +224,7 @@ function renderCatalog(rows){
  for(const m of inventory){
   const row=document.createElement(m.freeRunnable?"label":"div");row.className="catalog-model";row.dataset.model=m.id;row.title=m.id;
   const name=text("span",m.name,"catalog-name");name.title=m.id;
-  const status=m.provider!=="openrouter"?"Hugging Face · listed only · authorization required":m.freeRunnable?(keyValue()?"Free · ready":"Free · sign in to run"):m.access==="paid"?"Paid · OpenRouter":m.access==="unsupported-modality"?"Other modality · OpenRouter":m.access==="pricing-unknown"?"Pricing unknown · OpenRouter":"Not approved · OpenRouter";
+  const status=m.native?"Direct · approved, not live-tested":m.provider!=="openrouter"?"Hugging Face · listed only · authorization required":m.freeRunnable?(keyValue()?"Free · ready":"Free · sign in to run"):m.access==="paid"?"Paid · OpenRouter":m.access==="unsupported-modality"?"Other modality · OpenRouter":m.access==="pricing-unknown"?"Pricing unknown · OpenRouter":"Not approved · OpenRouter";
   const copy=document.createElement("span");copy.className="catalog-copy";copy.append(name,text("small",status,"note"));
   if(m.freeRunnable){
    const cb=document.createElement("input");cb.type="checkbox";cb.value=m.id;cb.checked=prior.has(m.id)&&$("models").querySelectorAll("input:checked").length<MAX_MODELS;cb.setAttribute("aria-label",m.name+" · "+m.id);
@@ -239,10 +240,11 @@ function renderCatalog(rows){
 async function refreshCatalog(){
  if(busy||authPending)return;const generation=++discovery;$("load").disabled=true;$("catalog-status").textContent="Discovering all listed models…";showStates({openrouter:"discovering"});
  try{
-  const [legacy,independent]=await Promise.allSettled([catalogInventory(),independentCatalog()]);
+  const [legacy,independent,native]=await Promise.allSettled([catalogInventory(),independentCatalog(),hostedRuntime?nativeInventory():Promise.resolve({enabled:false,models:[]})]);
   if(generation!==discovery||busy)return;
   independentState=independent.status==="fulfilled"?independent.value.state:"unavailable";
-  const rows=[...(legacy.status==="fulfilled"?legacy.value:[]),...(independent.status==="fulfilled"?independent.value.rows:[])];
+  nativeRows=native.status==="fulfilled"?native.value.models:[];nativeAccount=native.status==="fulfilled"&&native.value.enabled;
+  const rows=[...nativeRows,...(legacy.status==="fulfilled"?legacy.value:[]),...(independent.status==="fulfilled"?independent.value.rows:[])];
   renderCatalog(rows);
   if(legacy.status==="rejected")showStates({openrouter:"unavailable"});
   if(!rows.length)$("catalog-status").textContent="Catalog unavailable or empty. No model substitutions.";
@@ -306,9 +308,9 @@ $("search").addEventListener("click",async()=>{
  report=null;$("export").disabled=true;
  if(!p.trim()){$("results").replaceChildren();$("results").hidden=true;$("empty-state").hidden=false;$("progress").textContent="Enter a task before submitting.";return;}
  const local=["deliver","automate"].includes(m)||(m==="examine"&&!models.length);
- const authorized=id=>route(id)?.provider==="openrouter"&&Boolean(keyValue());
+ const authorized=id=>route(id)?.native?active.native&&nativeRows.some(m=>m.id===id):route(id)?.provider==="openrouter"&&Boolean(keyValue());
  if(!local){
-  if(!keyValue()){showTaskError("Sign in with OpenRouter once to run selected free models.","provider");return;}
+  if(!keyValue()&&!nativeRows.length){showTaskError("Sign in with OpenRouter once to run selected free models.","provider");return;}
   if(!$("consent").checked){showTaskError("Enable the hosted processing consent checkbox, then submit again.");$("consent").focus();return;}
   if(m!=="workflow"&&models.some(id=>!authorized(id))){showTaskError("A selected model has no authorized provider. Connect its provider or change selection.","models");return;}
   if(m==="fact-check"&&models.length<2){showTaskError("Select at least two distinct models for fact checking.","models");return;}
@@ -324,9 +326,9 @@ $("search").addEventListener("click",async()=>{
    // Refresh prices immediately before hosted dispatch.
    if(!local){
     if(inspect(p).findings.some(f=>f.rule==="possible-secret"))throw Error("Possible embedded credential. Remove it before hosted processing.");
-    const found=await discoverProviders(active,taskFetch);if(signal.aborted)throw Error("Task cancelled");available=found.models;$("catalog-status").textContent=providerSummary(found.states);showStates(found.states);
+    const found=await discoverProviders(active,taskFetch);if(signal.aborted)throw Error("Task cancelled");available=found.models.filter(x=>authorized(x.id));$("catalog-status").textContent=providerSummary(found.states);showStates(found.states);
     if(!available.some(x=>authorized(x.id)))throw Error("No authorized eligible free model is currently available. Check provider access and try again.");
-    if(!models.length&&["answer","develop"].includes(m)){models=[available.find(x=>authorized(x.id)).id];$("progress").textContent="Automatically selected "+models[0];}
+    if(!models.length&&["answer","develop"].includes(m)){models=[(available.find(x=>x.native)||available.find(x=>authorized(x.id))).id];$("progress").textContent="Automatically selected "+models[0];}
    }
    const config={signal,session:active,prompt:p,models,mode:m,available,key:keyValue(),consent:$("consent").checked,query:$("query").value,reviewer:$("reviewer").value,original:m==="fact-check"&&original?.prompt===p?original:null,target:$("target").value,destination:$("destination").value,shareCandidate:m==="workflow"?$("workflow-share").checked:$("share-candidate").checked,workflow:m==="workflow"?workflowConfig():undefined};
    report=await (MODES.includes(m)?orchestrate:run)(config,taskFetch,s=>{if(!signal.aborted)$("progress").textContent=s;});
