@@ -38,12 +38,12 @@ for(const engine of [chromium,webkit]){
    await page.locator("#prompt").fill("Second request");await page.locator("#consent").check();await page.locator("#search").click();await page.getByText("Native fixture answer",{exact:true}).first().waitFor();
    assert.equal(loginCount,1);assert.equal(inferences,2);
    mediaEnabled=true;await page.reload();await page.getByRole("button",{name:"Sign out of Model Gateway",exact:true}).waitFor();
-   await page.locator("#providers-open").click();await page.getByText("Specialist tools",{exact:true}).click();
+   await page.locator("#providers-open").click();if(!(await page.locator("#provider-picker details").getAttribute("open"))&&!(await page.locator("#provider-picker details").evaluate(el=>el.open)))await page.getByText("Specialist tools",{exact:true}).click();
    await page.locator("#attachment-model option[value=\"native::gemini::media-fixture\"]").waitFor({state:"attached"});
    await page.locator("#attachment-model").selectOption("native::gemini::media-fixture");await page.locator("#specialist-prompt").fill("Describe the image");await page.locator("#attachment-file").setInputFiles({name:"fixture.png",mimeType:"image/png",buffer:Buffer.from("iVBORw0KGgo=","base64")});await page.locator("#attachment-consent").check();await page.locator("#attachment-run").click();await page.getByText("Media fixture answer",{exact:true}).first().waitFor();assert.equal(mediaCalls,1);
    await page.getByRole("button",{name:"Sign out of Model Gateway",exact:true}).click();await login.waitFor();
    await page.locator("#pick-models").click();await page.locator('#models [data-model="registry::hf-hub::fixture/vision"]').waitFor();assert.equal(await page.locator("#models input").count(),0);await page.locator("#done-models").click();
-   await page.locator("#providers-open").click();await page.getByText("Specialist tools",{exact:true}).click();await page.locator("#specialist-prompt").fill("private task");await page.locator("#local-run").click();await page.getByText("Local fixture: private task",{exact:true}).first().waitFor();assert.equal(inferences,2);assert.equal(mediaCalls,1);
+   await page.locator("#providers-open").click();if(!(await page.locator("#provider-picker details").getAttribute("open"))&&!(await page.locator("#provider-picker details").evaluate(el=>el.open)))await page.getByText("Specialist tools",{exact:true}).click();await page.locator("#specialist-prompt").fill("private task");await page.locator("#local-run").click();await page.getByText("Local fixture: private task",{exact:true}).first().waitFor();assert.equal(inferences,2);assert.equal(mediaCalls,1);
    assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
    await page.close();
   }
