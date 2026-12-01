@@ -16,6 +16,7 @@ function fixture(){
   if(url==="https://api.github.com/user")return Response.json({id:123,email:"ignored@example.com"});
   if(url.includes("huggingface.co/api/models"))return Response.json([{id:"example/speech",pipeline_tag:"automatic-speech-recognition"}]);
   if(url.includes("router.huggingface.co"))return Response.json({data:[{id:"example/text",architecture:{input_modalities:["text"],output_modalities:["text"]}}]});
+  if(url==="https://api.openai.com/v1/responses")return Response.json({model:"openai/gpt-oss-20b",status:"completed",output:[{type:"message",role:"assistant",content:[{type:"output_text",text:"Native fixture"}]}]});
   if(url.endsWith("/models"))return Response.json({data:[{id:"openai/gpt-oss-20b"},{id:"paid-model"}]});
   if(url.includes("/models?pageSize"))return Response.json({models:[{name:"models/gemini-3.5-flash-lite",supportedGenerationMethods:["generateContent"]}]});
   if(url.endsWith("/chat/completions"))return Response.json({model:"openai/gpt-oss-20b",choices:[{message:{content:"Groq fixture"},finish_reason:"stop"}]});
@@ -61,4 +62,25 @@ test("public independent catalog is bounded, credential-free, cached and never e
  assert.equal((await f.req("catalog")).status,200);assert.equal(f.calls.length,2);
  assert.equal((await f.req("catalog",{source:"https://evil.example"})).status,403);
  assert.equal((await f.req("catalog",{method:"POST",data:{}})).status,405);
+});
+
+test("native endpoints use only authenticated account approvals and do not expose keys",async()=>{
+ const f=fixture();
+ assert.equal((await f.req("native/models")).status,401);
+ const s=await f.login(),cookie=s.cookie,post=data=>f.req("native/infer",{method:"POST",cookie,data});
+ assert.equal((await (await f.req("native/models",{cookie})).json()).enabled,false);
+ const now=Date.now();
+ f.env.GATEWAY_NATIVE_TEXT_ENABLED="true";
+ f.env.GATEWAY_NATIVE_OPENAI_API_KEY=key;
+ f.env.GATEWAY_NATIVE_TEXT_GLOBAL_HOURLY_LIMIT="2";
+ const a={subject:"github:123",provider:"openai",model:"openai/gpt-oss-20b",modality:"text",additionalSpendLimit:0,providerEnforcedNonBillable:true,commercialUseApproved:true,billingEvidenceRef:"fixture/billing",termsEvidenceRef:"fixture/terms",expires:now+3600000,keySha256:sha(key),maxOutputTokens:1024,maxCallsPerHour:2};
+ f.env.GATEWAY_NATIVE_TEXT_APPROVALS=JSON.stringify([a,{...a,subject:"github:999",model:"paid-model"}]);
+ const before=f.calls.length,list=await f.req("native/models",{cookie});
+ assert.equal(list.status,200);const inventory=await list.json();assert.equal(inventory.models.length,1);assert.equal(inventory.models[0].model,a.model);assert.ok(!JSON.stringify(inventory).includes(key));assert.equal(f.calls.length,before);
+ assert.equal((await f.req("native/models",{cookie,source:"https://evil.example"})).status,403);
+ assert.equal((await post({provider:"openai",model:a.model,prompt:"hello",consent:true,approval:a})).status,400);
+ assert.equal((await post({provider:"openai",model:"paid-model",prompt:"hello",consent:true})).status,403);
+ assert.equal(f.calls.length,before);
+ const answer=await post({provider:"openai",model:a.model,prompt:"hello",consent:true});assert.equal(answer.status,200);assert.equal((await answer.json()).answer,"Native fixture");
+ await f.req("logout",{method:"POST",cookie});assert.equal((await post({provider:"openai",model:a.model,prompt:"hello",consent:true})).status,401);
 });
