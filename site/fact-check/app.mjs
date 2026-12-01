@@ -1,53 +1,40 @@
-import {discoverProviders,run,route,MAX_MODELS,LOCAL_ACCOUNT_API} from "./engine.mjs";
+import {discoverProviders,run,route,MAX_MODELS} from "./engine.mjs";
 import {MODES,orchestrate,handoff,workflowDefaults,WORKFLOW_ROLES,inspect} from "./orchestrator.mjs";
 const $=id=>document.getElementById(id);
 let available=[], report=null, original=null, busy=false, discovery=0;
 let signedKey="",signedUntil=0,authTimer=null,authPending=false,taskController=null,queryAuto=true;
 const oauthStorage="model-gateway.openrouter.pkce.v1";
-let recovery=null;
-const localAccountRuntime=location.origin==="http://127.0.0.1:43117";
-let chatgptAccount={connected:false,confirmed:false};
-const keyValue=()=>signedKey&&Date.now()<signedUntil?signedKey:$("key").value.trim();
+const keyValue=()=>signedKey&&Date.now()<signedUntil?signedKey:"";
 const base64url=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 function authUI(){
- const connected=Boolean(signedKey&&Date.now()<signedUntil);
- $("openrouter-login").textContent=authPending?"Connecting…":connected?"OpenRouter ✓":"OpenRouter · Sign in";
+ const connected=Boolean(keyValue());
+ $("openrouter-login").textContent=authPending?"Connecting…":connected?"Sign out":"Sign in with OpenRouter";
  $("openrouter-login").setAttribute("aria-label",connected?"Disconnect OpenRouter":"Sign in to OpenRouter");
  $("openrouter-login").setAttribute("aria-pressed",String(connected));
  $("openrouter-login").disabled=authPending||busy;
- $("settings-openrouter-login").textContent=authPending?"Connecting…":connected?"Disconnect OpenRouter account":"Sign in to OpenRouter";
- $("settings-openrouter-login").disabled=authPending||busy;
+ $("account-status").textContent=connected?"Signed in":authPending?"Authorizing":"Signed out";
  $("account-connection-state").textContent=connected?"Connected":authPending?"Authorizing":"Not connected";
- $("manual-access").hidden=connected;
- $("providers-open").textContent="Settings";
- $("chatgpt-login").textContent=chatgptAccount.connected?"Disconnect local plan":localAccountRuntime?"Sign in to local plan":"Local plan access";
- $("chatgpt-login").setAttribute("aria-pressed",String(chatgptAccount.connected));
- $("chatgpt-login").disabled=busy||authPending;
- $("openrouter-manual").hidden=connected;
- $("code-recovery").hidden=connected;
- $("prepare-code").disabled=authPending||busy;
- $("exchange-code").disabled=authPending||busy;
+ $("account-note").textContent=connected?"All eligible free models · one account":"One account. All eligible free models.";
  $("openrouter-manage").hidden=!connected;
- if(connected){$("key").hidden=true;$("key").value="";$("openrouter-manual").setAttribute("aria-expanded","false");}
+ $("search").disabled=authPending||busy;
 }
 function disconnect(){
  signedKey="";signedUntil=0;clearTimeout(authTimer);authTimer=null;authUI();
  $("progress").textContent="OpenRouter disconnected locally. Revoke the generated key at OpenRouter if desired.";
  void refreshCatalog();
 }
-function clearRecovery(){recovery=null;$("auth-code").value="";$("code-controls").hidden=true;$("code-provider").removeAttribute("href");}
 async function exchangeAuthorization(code,verifier){
  const response=await fetch("https://openrouter.ai/api/v1/auth/keys",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code,code_verifier:verifier,code_challenge_method:"S256"}),credentials:"omit",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(15000)});
  if(!response.ok)throw Error("Exchange failed");const data=await response.json();if(typeof data.key!=="string"||!data.key.trim()||data.key.length>1024)throw Error("Invalid key");
  const check=await fetch("https://openrouter.ai/api/v1/key",{headers:{Authorization:"Bearer "+data.key},credentials:"omit",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(15000)});
  if(!check.ok||!(await check.json()).data)throw Error("Credential verification failed");
- signedKey=data.key;signedUntil=Date.now()+3600000;clearTimeout(authTimer);authTimer=setTimeout(disconnect,3600000);clearRecovery();
+ signedKey=data.key;signedUntil=Date.now()+3600000;clearTimeout(authTimer);authTimer=setTimeout(disconnect,3600000);
  $("progress").textContent="OpenRouter connected · free-only routing enforced.";
 }
 async function signIn(){
  if(busy||authPending)return;
  if(signedKey&&Date.now()<signedUntil){disconnect();return;}
- if($("prompt").value.trim()&&!window.confirm("Sign-in redirects this tab. Your unsaved task and entered keys will be cleared. Continue?"))return;
+ if($("prompt").value.trim()&&!window.confirm("Sign-in redirects this tab. Your unsaved task will be cleared. Continue?"))return;
  try{
   authPending=true;authUI();
   const verifier=base64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -77,41 +64,16 @@ async function finishSignIn(){
  finally{authPending=false;authUI();}
 }
 $("openrouter-login").addEventListener("click",signIn);
-$("settings-openrouter-login").addEventListener("click",signIn);
-$("prepare-code").addEventListener("click",async()=>{
- if(busy||authPending||signedKey)return;
- clearRecovery();authPending=true;authUI();
- try{
-  const verifier=base64url(crypto.getRandomValues(new Uint8Array(32)));
-  const challenge=base64url(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier))));
-  const url=new URL("https://openrouter.ai/auth");
-  url.search=new URLSearchParams({code_challenge:challenge,code_challenge_method:"S256",key_label:"Model Gateway (free-only routing)",expiration:"1-hour"}).toString();
-  recovery={verifier,created:Date.now()};$("code-provider").href=url.href;$("code-controls").hidden=false;$("code-status").textContent="";
- }catch{$("progress").textContent="Unable to prepare sign-in recovery.";}
- finally{authPending=false;authUI();}
-});
-$("exchange-code").addEventListener("click",async()=>{
- if(busy||authPending||signedKey)return;
- const code=$("auth-code").value.trim(),pending=recovery;
- if(!pending||Date.now()-pending.created>600000||!code||code.length>2048){$("code-status").textContent="Enter a valid one-time code before it expires, or prepare a new authorization.";return;}
- clearRecovery();authPending=true;authUI();
- try{await exchangeAuthorization(code,pending.verifier);$("provider-picker").close();}
- catch{$("progress").textContent="Authorization was not accepted. Prepare a new sign-in code.";$("code-recovery").open=true;$("code-controls").hidden=false;$("code-provider").removeAttribute("href");$("code-status").textContent="Authorization failed. Prepare a new code.";}
- finally{authPending=false;authUI();void refreshCatalog();}
-});
-$("openrouter-manual").addEventListener("click",()=>{const field=$("key");field.hidden=!field.hidden;$("openrouter-manual").setAttribute("aria-expanded",String(!field.hidden));if(!field.hidden)field.focus();else{field.value="";void refreshCatalog();}});
 
 const text=(tag,value,cls)=>{const el=document.createElement(tag);el.textContent=String(value??"Unavailable");if(cls)el.className=cls;return el;};
 const mode=()=>document.querySelector("input[name=mode]:checked").value;
 const selected=()=>Array.from($("models").querySelectorAll("input:checked"),x=>x.value);
-const session=()=>({allowTraining:$("allow-training").checked,chatgpt:{...chatgptAccount}});
+const session=()=>({allowTraining:$("allow-training").checked});
 const providerSummary=states=>Object.entries(states).map(([p,s])=>p+": "+s).join(" · ");
 function showStates(states){
- for(const p of ["openrouter","groq","gemini","aihubmix"]){
-  const el=$("state-"+p),state=p!=="openrouter"?"browser-disabled":states[p]||"not-configured";
-  el.dataset.state=state;
-  el.textContent=state==="browser-disabled"?(p==="gemini"?"OAuth setup pending":"Local runner only"):state==="listed"?(p==="openrouter"?(keyValue()?(signedKey?"Signed in · free routes":"Key entered · free routes"):"Listed · sign in needed"):"Listed · free candidate"):state==="not-configured"?"Not configured":state==="no-eligible-models"?"No eligible models":state==="discovering"?"Discovering":"Unavailable";
- }
+ const state=states.openrouter||"unavailable",el=$("state-openrouter");
+ el.dataset.state=state;
+ el.textContent=state==="listed"?(keyValue()?"Free routes listed · signed in":"Free routes listed · sign in to run"):state==="discovering"?"Discovering eligible models":state==="no-eligible-models"?"No eligible free models currently listed":"Model catalog unavailable";
 }
 function updateCount(){const ids=selected(),count=ids.length;$("selection-count").textContent=count+" / "+MAX_MODELS+" selected";$("picker-count").textContent=count+" of "+MAX_MODELS+" selected";$("model-summary").textContent=count?count+" selected":(["answer","develop"].includes(mode())?"Auto · or choose":"Choose up to 6");const names=ids.map(id=>available.find(m=>m.id===id)?.name||id);$("selected-names").textContent=names.join(" · ");$("pick-models").title=names.join(" · ");$("selected-names").hidden=!count||["deliver","automate","workflow"].includes(mode());}
 
@@ -199,7 +161,7 @@ async function refreshCatalog(){
  $("load").disabled=true;
  $("catalog-status").textContent="Discovering eligible models…";
  const active=session();
- showStates(Object.fromEntries(["openrouter","groq","gemini","aihubmix"].map(p=>[p,p==="openrouter"||(active[p]?.confirmed&&active[p]?.key)?"discovering":"not-configured"])));
+ showStates({openrouter:"discovering"});
  try{
   const found=await discoverProviders(active);
   if(generation!==discovery||busy)return;
@@ -211,8 +173,6 @@ async function refreshCatalog(){
  }finally{if(generation===discovery&&!busy){$("load").disabled=false;$("search").disabled=authPending;}}
 }
 $("load").addEventListener("click",refreshCatalog);
-for(const id of ["groq-key","gemini-key","aihubmix-key","groq-free","gemini-free","aihubmix-free"])$(id).addEventListener("change",refreshCatalog);
-$("key").addEventListener("change",refreshCatalog);
 function details(title,body){const d=document.createElement("details");d.append(text("summary",title),text("pre",body));return d;}
 function answerCard(a){
  const box=document.createElement("article");box.append(text("h3",a.requestedModel),text("p",a.status+(a.reason?" — "+a.reason:""),"note"),text("pre",a.answer??"No response returned."));
@@ -258,7 +218,7 @@ function render(r){
 }
 function showTaskError(message,action){
  const root=$("results");root.replaceChildren();const panel=document.createElement("article");panel.className="task-error";panel.setAttribute("role","alert");panel.append(text("h3","Task not completed"),text("p",message));
- if(action){const button=text("button",action==="provider"?"Connect a model provider":action==="models"?"Choose models":"Review task options","quiet");button.type="button";button.onclick=()=>{if(action==="provider")showDialog("provider-picker");else if(action==="models")$("pick-models").click();else showDialog("task-settings");};panel.append(button);}
+ if(action){const button=text("button",action==="provider"?"Sign in with OpenRouter":action==="models"?"Choose models":"Review task options","quiet");button.type="button";button.onclick=()=>{if(action==="provider")void signIn();else if(action==="models")$("pick-models").click();else showDialog("task-settings");};panel.append(button);}
  root.append(panel);root.hidden=false;$("empty-state").hidden=true;$("progress").textContent=message;
 }
 $("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();$("search").click();}});
@@ -268,9 +228,9 @@ $("search").addEventListener("click",async()=>{
  report=null;$("export").disabled=true;
  if(!p.trim()){$("results").replaceChildren();$("results").hidden=true;$("empty-state").hidden=false;$("progress").textContent="Enter a task before submitting.";return;}
  const local=["deliver","automate"].includes(m)||(m==="examine"&&!models.length);
- const authorized=id=>route(id)?.provider==="openrouter"?Boolean(keyValue()):route(id)?.provider==="chatgpt"&&active.chatgpt.connected===true&&active.chatgpt.confirmed===true;
+ const authorized=id=>route(id)?.provider==="openrouter"&&Boolean(keyValue());
  if(!local){
-  if(!keyValue()&&!(active.chatgpt.connected&&active.chatgpt.confirmed)){showTaskError("Connect OpenRouter or an authorized local model account. GitHub sign-in alone does not authorize inference.","provider");return;}
+  if(!keyValue()){showTaskError("Sign in with OpenRouter once to run any eligible free model.","provider");return;}
   if(!$("consent").checked){showTaskError("Enable the hosted processing consent checkbox, then submit again.");$("consent").focus();return;}
   if(m!=="workflow"&&models.some(id=>!authorized(id))){showTaskError("A selected model has no authorized provider. Connect its provider or change selection.","models");return;}
   if(m==="fact-check"&&models.length<2){showTaskError("Select at least two distinct models for fact checking.","models");return;}
@@ -295,7 +255,7 @@ $("search").addEventListener("click",async()=>{
    if(m==="answer"){const first=report.answers.find(a=>a.status==="answered");original=first?{prompt:p,model:first.requestedModel,answer:first.answer}:null;}
    render(report);$("export").textContent=report.schema==="model-gateway.task.v1"?"Download handoff":"Download results";$("progress").textContent=signal.aborted?"Cancelled · partial report retained":MODES.includes(m)?"Task recorded · "+report.status:report.status==="blocked-provider-policy"?"Provider policy blocked task":report.answers.every(a=>a.status==="answered")?"Responses complete · review limitations":"Incomplete responses · review errors";
  }catch(e){showTaskError(signal.aborted?"Task cancelled":e.message||"Task failed. Please retry.");}
- finally{busy=false;taskController=null;controls.forEach(([x,disabled])=>x.disabled=disabled);$("load").disabled=false;$("search").disabled=false;$("cancel").hidden=true;$("cancel").disabled=true;authUI();renderWorkflow();const local=["deliver","automate"].includes(m)||(m==="examine"&&!selected().length);if(!local){$("key").value="";for(const id of ["consent","allow-training","share-candidate","workflow-share"])$(id).checked=false;}$("export").disabled=!report;void refreshCatalog();}
+ finally{busy=false;taskController=null;controls.forEach(([x,disabled])=>x.disabled=disabled);$("load").disabled=false;$("search").disabled=false;$("cancel").hidden=true;$("cancel").disabled=true;authUI();renderWorkflow();const local=["deliver","automate"].includes(m)||(m==="examine"&&!selected().length);if(!local){for(const id of ["consent","allow-training","share-candidate","workflow-share"])$(id).checked=false;}$("export").disabled=!report;void refreshCatalog();}
 });
 $("cancel").onclick=()=>{if(taskController){taskController.abort();$("cancel").disabled=true;$("progress").textContent="Cancelling… already submitted requests may finish at the provider.";}};
 $("export").addEventListener("click",()=>{
@@ -305,64 +265,9 @@ $("export").addEventListener("click",()=>{
 });
 const showDialog=id=>{const d=$(id);if(!d.open)d.showModal();};
 $("pick-models").onclick=()=>{$("model-filter").value="";filter();showDialog("model-picker");};
-function accountInfo(title,message,docs){$("account-info-title").textContent=title;$("account-info-text").textContent=message;$("account-info-docs").href=docs;showDialog("account-info");}
 const hostedOrigin="https://model-gateway-two.vercel.app";
 const hostedRuntime=location.origin===hostedOrigin;
-let gatewaySession=false,directEnabled=false,directProvider=null;
-async function hostedRequest(path,data){
- const r=await fetch("/api/gateway/"+path,{credentials:"same-origin",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(15000),...(data===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)})});
- const result=await r.json();if(!r.ok)throw Error(result.error||"request_failed");return result;
-}
-async function refreshGateway(){
- if(!hostedRuntime)return;
- try{const h=await hostedRequest("health");directEnabled=h.inferencePilotEnabled===true;const s=await hostedRequest("session");gatewaySession=s.signedIn===true&&Number(s.expires)>Date.now();}catch{gatewaySession=false;}
- $("gateway-login").textContent=gatewaySession?"Gateway ✓":"GitHub · Sign in";
- $("gateway-login").setAttribute("aria-label",gatewaySession?"Sign out of Model Gateway":"Sign in to Model Gateway with GitHub");
- $("gateway-login").setAttribute("aria-pressed",String(gatewaySession));
-}
-$("gateway-login").onclick=async()=>{
- if(busy||authPending)return;
- if(gatewaySession&&hostedRuntime){try{await hostedRequest("logout",{});await refreshGateway();$("progress").textContent="Gateway signed out.";}catch{$("progress").textContent="Gateway sign-out failed. Retry.";}return;}
- if($("prompt").value.trim()&&!confirm("Sign-in redirects this tab and clears the unsaved task. Continue?"))return;
- location.assign(hostedOrigin+"/api/gateway/login");
-};
-$("api-open").onclick=()=>{showDialog("api-picker");void refreshGateway();};
-$("free-catalog").onclick=()=>$("pick-models").click();
-$("copilot-access").onclick=()=>{ $("copilot-access-status").textContent="SDK authorization pending"; };
-function clearDirect(){ $("direct-key").value="";$("direct-free").checked=false;$("direct-model").replaceChildren();$("direct-prompt").value="";$("direct-result").textContent="";$("direct-infer").disabled=true; }
-function directState(message){$("direct-status").textContent=message;}
-for(const b of document.querySelectorAll("[data-direct-provider]"))b.onclick=async()=>{
- clearDirect();directProvider=b.dataset.directProvider;await refreshGateway();
- $("direct-access").hidden=false;$("direct-title").textContent=directProvider==="groq"?"Groq API":"Gemini API";
- $("direct-controls").hidden=!(hostedRuntime&&gatewaySession&&directEnabled);
- directState(!hostedRuntime?"Available only on the hosted Gateway when enabled.":!directEnabled?"Hosted API pilot disabled. No credential or paid request is accepted.":!gatewaySession?"Sign in to Gateway first.":"Only operator-approved non-billable credentials are accepted. Test requests do not enter the workflow library.");
- $("direct-access").scrollIntoView({block:"nearest"});
-};
-$("direct-connect").onclick=async()=>{
- const p=directProvider,k=$("direct-key").value.trim();$("direct-key").value="";
- if(!p||!gatewaySession||!directEnabled||!k||!$("direct-free").checked){directState("Approved free account and explicit confirmation required.");return;}
- try{const a=await hostedRequest("connect",{provider:p,key:k,confirmNonBillable:true});if(p!==directProvider)return;$("direct-model").replaceChildren(...a.models.map(m=>option(m)));$("direct-infer").disabled=!a.models.length;directState("Credential accepted; inference not yet verified.");}catch(e){directState("Authorization rejected: "+e.message);}
-};
-$("direct-disconnect").onclick=async()=>{try{await hostedRequest("disconnect",{provider:directProvider});clearDirect();directState("API disconnected.");}catch(e){directState("Disconnect failed: "+e.message);}};
-$("direct-infer").onclick=async()=>{
- const prompt=$("direct-prompt").value.trim(),model=$("direct-model").value;if(!prompt||!model||!$("direct-free").checked)return;
- $("direct-infer").disabled=true;$("direct-result").textContent="Running approved API test…";
- try{const a=await hostedRequest("infer",{provider:directProvider,model,prompt,consent:true});$("direct-result").textContent=a.model+": "+a.answer;directState("Test response received; billing and production acceptance still require verification.");}catch(e){$("direct-result").textContent="Request failed: "+e.message;}finally{$("direct-infer").disabled=false;}
-};
-$("api-picker").addEventListener("close",()=>{$("direct-key").value="";$("direct-free").checked=false;});
-async function accountRequest(path,body){const opts=body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)};const response=await fetch(LOCAL_ACCOUNT_API+path,{...opts,credentials:"same-origin",cache:"no-store",redirect:"error"});if(!response.ok)throw Error("Account request failed");return response.json();}
-async function refreshAccount(){if(!localAccountRuntime)return;try{chatgptAccount=await accountRequest("/status");}catch{chatgptAccount={connected:false,confirmed:false};}authUI();if(chatgptAccount.message)$("progress").textContent=chatgptAccount.message;$("account-note").textContent=chatgptAccount.connected?"ChatGPT plan authorized · other free routes via OpenRouter.":"Model search is not account sign-in.";}
-$("chatgpt-login").onclick=async()=>{
- if(!localAccountRuntime){$("chatgpt-login-status").textContent="Hosted subscription authorization pending; API billing separate.";return;}
- if(busy||authPending)return;
- try{
-  if(chatgptAccount.connected){await accountRequest("/disconnect",{});await refreshAccount();await refreshCatalog();return;}
-  if(!confirm("Use your existing ChatGPT plan or already-purchased credits only. Check ChatGPT usage settings and confirm no automatic credit purchases or paid overage are enabled. Continue?"))return;
-  const result=await accountRequest("/start",{confirmed:true});
-  const u=new URL(result.url);if(u.origin!=="https://auth.openai.com"||u.pathname!=="/api/accounts/authorize")throw Error("Invalid authorization URL");
-  location.assign(u.href);
- }catch{$("progress").textContent="ChatGPT connection not established. Try the local sign-in again.";}
-};
+$("free-catalog").onclick=()=>{ $("model-filter").value="";filter();showDialog("model-picker"); };
 $("providers-open").onclick=()=>showDialog("provider-picker");
 $("settings-open").onclick=()=>showDialog("task-settings");
 document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>$(b.dataset.close).close());
@@ -408,5 +313,5 @@ $("bug-download").onclick=()=>{
 
 setMode();
 authUI();
-window.addEventListener("pageshow",e=>{if(e.persisted){authPending=false;authUI();void finishSignIn().finally(async()=>{await refreshAccount();await refreshGateway();await refreshCatalog();});}});
-void finishSignIn().finally(async()=>{await refreshAccount();await Promise.all([refreshGateway(),refreshCatalog()]);});
+window.addEventListener("pageshow",e=>{if(e.persisted){authPending=false;authUI();void finishSignIn().finally(refreshCatalog);}});
+void finishSignIn().finally(refreshCatalog);

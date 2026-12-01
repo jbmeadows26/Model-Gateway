@@ -119,3 +119,9 @@ dialog{padding:0;border:1px solid var(--line);border-radius:14px;background:var(
 .task-error h3{color:#ffd1a7;margin-bottom:4px}
 .task-error button{min-height:44px;margin-top:6px}
 @media(max-width:720px){#bug-picker .dialog-shell{height:min(95dvh,740px);max-height:95dvh}}
+
+/* Unified sign-in: one access action, live model library, no provider directory. */
+.account-grid.unified-access{grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) minmax(0,.8fr);gap:8px;align-items:center;grid-auto-rows:auto;margin:4px 0}
+.unified-copy{min-width:0;display:flex;flex-direction:column;justify-content:center;gap:2px}.unified-copy strong{font-size:12px;line-height:1.2}.unified-copy .account-note{font-size:11px;margin:0}
+.account-grid.unified-access .account-choice{font-size:12px}
+@media(max-width:720px){.account-grid.unified-access{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,.8fr);gap:4px}.account-grid.unified-access .account-choice{font-size:11px}.unified-copy strong{font-size:11px}.unified-copy .account-note{font-size:10px}}

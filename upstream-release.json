@@ -2,13 +2,13 @@
   "schema": "ea.standalone-gateway-release.v1",
   "upstream": "jbmeadows26/Power-Atlas",
   "sourceCommit": "d0b92e006a443e2001eb8cb1d1e0787636621c5a",
-  "transformation": "Remove consumer redirects; expose eligible free-model routes and actual local ChatGPT subscription adapter; strengthen primary viewport tests. Reserve short landscape action row. Issue 16: compact fixed navigation, explicit account vs catalog access, versioned CSS and application entry, regression tests. Account settings now prioritize live OpenRouter authorization and code recovery, with manual keys collapsed and verified status mirrored. Separate account sign-in from API/SDK access; hosted GitHub session action and guarded direct API pilot panel. Developer workspace: inline workflow routing, planned stages, evidence-first results, and compact visual hierarchy. Private report submission with durable receipt; prompt preflight, visible errors and authorized automatic free selection.",
+  "transformation": "Remove consumer redirects; expose eligible free-model routes and actual local ChatGPT subscription adapter; strengthen primary viewport tests. Reserve short landscape action row. Issue 16: compact fixed navigation, explicit account vs catalog access, versioned CSS and application entry, regression tests. Account settings now prioritize live OpenRouter authorization and code recovery, with manual keys collapsed and verified status mirrored. Separate account sign-in from API/SDK access; hosted GitHub session action and guarded direct API pilot panel. Developer workspace: inline workflow routing, planned stages, evidence-first results, and compact visual hierarchy. Private report submission with durable receipt; prompt preflight, visible errors and authorized automatic free selection. Single OpenRouter PKCE login for the public browser workspace; no manual credentials or individual provider account controls.",
   "assets": {
-    "index.html": "079668077c3c62044e3f6b5884cc7c0349d1fcb1eeac296ff7fa58c4cb2a8cdd",
-    "style.css": "8106cbeb7195416e22b268d522b4fbcc31678e953f771d0fecbb317552c12629",
+    "index.html": "5c728afe86b647f0b0e2042532bc3b8c47c9825bc9286d64427f2b1e4855c944",
+    "style.css": "16d4882df36c91231cf47c84fc4bde9f13f1bc811bf68d9f24ea2cd0a77a38c9",
     "engine.mjs": "6074283a47473e57fdff71f9e9c95cd3f14664a785ecb61b83c1755e4a7042d6",
-    "app.mjs": "12043ee0ac868a7f4679caac3d467dd7a2c2f678c81c7b4911bfeb1737b63889",
+    "app.mjs": "07f423e950c865686bdfc562e05e80c00ad6d272b93cd8c1141745d0105db2e9",
     "orchestrator.mjs": "7b2ff3b02be3faa2b6063d5b791cfe2ea1669d491cf2cc2fb1e13cdb7f1b9a67"
   },
-  "downstreamBase": "03ca74a35807f30df9aa305000eab3951854b14c"
+  "downstreamBase": "2dc802103ff7f76becdf2d32a529e6eb95b48d78"
 }
