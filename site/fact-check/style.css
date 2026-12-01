@@ -162,3 +162,17 @@ dialog{padding:0;border:1px solid var(--line);border-radius:14px;background:var(
 #quick-model-picker .selected-model:last-child{border-bottom:0}
 #workflow-preset{width:100%;min-height:44px}
 @media(max-width:720px){#quick-model-picker{margin:auto;max-height:85dvh}#quick-model-picker .dialog-shell{max-height:84dvh}}
+
+/* One model menu: complete inventory and selected models, no separate library button. */
+.account-grid.unified-access{grid-template-columns:minmax(0,1.15fr) minmax(0,1.15fr) minmax(0,.65fr)}
+.inventory-total{font-size:11px;text-align:right;color:var(--muted);overflow-wrap:anywhere}
+#model-picker{width:min(480px,calc(100vw - 16px));max-width:calc(100vw - 16px);max-height:90dvh}
+#model-picker .dialog-shell{max-height:89dvh}
+#model-picker .dialog-body{gap:8px}
+.catalog-tools{display:flex;align-items:center;gap:6px}.catalog-tools input{flex:1;min-width:0}.catalog-tools button{min-width:44px;min-height:44px}
+#models .catalog-model{display:flex;align-items:center;gap:8px;min-height:48px;padding:8px;border:1px solid var(--line);border-radius:6px;min-width:0}
+#models .catalog-model[hidden]{display:none!important}.catalog-copy{display:flex;flex-direction:column;min-width:0;flex:1;gap:3px}.catalog-name{overflow-wrap:anywhere;font-size:13px}.catalog-copy small{font-size:11px}
+.catalog-open{display:inline-flex;min-height:44px;align-items:center;justify-content:center;padding:4px 8px;flex:none;font-size:12px;color:var(--focus)}
+#picker-collections .collection-choice[aria-pressed=true]{border-color:var(--focus)}
+#model-picker .model-marks{flex-wrap:wrap}.collection-choice small{font-size:10px}
+@media(max-width:720px){.account-grid.unified-access{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) minmax(0,.65fr)}#model-picker{max-height:94dvh}#model-picker .dialog-shell{max-height:93dvh}}

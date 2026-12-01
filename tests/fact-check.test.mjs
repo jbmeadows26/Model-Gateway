@@ -163,3 +163,12 @@ test("OpenRouter denies training routes by default, opt-in is explicit",async()=
  await ask(models[0],[{role:"user",content:"x"}],"key",async(url,opt)=>{assert.equal(JSON.parse(opt.body).provider.data_collection,expected);return reply(models[0],"answer");},1200,session);
  }
 });
+
+// Complete inventory is not an inference authorization. Paid and other modalities never enter the free route.
+test("full OpenRouter inventory separates discoverability from free execution",async()=>{
+ const {catalogInventory,catalog,route}=await import("../site/fact-check/engine.mjs");
+ const arch={input_modalities:["text"],output_modalities:["text"]};
+ const rows=[{id:"example/free:free",name:"Free",pricing:{prompt:"0",completion:"0"},architecture:arch},{id:"example/paid",name:"Paid",pricing:{prompt:"0.01",completion:"0.02"},architecture:arch},{id:"example/image",name:"Image",pricing:{prompt:"0",completion:"0"},architecture:{input_modalities:["text"],output_modalities:["image"]}},{id:"example/unknown",name:"Unknown",architecture:arch}];
+ const fetcher=async(url)=>Response.json({data:rows});
+ const inventory=await catalogInventory(fetcher);assert.equal(inventory.length,4);assert.deepEqual(inventory.filter(m=>m.freeRunnable).map(m=>m.id),["example/free:free"]);assert.equal(inventory.find(m=>m.id==="example/paid").access,"paid");assert.equal(inventory.find(m=>m.id==="example/image").access,"unsupported-modality");assert.equal(inventory.find(m=>m.id==="example/unknown").access,"pricing-unknown");assert.deepEqual((await catalog(fetcher)).map(m=>m.id),["example/free:free"]);assert.equal(route("example/paid"),null);
+});
