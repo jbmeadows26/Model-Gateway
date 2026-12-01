@@ -60,7 +60,7 @@ function checkedAttachment(provider,approval,attachment){
  const {mimeType,data}=attachment;
  const allowed=["image/png","image/jpeg","image/webp","application/pdf"];
  if(!allowed.includes(mimeType)||!Array.isArray(approval?.attachmentMimeTypes)||!approval.attachmentMimeTypes.includes(mimeType)||!cleanEvidence(approval.multimodalEvidenceRef))fail("multimodal_approval_required");
- if(typeof data!=="string"||data.length>1398104||! /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(data))fail("invalid_attachment");
+ if(typeof data!=="string"||data.length>1398104||data.length%4!==0||! /^[A-Za-z0-9+/]*={0,2}$/.test(data))fail("invalid_attachment");
  const bytes=Buffer.from(data,"base64");
  if(!bytes.length||bytes.length>1048576||bytes.toString("base64")!==data)fail("invalid_attachment");
  const signature=mimeType==="image/png"?bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):mimeType==="image/jpeg"?bytes.subarray(0,3).equals(Buffer.from([255,216,255])):mimeType==="image/webp"?bytes.subarray(0,4).toString()==="RIFF"&&bytes.subarray(8,12).toString()==="WEBP":bytes.subarray(0,5).toString()==="%PDF-";
