@@ -6,14 +6,14 @@
     "verifiedRequiresRealAccount": true
   },
   "gatewayIdentity": {
-    "status": "not-implemented",
-    "design": "Single OpenRouter PKCE authorization is the browser access boundary; no separate Gateway identity or provider-account linking required. Browser-only short-lived authorization, not a durable identity principal. Local/CI integrations remain separate."
+    "status": "partial",
+    "design": "Hosted first-party Gateway identity via GitHub OAuth PKCE and server-held session. Hosted browser uses approved native text routes without OpenRouter authentication. Static GitHub Pages remains a legacy noncommercial rollback/demo path. Real GitHub OAuth registration, deployment, live mobile/desktop sign-in and independent provider authorization remain unverified."
   },
   "providers": [
     {
       "id": "openrouter",
       "status": "implemented-unverified",
-      "blocker": "Unified browser PKCE login implemented; real iOS and desktop account authorization/inference not independently verified.",
+      "blocker": "Legacy Pages/CLI integration only; held outside hosted first-party route. Commercial permission and real authorization/inference remain unverified.",
       "source": "https://openrouter.ai/docs/guides/overview/auth/oauth",
       "evidence": []
     },
