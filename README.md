@@ -51,3 +51,6 @@ Monetize orchestration, verification, workflows, collaboration and enterprise co
 
 ## Architecture reference register
 See [Architecture and competitive reference register](governance/ARCHITECTURE-REFERENCES.md) and [private native workflow checkpoint configuration](backend/README.md#private-native-workflow-checkpoints-opt-in-local-operator). Proposed capabilities are not deployed claims.
+
+## Local agent interoperability
+See [local MCP/A2A interoperability and permission policy](governance/AGENT-INTEROPERABILITY.md). These adapters are explicitly enabled local development tools; not hosted agent services or production interoperability certification.

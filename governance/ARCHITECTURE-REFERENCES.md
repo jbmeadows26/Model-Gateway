@@ -9,7 +9,7 @@ User-provided references, 2026-12-01. These are design inputs, not approved paid
 | [UiPath](https://www.uipath.com) | Reusable workflows, human intervention, auditability | Templates exist; visual editor and governed handoffs remain |
 | [AWS Bedrock AgentCore](https://aws.amazon.com/bedrock/agentcore/) | Agent identity, tools, observability, evaluations | Existing scoped automation identity; granular agent/tool policies and traces remain |
 | [Google Vertex AI / agent platform](https://cloud.google.com/vertex-ai), [ADK](https://google.github.io/adk-docs/) | Agent Studio, SDK, interoperability and evaluation | Research interoperability and test harnesses; version/branding needs validation |
-| [IBM watsonx Orchestrate](https://www.ibm.com/products/watsonx-orchestrate) | Governance, centralized orchestration and agent lifecycle | Enterprise policy and permissions candidate |
+| [IBM watsonx Orchestrate](https://www.ibm.com/products/watsonx-orchestrate) | Governance, centralized orchestration and agent lifecycle | Local agent capability allowlist, expiry, bounded calls and content-free audit; enterprise policy and permissions remain candidates |
 | [OpenRouter](https://openrouter.ai), [Requesty](https://www.requesty.ai/), [Portkey](https://portkey.ai/), [LiteLLM](https://docs.litellm.ai/) | Unified interfaces, catalog adapters, fallback, observability | Existing registry, native adapters and bounded failover; evaluate licenses and actual authorization |
 | [Cloudflare AI Gateway](https://developers.cloudflare.com/ai-gateway/) | Rate limiting, caching, gateway telemetry | Competitive reference only; no adoption authorized |
 | [Martian](https://gateway-docs.withmartian.com/), [Unify.ai](https://unify.ai/) | Quality-aware routing and benchmarking | Scoped exact-output benchmark runner, time-bounded operator-reviewed exact-route evidence and per-run performance coverage; live benchmark and cost verification remain |
@@ -22,7 +22,7 @@ User-provided references, 2026-12-01. These are design inputs, not approved paid
 2. P0 access: verify live nonbillable routes and commercial permission, model inventory versus actually callable models, independent provider authorization; no bypasses or silent fallback.
 3. P1 orchestration: conditional graphs, typed stage results, independent validation and approval gates, bounded revision loops, reusable templates and project-scoped context. Do not treat a model's critique as verification.
 4. P1 routing and AgentOps: bounded native benchmark runner and private per-run outcome/time/token coverage implemented; independently verified task success, live performance and actual cost remain. Quality threshold before optimizing cost per verified task. Report missing costs as unknown; no cost/quality rankings from names alone.
-5. P2 interoperability: MCP/A2A and developer SDK with capability-specific allowlists, untrusted tool output, tenant separation and least privilege; only separately approved integrations.
+5. P2 interoperability: local read-only MCP stdio and A2A direct-message pilot with explicit capability allowlist, expiry and bounded calls; remote adapters, developer SDK, tenant separation and independently verified interoperability remain.
 6. P2 governance: agent identity, per-tool permissions, approvals, redacted traces, retention/export/delete and team policy. Keep the UI compact and disclose advanced controls progressively.
 
 ## Acceptance
