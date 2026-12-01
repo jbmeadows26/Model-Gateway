@@ -170,7 +170,7 @@ export function makeHandler({store,env,fetcher=fetch,now=Date.now}){
    if(req.method!=="POST")fail(404,"not_found");
    const data=await body(req),p=data?.provider;if(!Object.hasOwn(providers,p))fail(400,"unsupported_provider");
    if(path==="disconnect"){await store.remove(credentialRef(p));return json({provider:p,connected:false});}
-   if(env.GATEWAY_DIRECT_PILOT!=="true")fail(503,"direct_pilot_disabled");
+   if(env.GATEWAY_DIRECT_PILOT!=="true"||env.GATEWAY_ACCOUNT_LIMITS_ENABLED==="true")fail(503,"direct_pilot_disabled");
    let approvals;try{approvals=JSON.parse(env.GATEWAY_FREE_APPROVALS||"{}");}catch{fail(503,"approval_config_invalid");}
    const approved=key=>{const a=approvals[session.subject]?.[p];return a&&a.expires>now()&&typeof key==="string"&&key.length<=512&&key.length>=16&&equal(a.keySha256,hash(key));};
    const ref=credentialRef(p),aad=session.subject+":"+hash(sid)+":"+p;

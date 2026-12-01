@@ -36,7 +36,10 @@ jobs:
           node --check netlify/functions/gateway.mjs
           node --test tests/fact-check.test.mjs tests/orchestrator.test.mjs tests/gateway-task.test.mjs tests/local-chatgpt.test.mjs tests/production-observation.test.mjs tests/acceptance.test.mjs tests/backend.test.mjs tests/neon-store.test.mjs
       - name: Validate authentication acceptance registry
-        run: node scripts/validate-acceptance.mjs
+        run: |
+          node scripts/validate-acceptance.mjs
+          node scripts/validate-launch.mjs
+          node --test tests/launch-readiness.test.mjs
       - name: Install browser QA dependencies
         run: |
           npm install --no-save --package-lock=false playwright@1.51.1

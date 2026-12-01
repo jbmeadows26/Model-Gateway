@@ -1,0 +1,281 @@
+{
+  "schema": "gateway.launch-acceptance.v1",
+  "policy": {
+    "paidFallback": false,
+    "paymentCollection": false,
+    "fixtureIsLiveEvidence": false,
+    "freeFirst": true
+  },
+  "gates": [
+    {
+      "id": "native-text-openai",
+      "status": "implemented-unverified",
+      "required": [
+        "commercial-permission",
+        "nonbillable-enforcement",
+        "live-inference",
+        "revocation"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "native-text-anthropic",
+      "status": "implemented-unverified",
+      "required": [
+        "commercial-permission",
+        "nonbillable-enforcement",
+        "live-inference",
+        "revocation"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "native-text-gemini",
+      "status": "implemented-unverified",
+      "required": [
+        "commercial-permission",
+        "nonbillable-enforcement",
+        "live-inference",
+        "revocation"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "native-text-deepseek",
+      "status": "implemented-unverified",
+      "required": [
+        "commercial-permission",
+        "nonbillable-enforcement",
+        "live-inference",
+        "revocation"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "native-text-groq",
+      "status": "implemented-unverified",
+      "required": [
+        "commercial-permission",
+        "nonbillable-enforcement",
+        "live-inference",
+        "revocation"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "native-text-mistral",
+      "status": "implemented-unverified",
+      "required": [
+        "commercial-permission",
+        "nonbillable-enforcement",
+        "live-inference",
+        "revocation"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "native-text-xai",
+      "status": "implemented-unverified",
+      "required": [
+        "commercial-permission",
+        "nonbillable-enforcement",
+        "live-inference",
+        "revocation"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "native-text-cerebras",
+      "status": "implemented-unverified",
+      "required": [
+        "commercial-permission",
+        "nonbillable-enforcement",
+        "live-inference",
+        "revocation"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "native-text-together",
+      "status": "implemented-unverified",
+      "required": [
+        "commercial-permission",
+        "nonbillable-enforcement",
+        "live-inference",
+        "revocation"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "native-text-fireworks",
+      "status": "implemented-unverified",
+      "required": [
+        "commercial-permission",
+        "nonbillable-enforcement",
+        "live-inference",
+        "revocation"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "media-image-openai",
+      "status": "implemented-unverified",
+      "required": [
+        "commercial-permission",
+        "nonbillable-enforcement",
+        "live-inference",
+        "artifact-validation",
+        "revocation"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "media-audio-openai",
+      "status": "implemented-unverified",
+      "required": [
+        "commercial-permission",
+        "nonbillable-enforcement",
+        "live-inference",
+        "artifact-validation",
+        "revocation"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "media-video-xai",
+      "status": "implemented-unverified",
+      "required": [
+        "commercial-permission",
+        "nonbillable-enforcement",
+        "live-inference",
+        "artifact-validation",
+        "revocation"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "media-attachment-gemini",
+      "status": "implemented-unverified",
+      "required": [
+        "commercial-permission",
+        "nonbillable-enforcement",
+        "live-inference",
+        "artifact-validation",
+        "revocation"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "github-identity",
+      "status": "implemented-unverified",
+      "required": [
+        "live-login",
+        "mobile-device",
+        "revocation"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "browser-local",
+      "status": "implemented-unverified",
+      "required": [
+        "independent-verification",
+        "production-release"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "automation",
+      "status": "implemented-unverified",
+      "required": [
+        "independent-verification",
+        "production-release"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "reviewed-delivery",
+      "status": "implemented-unverified",
+      "required": [
+        "independent-verification",
+        "production-release"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "account-meter",
+      "status": "implemented-unverified",
+      "required": [
+        "independent-verification",
+        "production-release"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "production-security",
+      "status": "blocked",
+      "required": [
+        "independent-verification",
+        "production-release"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "device-compatibility",
+      "status": "blocked",
+      "required": [
+        "independent-verification",
+        "production-release"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "commercial-hosting",
+      "status": "blocked",
+      "required": [
+        "commercial-permission",
+        "hosting-plan"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "billing",
+      "status": "blocked",
+      "required": [
+        "commercial-hosting",
+        "payment-provider",
+        "user-approval",
+        "webhook-security",
+        "refunds-tax"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "privacy-terms",
+      "status": "blocked",
+      "required": [
+        "independent-verification",
+        "production-release"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "team-authorization",
+      "status": "blocked",
+      "required": [
+        "independent-verification",
+        "production-release"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "real-user-observability",
+      "status": "blocked",
+      "required": [
+        "independent-verification",
+        "production-release"
+      ],
+      "evidence": []
+    }
+  ]
+}

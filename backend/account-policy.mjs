@@ -46,5 +46,5 @@ export async function accountSummary({session,env,store,clock=Date.now}){
 }
 export function configurationStatus(env){
  const vault=typeof env.GATEWAY_VAULT_KEY==="string"&&Buffer.from(env.GATEWAY_VAULT_KEY,"base64").length===32;
- return {identityConfigured:Boolean(env.GITHUB_CLIENT_ID&&env.GITHUB_CLIENT_SECRET&&vault),nativeTextEnabled:env.GATEWAY_NATIVE_TEXT_ENABLED==="true",nativeMediaEnabled:env.GATEWAY_NATIVE_MEDIA_ENABLED==="true",accountLimitsEnabled:env.GATEWAY_ACCOUNT_LIMITS_ENABLED==="true",billingEnabled:false,commercialLaunchApproved:false,legacyPilotEnabled:env.GATEWAY_DIRECT_PILOT==="true",release:/^[a-f0-9]{40}$/.test(env.VERCEL_GIT_COMMIT_SHA||"")?env.VERCEL_GIT_COMMIT_SHA:null};
+ return {identityConfigured:Boolean(env.GITHUB_CLIENT_ID&&env.GITHUB_CLIENT_SECRET&&vault),nativeTextEnabled:env.GATEWAY_NATIVE_TEXT_ENABLED==="true",nativeMediaEnabled:env.GATEWAY_NATIVE_MEDIA_ENABLED==="true",accountLimitsEnabled:env.GATEWAY_ACCOUNT_LIMITS_ENABLED==="true",billingEnabled:false,commercialLaunchApproved:false,legacyPilotEnabled:env.GATEWAY_DIRECT_PILOT==="true"&&env.GATEWAY_ACCOUNT_LIMITS_ENABLED!=="true",release:/^[a-f0-9]{40}$/.test(env.VERCEL_GIT_COMMIT_SHA||"")?env.VERCEL_GIT_COMMIT_SHA:null};
 }

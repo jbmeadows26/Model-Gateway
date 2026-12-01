@@ -84,3 +84,20 @@ test("native endpoints use only authenticated account approvals and do not expos
  const answer=await post({provider:"openai",model:a.model,prompt:"hello",consent:true});assert.equal(answer.status,200);assert.equal((await answer.json()).answer,"Native fixture");
  await f.req("logout",{method:"POST",cookie});assert.equal((await post({provider:"openai",model:a.model,prompt:"hello",consent:true})).status,401);
 });
+
+test("account summary is authenticated, server-owned, and billing remains disabled",async()=>{
+ const f=fixture();
+ assert.equal((await f.req("native/account")).status,401);
+ const {cookie}=await f.login();
+ const r=await f.req("native/account",{cookie});
+ assert.equal(r.status,200);const a=await r.json();
+ assert.equal(a.tier,"free");assert.equal(a.billingEnabled,false);assert.equal(a.limitsEnabled,false);
+ assert.equal((await f.req("native/account",{cookie,source:"https://evil.example"})).status,403);
+ assert.equal((await f.req("native/account",{cookie,method:"POST",data:{tier:"enterprise"}})).status,405);
+ f.env.GATEWAY_ACCOUNT_LIMITS_ENABLED="true";
+ assert.equal((await f.req("native/account",{cookie})).status,503);
+ const before=f.calls.length;
+ assert.equal((await f.req("connect",{method:"POST",cookie,data:{provider:"groq",key,confirmNonBillable:true}})).status,503);
+ assert.equal(f.calls.length,before);
+ await f.req("logout",{method:"POST",cookie});assert.equal((await f.req("native/account",{cookie})).status,401);
+});

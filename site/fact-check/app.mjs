@@ -1,7 +1,7 @@
 import {catalogInventory,discoverProviders,run,route,MAX_MODELS,nativeInventory,rankModels,analyzeAttachment,localAvailability,runLocalPrompt,mediaInventory,generateMedia,pollMedia} from "./engine.mjs";
 import {MODES,orchestrate,handoff,workflowDefaults,WORKFLOW_ROLES,inspect} from "./orchestrator.mjs";
 const $=id=>document.getElementById(id);
-let mediaRows=[],mediaJob=null,mediaArtifact=null;
+let mediaRows=[],mediaJob=null,mediaArtifact=null,accountRequest=0;
 let nativeRows=[],nativeAccount=false,gatewaySignedIn=false,gatewayIdentityState="checking";
 let available=[], inventory=[], independentState="not checked", activeCollection="compare", restoreModels=[], report=null, original=null, busy=false, discovery=0;
 let signedKey="",signedUntil=0,authTimer=null,authPending=false,taskController=null,queryAuto=true;
@@ -403,8 +403,23 @@ const hostedOrigin="https://model-gateway-two.vercel.app";
 const hostedRuntime=location.origin===hostedOrigin;
 
 function clearMedia(){
+ accountRequest++;$("account-entitlement").textContent="Sign in to view your Gateway account.";
  mediaRows=[];mediaJob=null;mediaArtifact=null;
  if($("media-model")){$("media-model").replaceChildren(option("","No approved routes"));$("media-start").disabled=true;$("media-poll").hidden=true;$("media-download").hidden=true;$("media-status").textContent="";}
+}
+async function refreshAccount(){
+ const el=$("account-entitlement"),requestId=++accountRequest;
+ if(!hostedRuntime||!gatewaySignedIn){el.textContent=hostedRuntime?"Sign in to view your Gateway account.":"Account entitlements are available only in the hosted Gateway.";return;}
+ el.textContent="Checking account…";
+ try{
+  const res=await fetch("/api/gateway/native/account",{credentials:"same-origin",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(8000)});
+  if(!res.ok)throw Error("unavailable");
+  const data=await res.json();
+  if(requestId!==accountRequest||!gatewaySignedIn)return;
+  if(!["free","pro","teams","enterprise"].includes(data.tier)||data.billingEnabled!==false||!["preview","operator-pilot"].includes(data.grant))throw Error("invalid");
+  const details=data.limitsEnabled&&data.usage?["text","media"].map(k=>{const x=data.usage[k];if(!Number.isSafeInteger(x?.reserved)||!Number.isSafeInteger(x?.limit))throw Error("invalid");return k+" "+x.reserved+"/"+x.limit+" reserved";}).join(" · "):"Account daily meter not enabled";
+  el.textContent=data.tier.toUpperCase()+" · "+(data.grant==="operator-pilot"?"Operator pilot, not a paid subscription":"Free preview")+" · "+details+". No payment collection. Provider approval is separate.";
+ }catch{if(requestId===accountRequest)el.textContent="Account usage unavailable. No subscription or provider access inferred.";}
 }
 async function refreshMedia(){
  if(!hostedRuntime||!gatewaySignedIn){clearMedia();return;}
@@ -413,11 +428,11 @@ async function refreshMedia(){
   if(!gatewaySignedIn)return;
   mediaRows=rows;const select=$("media-model"),prior=select.value;
   select.replaceChildren(option("","Choose approved media route"));
-  rows.forEach((r,i)=>select.append(option(String(i),r.kind+" · "+r.model+" · "+r.provider)));
+  rows.forEach(r=>select.append(option(r.kind+"::"+r.provider+"::"+r.model,r.kind+" · "+r.model+" · "+r.provider)));
   if([...select.options].some(x=>x.value===prior))select.value=prior;
   $("media-start").disabled=busy||!select.value;
   if(!rows.length)$("media-status").textContent="No separately approved generation routes.";
- }catch{$("media-status").textContent="Media inventory unavailable.";}
+ }catch{mediaRows=[];$("media-model").replaceChildren(option("","Inventory unavailable"));$("media-start").disabled=true;$("media-status").textContent="Media inventory unavailable.";}
 }
 function displayMedia(result,route){
  const status=$("media-status");mediaArtifact=null;
@@ -434,13 +449,14 @@ function displayMedia(result,route){
 }
 async function mediaAction(poll){
  if(busy||!gatewaySignedIn)return;
- const val=$("media-model").value,route=poll?mediaJob?.route:val===""?null:mediaRows[Number(val)];
+ if(!poll&&mediaJob){$("media-status").textContent="Check the pending video job before submitting another.";return;}
+ const val=$("media-model").value,route=poll?mediaJob?.route:val===""?null:mediaRows.find(r=>r.kind+"::"+r.provider+"::"+r.model===val);
  const prompt=$("specialist-prompt").value.trim();
  if(!route||(!poll&&(!$("media-consent").checked||!prompt||inspect(prompt).findings.some(f=>f.rule==="possible-secret")))){$("media-status").textContent="Choose an approved route, enter a non-sensitive prompt and grant consent.";return;}
  busy=true;authUI();$("media-start").disabled=true;$("media-poll").disabled=true;$("media-status").textContent="Requesting provider…";
  try{displayMedia(poll?await pollMedia(route,mediaJob.id):await generateMedia(route,prompt,true),route);}
  catch(e){$("media-status").textContent=(e.message||"Media request failed.")+" Do not assume a submitted request was cancelled.";}
- finally{busy=false;authUI();$("media-start").disabled=!$("media-model").value;$("media-poll").disabled=false;$("media-consent").checked=false;}
+ finally{busy=false;authUI();$("media-start").disabled=!$("media-model").value;$("media-poll").disabled=false;$("media-consent").checked=false;void refreshAccount();}
 }
 $("media-model").onchange=()=>{$("media-start").disabled=busy||!$("media-model").value;};
 $("media-start").onclick=()=>mediaAction(false);
@@ -489,7 +505,7 @@ async function runSpecialist(kind){
 $("local-run").onclick=()=>runSpecialist("local");
 $("attachment-run").onclick=()=>runSpecialist("attachment");
 $("providers-open").onclick=async()=>{
- showDialog("provider-picker");refreshSpecialistControls();void refreshMedia();
+ showDialog("provider-picker");refreshSpecialistControls();void refreshMedia();void refreshAccount();
  const status=await localAvailability();
  $("local-state").textContent=status==="available"?"Local model available":status==="unavailable"?"Local model unavailable on this browser/device":"Browser model download required";
  $("local-run").disabled=status==="unavailable"||busy;
