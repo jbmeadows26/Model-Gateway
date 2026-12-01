@@ -1,10 +1,10 @@
 name: Marketing browser QA
 on:
   pull_request:
-    paths: ['marketing/**', '.github/workflows/marketing-browser-qa.yml']
+    paths: ['marketing/**', 'vercel.json', 'scripts/build-vercel-public.mjs', 'site/fact-check/**', '.github/workflows/marketing-browser-qa.yml']
   push:
     branches: [main]
-    paths: ['marketing/**', '.github/workflows/marketing-browser-qa.yml']
+    paths: ['marketing/**', 'vercel.json', 'scripts/build-vercel-public.mjs', 'site/fact-check/**', '.github/workflows/marketing-browser-qa.yml']
 permissions:
   contents: read
 jobs:
@@ -20,9 +20,13 @@ jobs:
           node-version: '24'
       - run: npm install --no-audit --no-fund
       - run: npm install --no-save --package-lock=false --no-audit --no-fund @playwright/test
-      - run: npm run build
+      - run: node ../scripts/build-vercel-public.mjs
+        env:
+          GATEWAY_SKIP_INSTALL: '1'
       - run: npx playwright install --with-deps chromium webkit
       - run: npx playwright test
+        env:
+          GATEWAY_COMBINED_QA: '1'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
