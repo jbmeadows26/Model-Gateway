@@ -28,6 +28,8 @@ jobs:
           node --check scripts/gateway-task.mjs
           node --check scripts/check-patch.mjs
           node --check scripts/local-chatgpt.mjs
+          node --check backend/model-registry.mjs
+          node --test tests/model-registry.test.mjs
           node --check backend/gateway.mjs
           node --check backend/neon-store.mjs
           node --check 'api/gateway/[...path].mjs'
