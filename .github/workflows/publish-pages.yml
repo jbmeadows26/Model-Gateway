@@ -40,7 +40,8 @@ jobs:
           node --check scripts/agent-tools.mjs
           node --check scripts/mcp-local.mjs
           node --check scripts/a2a-local.mjs
-          node --test tests/agent-interoperability.test.mjs
+          node --check scripts/project-context.mjs
+          node --test tests/agent-interoperability.test.mjs tests/project-context.test.mjs
           node --check backend/hosted-workflow.mjs
           node --test tests/hosted-workflow.test.mjs tests/performance.test.mjs
           node --check backend/gateway.mjs
