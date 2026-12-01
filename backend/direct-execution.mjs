@@ -34,13 +34,24 @@ function authorize({provider,model,prompt,subject,credential,approval,enabled,co
     approval.maxOutputTokens<maxOutputTokens||!Number.isInteger(approval.maxCallsPerHour)||
     approval.maxCallsPerHour<1||approval.maxCallsPerHour>20)fail("reviewed_nonbillable_route_required");
 }
+const knownRoles=["answer","research","develop","review","test","consolidate","documents","data"];
+function reviewedCapabilities(approval){
+ const c=approval.capabilities;
+ if(!c||!cleanEvidence(c.evidenceRef)||!Array.isArray(c.roles))return {roles:[],basis:"unknown"};
+ const roles=[...new Set(c.roles.filter(r=>knownRoles.includes(r)))];
+ const scores={};
+ if(cleanEvidence(c.benchmarkEvidenceRef)&&Number.isInteger(c.sampleCount)&&c.sampleCount>=5){
+  for(const role of roles){const n=c.scores?.[role];if(typeof n==="number"&&Number.isFinite(n)&&n>=0&&n<=1)scores[role]=n;}
+ }
+ return {roles,basis:"operator-reviewed",scores,sampleCount:Object.keys(scores).length?c.sampleCount:0};
+}
 // Read-only policy check used by the authenticated route inventory.
 // This establishes configuration eligibility, not live availability.
 export function describeApprovedRoute({provider,model,subject,credential,approval,now}){
  try{
   authorize({provider,model,subject,credential,approval,now,enabled:true,consent:true,prompt:"Configuration check",maxOutputTokens:16});
   if(provider==="gemini"&&!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(model))return null;
-  return {provider,model,maxOutputTokens:Math.min(4096,approval.maxOutputTokens),attachmentMimeTypes:provider==="gemini"&&cleanEvidence(approval.multimodalEvidenceRef)&&Array.isArray(approval.attachmentMimeTypes)?["image/png","image/jpeg","image/webp","application/pdf"].filter(x=>approval.attachmentMimeTypes.includes(x)):[],expires:approval.expires,status:"approved-not-live-tested",accountCostVerified:false};
+  return {provider,model,maxOutputTokens:Math.min(4096,approval.maxOutputTokens),attachmentMimeTypes:provider==="gemini"&&cleanEvidence(approval.multimodalEvidenceRef)&&Array.isArray(approval.attachmentMimeTypes)?["image/png","image/jpeg","image/webp","application/pdf"].filter(x=>approval.attachmentMimeTypes.includes(x)):[],capabilities:reviewedCapabilities(approval),expires:approval.expires,status:"approved-not-live-tested",accountCostVerified:false};
  }catch{return null;}
 }
 function checkedAttachment(provider,approval,attachment){
