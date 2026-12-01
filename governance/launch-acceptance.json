@@ -294,6 +294,15 @@
         "production-release"
       ],
       "evidence": []
+    },
+    {
+      "id": "hosted-scheduled-execution",
+      "status": "implemented-unverified",
+      "required": [
+        "independent-verification",
+        "production-release"
+      ],
+      "evidence": []
     }
   ]
 }

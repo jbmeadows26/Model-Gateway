@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createHash,randomBytes} from "node:crypto";
+import {executeHostedSchedule,readHostedScheduleReport} from "../scripts/hosted-schedule.mjs";
 import {runScheduledTick,scheduledPlanDigest,sealScheduledReport,openScheduledReport} from "../scripts/scheduled-execution.mjs";
 const hash=s=>createHash("sha256").update(s).digest("hex"),key="fixture-only-native-key",subject="automation:fixture",model="fixture-model",id="native::cerebras::"+model;
 function fixture(){
@@ -55,4 +56,43 @@ test("lost upstream response is recorded as uncertain and never retried",async()
  const result=await runScheduledTick(f.raw,f.ctx);
  assert.equal(result.status,"uncertain-review-required");assert.equal(result.dispatchesObserved,1);assert.equal(sends,1);assert.equal(f.reports.length,1);
  assert.equal((await runScheduledTick(f.raw,f.ctx)).status,"already-reserved");assert.equal(sends,1);
+});
+
+function hostedFixture(){
+ const f=fixture(),sha="a".repeat(40);
+ f.raw.windowMinutes=30;f.approve();
+ const env={...f.ctx.env,GATEWAY_HOSTED_SCHEDULE_ENABLED:"true",GITHUB_ACTIONS:"true",CI:"true",GITHUB_REPOSITORY:"jbmeadows26/Model-Gateway",GITHUB_REF:"refs/heads/main",GITHUB_WORKFLOW_REF:"jbmeadows26/Model-Gateway/.github/workflows/scheduled-gateway.yml@refs/heads/main",GITHUB_EVENT_NAME:"schedule",GITHUB_SHA:sha,GATEWAY_HOSTED_SCHEDULE_SHA:sha,GATEWAY_HOSTED_SCHEDULE_PLAN:JSON.stringify(f.raw),GATEWAY_SCHEDULE_REPORT_KEY:randomBytes(32).toString("base64")};
+ const store={...f.ctx.store,read:async k=>f.map.get(k)||null};
+ return {...f,ctx:{...f.ctx,env,store},updatePlan(){env.GATEWAY_HOSTED_SCHEDULE_PLAN=JSON.stringify(f.raw);env.GATEWAY_SCHEDULE_PLAN_SHA256=scheduledPlanDigest(f.raw);}};
+}
+test("hosted schedule requires exact main workflow and independently approved code SHA",async()=>{
+ const f=hostedFixture();
+ for(const change of [{GATEWAY_HOSTED_SCHEDULE_ENABLED:"false"},{GITHUB_REF:"refs/pull/1/merge"},{GITHUB_EVENT_NAME:"pull_request"},{GITHUB_WORKFLOW_REF:"other"},{GITHUB_SHA:"b".repeat(40)},{GATEWAY_PUBLIC_ARTIFACT:"1"},{GATEWAY_SCHEDULE_REPORT_KEY:"wrong"}])await assert.rejects(executeHostedSchedule({...f.ctx,env:{...f.ctx.env,...change}}));
+ assert.equal(f.calls(),0);assert.equal(f.map.size,0);
+});
+test("hosted exact approval stores encrypted report only and shares duplicate reservation",async()=>{
+ const f=hostedFixture(),r=await executeHostedSchedule(f.ctx);
+ assert.equal(r.status,"responses-review-required");assert.equal(f.posts(),1);
+ assert.ok(!JSON.stringify([...f.map.values()]).includes("Private fixture"));
+ assert.equal((await executeHostedSchedule(f.ctx)).status,"already-reserved");
+ const ref={store:f.ctx.store,subject,id:f.raw.id,utcDay:"2026-12-01",key:f.ctx.env.GATEWAY_SCHEDULE_REPORT_KEY,clock:f.ctx.clock};
+ const record=await readHostedScheduleReport(ref);assert.equal(record.reservationStatus,"responses-review-required");
+ assert.equal(record.report.report.modelResponses[0].answer,"Private fixture response");
+ await assert.rejects(readHostedScheduleReport({...ref,subject:"automation:other"}),/unavailable/);
+ await assert.rejects(readHostedScheduleReport({...ref,key:randomBytes(32).toString("base64")}),/authentication_failed/);
+ const key=[...f.map.keys()].find(k=>k.endsWith("/report")),row=f.map.get(key);f.map.set(key,{...row,sealed:row.sealed+" "});
+ await assert.rejects(readHostedScheduleReport(ref),/unavailable/);
+});
+test("hosted schedule refuses parallel stages and windows outside fixed cron before dispatch",async()=>{
+ const f=hostedFixture();
+ f.raw.task.workflow.maxAttempts=2;f.raw.task.workflow.steps.push({id:"s2",role:"review",model:id,dependsOn:[]});f.updatePlan();
+ await assert.rejects(executeHostedSchedule(f.ctx),/serial_noon/);
+ f.raw.task.workflow.steps.pop();f.raw.utcMinute=721;f.updatePlan();
+ await assert.rejects(executeHostedSchedule(f.ctx),/serial_noon/);assert.equal(f.calls(),0);
+});
+test("hosted failed report persistence retains reservation, never retries",async()=>{
+ const f=hostedFixture(),create=f.ctx.store.create;
+ f.ctx.store.create=async(k,v)=>k.endsWith("/report")?false:create(k,v);
+ await assert.rejects(executeHostedSchedule(f.ctx),/outcome_uncertain/);
+ assert.equal(f.posts(),1);assert.equal((await executeHostedSchedule(f.ctx)).status,"already-reserved");assert.equal(f.posts(),1);
 });
