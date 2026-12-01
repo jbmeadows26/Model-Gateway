@@ -48,3 +48,11 @@ test("encrypted reports authenticate contents and never expose plaintext",()=>{
  assert.throws(()=>openScheduledReport(sealed,randomBytes(32).toString("base64")),/authentication_failed/);
  const r=JSON.parse(sealed);r.data=(r.data[0]==="A"?"B":"A")+r.data.slice(1);assert.throws(()=>openScheduledReport(JSON.stringify(r),key),/authentication_failed/);
 });
+
+test("lost upstream response is recorded as uncertain and never retried",async()=>{
+ const f=fixture(),original=f.ctx.fetcher;let sends=0;
+ f.ctx.fetcher=async(u,o)=>{if(o.method==="POST"){sends++;throw Error("lost response");}return original(u,o);};
+ const result=await runScheduledTick(f.raw,f.ctx);
+ assert.equal(result.status,"uncertain-review-required");assert.equal(result.dispatchesObserved,1);assert.equal(sends,1);assert.equal(f.reports.length,1);
+ assert.equal((await runScheduledTick(f.raw,f.ctx)).status,"already-reserved");assert.equal(sends,1);
+});

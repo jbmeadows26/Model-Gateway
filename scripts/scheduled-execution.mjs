@@ -27,11 +27,15 @@ export function validateScheduledPlan(raw,env,now=Date.now()){
  if(steps.some(s=>!route(s.model)?.native)||steps.length>config.workflow.maxAttempts||steps.some(s=>s.dependsOn.length)&&task.shareCandidate!==true)fail("scheduled_exact_workflow_required");
  return config;
 }
+function windowFor(raw,now){
+ const day=Math.floor(now/DAY),start=day*DAY+raw.utcMinute*MINUTE,until=Math.min(start+raw.windowMinutes*MINUTE,raw.expires);
+ return {day,start,until,active:now>=start&&now<until};
+}
 export async function runScheduledTick(raw,{env={},store,fetcher=fetch,clock=Date.now,persist}={}){
  const now=clock(),config=validateScheduledPlan(raw,env,now);
  if(typeof store?.create!=="function"||typeof store?.compareAndSwap!=="function"||typeof persist!=="function")fail("scheduled_storage_required");
- const day=Math.floor(now/DAY),start=day*DAY+raw.utcMinute*MINUTE,until=Math.min(start+raw.windowMinutes*MINUTE,raw.expires);
- if(now<start||now>=until)return {status:"outside-window",providerRequests:0};
+ const {day,until,active}=windowFor(raw,now);
+ if(!active)return {status:"outside-window",providerRequests:0};
  const session={subject:raw.subject,expires:Math.min(now+420000,until)};
  const models=listApprovedText({session,env,clock}).models;
  if(!config.workflow.steps.every(s=>{const r=route(s.model);return models.some(m=>m.provider===r.provider&&m.model===r.model);}))fail("scheduled_route_not_approved");
@@ -39,16 +43,21 @@ export async function runScheduledTick(raw,{env={},store,fetcher=fetch,clock=Dat
  const slot="scheduled-run/"+hash(raw.subject+"/"+raw.id)+"/"+day,expires=(day+8)*DAY;
  const intent={revision:1,expires,status:"reserved",plan:scheduledPlanDigest(raw),startedAt:now};
  if(!await store.create(slot,intent))return {status:"already-reserved",providerRequests:0};
- let report,dispatched=0;
+ let report,dispatched=0,uncertain=false;
  const checkedFetch=async(url,opts={})=>{
-  if(clock()>=until||clock()>=session.expires||env.GATEWAY_SCHEDULED_EXECUTION_ENABLED!=="true")throw Error("Schedule authorization expired");
-  if(opts.method==="POST")dispatched++;
-  return fetcher(url,opts);
+  if(uncertain||clock()>=until||clock()>=session.expires||env.GATEWAY_SCHEDULED_EXECUTION_ENABLED!=="true")throw Error("Schedule authorization expired or previous outcome unresolved");
+  if(opts.method!=="POST")return fetcher(url,opts);
+  dispatched++;
+  try{const response=await fetcher(url,opts);if(!response.ok)uncertain=true;return response;}
+  catch(e){uncertain=true;throw e;}
  };
  try{
   // The same native quota, exact model and consent checks apply. No extra retries.
   report=await executeNativeTask(raw.task,env,store,checkedFetch,clock);
-  const summary={schema:"gateway.scheduled-run.v1",scheduleId:raw.id,utcDay:new Date(day*DAY).toISOString().slice(0,10),planSha256:intent.plan,status:report.status==="review-required"?"responses-review-required":"incomplete-review-required",dispatchesObserved:dispatched,validation:"not-executed",delivery:"not-sent",billingVerified:false};
+  // The native runner can retain unavailable responses rather than throwing.
+  // Conservatively distinguish them from a completed response if inference was attempted.
+  uncertain ||= dispatched>0&&report.modelResponses?.some(x=>x.status==="unavailable");
+  const summary={schema:"gateway.scheduled-run.v1",scheduleId:raw.id,utcDay:new Date(day*DAY).toISOString().slice(0,10),planSha256:intent.plan,status:uncertain?"uncertain-review-required":report.status==="review-required"?"responses-review-required":"incomplete-review-required",dispatchesObserved:dispatched,validation:"not-executed",delivery:"not-sent",billingVerified:false};
   await persist({summary,report});
   if(!await store.compareAndSwap(slot,1,{...intent,revision:2,status:summary.status,completedAt:clock(),dispatchesObserved:dispatched}))fail("scheduled_state_conflict");
   return summary;
@@ -99,13 +108,14 @@ async function main(){
  if(action==="inspect"&&!out){const report=openScheduledReport(readPrivate(input,1400000),env.GATEWAY_SCHEDULE_REPORT_KEY);console.log(JSON.stringify(report.summary));return;}
  if(action!=="tick"||!input||!out||input===out||!env.DATABASE_URL)fail("invalid_schedule_command");
  const raw=JSON.parse(readPrivate(input,MAX_PLAN)),now=Date.now();validateScheduledPlan(raw,env,now);keyBytes(env.GATEWAY_SCHEDULE_REPORT_KEY);
+ if(!windowFor(raw,now).active){console.log(JSON.stringify({status:"outside-window",providerRequests:0}));return;}
  // Reserve a new private output file before any provider work. An empty file
  // means the attempt did not produce a report; never assume it is safe to retry.
  const fd=openSync(privatePath(out),constants.O_WRONLY|constants.O_CREAT|constants.O_EXCL|constants.O_NOFOLLOW,0o600);
  try{
   const {neon}=await import("@neondatabase/serverless"),{makeNeonStore}=await import("../backend/neon-store.mjs");
   const store=makeNeonStore(neon(env.DATABASE_URL));if(!await store.check())fail("scheduled_store_unavailable");
-  const result=await runScheduledTick(raw,{env,store,persist:async report=>{writeFileSync(fd,sealScheduledReport(report,env.GATEWAY_SCHEDULE_REPORT_KEY));fsyncSync(fd);}});
+  const result=await runScheduledTick(raw,{env,store,persist:async report=>{writeFileSync(fd,sealScheduledReport(report,env.GATEWAY_SCHEDULE_REPORT_KEY));fsyncSync(fd);const dir=openSync(dirname(out),"r");try{fsyncSync(dir);}finally{closeSync(dir);}}});
   console.log(JSON.stringify({status:result.status,validation:"not-executed",delivery:"not-sent"}));
  }finally{closeSync(fd);}
 }
