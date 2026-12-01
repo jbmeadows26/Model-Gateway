@@ -33,3 +33,13 @@ test('marketing content, layout, links and keyboard navigation', async ({ page }
   await expect(page).toHaveURL(process.env.GATEWAY_COMBINED_QA ? /\/marketing\/$/ : /\/$/);
   await page.screenshot({path:testInfo.outputPath('marketing.png'),fullPage:true});
 });
+
+test('existing workspace remains at root', async ({ page }) => {
+  test.skip(!process.env.GATEWAY_COMBINED_QA, 'Combined release only');
+  await page.goto('/');
+  await expect(page.getByRole('heading', {name: 'Compare answers'})).toBeVisible();
+  await expect(page.getByText('No paid fallback',{exact:true}).first()).toBeVisible();
+  await expect(page.getByRole('button',{name:'Sign in to OpenRouter'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Results',exact:true})).toBeVisible();
+  await expect(page.locator('.workspace')).toBeVisible();
+});
