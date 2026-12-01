@@ -1,10 +1,13 @@
-import {catalog,aihubmixCatalog,DIRECT_MODELS} from "../site/fact-check/engine.mjs";
-const sources=[["openrouter",catalog],["aihubmix",aihubmixCatalog]];
-const requested=[
- ["Gemma 4",/gemma.4/i],["ERNIE",/ernie/i],["Nemotron",/nemotron/i],["Recursive Flint",/flint/i],["Particle-1",/particle.1/i],["Liquid LFM",/lfm/i],["GLM",/glm/i],["Kimi",/kimi/i],["MiniMax",/minimax/i],["DeepSeek",/deepseek/i],["Qwen",/qwen/i],["Mistral",/mistral/i],["Llama",/llama/i],["GPT-6",/gpt.6/i]
-];
-const results=await Promise.all(sources.map(async([provider,load])=>{try{return {provider,status:"listed",models:await load()};}catch(e){return {provider,status:"unavailable",error:String(e.message),models:[]};}}));
-const all=results.flatMap(x=>x.models);
-const coverage=requested.map(([family,re])=>({family,matches:all.filter(x=>re.test(x.id+" "+x.name)).map(x=>({provider:x.provider,id:x.id})),status:all.some(x=>re.test(x.id+" "+x.name))?"listed-not-inference-tested":results.some(x=>x.status==="unavailable")?"unknown-incomplete-source-coverage":"not-listed-by-checked-feeds"}));
-console.log(JSON.stringify({schema:"model-gateway.coverage.v1",checkedAt:new Date().toISOString(),sources:results,coverage,directCandidates:DIRECT_MODELS,limitations:["Public catalog status only; no credentials, inference or billing tests.","Other providers, including Pollinations/Azure, require separate verification.","AIHubMix free trial and previously activated quotas differ.","Third-party tracker leads do not authorize dispatch."]},null,2));
-if(results.some(x=>x.status!=="listed"))process.exitCode=1;
+import {discoverRegistry,PROVIDERS} from "../backend/model-registry.mjs";
+// CI always uses public catalogs. An operator may explicitly opt into read-only
+// account-specific listing from a private machine; do not publish those reports.
+const args=process.argv.slice(2);
+if(args.some(a=>a!=="--authorized-catalogs"))throw Error("Unknown argument");
+const credentials={};
+if(args.includes("--authorized-catalogs")){
+  if(process.env.CI)throw Error("Account-specific discovery is disabled in CI");
+  for(const [p,spec] of Object.entries(PROVIDERS))if(spec.env&&process.env[spec.env])credentials[p]=process.env[spec.env];
+}
+const report=await discoverRegistry({credentials});
+console.log(JSON.stringify(report,null,2));
+if(report.sources.some(s=>s.status!=="authorization-required"&&s.status!=="listed-not-inference-tested"))process.exitCode=1;
