@@ -15,7 +15,7 @@ export function normalizeDestination(url){
  if(typeof url!=="string")return null;
  const m=url.match(/^(?:https:\/\/|git@)(github\.com|gitlab\.com|bitbucket\.org)(?:\/|:)([A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+?)(?:\.git)?\/?$/);
  if(!m||m[2].split("/").some(p=>p==="."||p===".."||!p))return null;
- return m[1]+"/"+m[2];
+ return m[1]+"/"+m[2].replace(/\.git$/,"");
 }
 function git(repo,args,input){
  const out=spawnSync("git",["-C",repo,"-c","core.hooksPath=/dev/null","-c","commit.gpgsign=false",...args],{input,encoding:"utf8",timeout:45000,maxBuffer:4*1024*1024,env:{...process.env,GIT_TERMINAL_PROMPT:"0"}});
