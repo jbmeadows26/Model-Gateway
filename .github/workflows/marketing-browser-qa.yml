@@ -7,15 +7,24 @@ on:
     paths: ['marketing/**', 'vercel.json', 'scripts/build-vercel-public.mjs', 'site/fact-check/**', '.github/workflows/marketing-browser-qa.yml']
 permissions:
   contents: read
+concurrency:
+  group: marketing-browser-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    # Match the pinned @playwright/test package. Browsers and OS libraries are preinstalled.
+    container:
+      image: mcr.microsoft.com/playwright:v1.51.1-noble
+      options: --ipc=host
     defaults:
       run:
         working-directory: marketing
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -24,7 +33,9 @@ jobs:
       - run: node ../scripts/build-vercel-public.mjs
         env:
           GATEWAY_SKIP_INSTALL: '1'
-      - run: npx playwright install --with-deps chromium webkit
+      - name: Verify preinstalled Chromium and WebKit
+        run: |
+          node --input-type=module -e 'import { chromium, webkit } from "@playwright/test"; for (const engine of [chromium, webkit]) { const browser = await engine.launch(); await browser.close(); }'
       - run: npx playwright test
         env:
           GATEWAY_COMBINED_QA: '1'
