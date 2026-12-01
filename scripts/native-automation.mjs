@@ -1,8 +1,8 @@
 // Native, scoped automation identity. No browser cookies, OpenRouter, or paid fallback.
 import {readFile,writeFile,realpath,stat} from "node:fs/promises";
-import {readFileSync} from "node:fs";
+import {readFileSync,lstatSync,existsSync} from "node:fs";
 import {openPrivateCheckpoint,digest} from "./workflow-checkpoint.mjs";
-import {resolve,relative,isAbsolute} from "node:path";
+import {resolve,relative,isAbsolute,dirname,basename} from "node:path";
 import {pathToFileURL} from "node:url";
 import {configuration} from "./gateway-task.mjs";
 import {listApprovedText,runApprovedText} from "../backend/direct-service.mjs";
@@ -38,7 +38,7 @@ export async function executeNativeTask(raw,env={},store,fetcher=fetch,clock=Dat
  if(checkpointDir){
   const sources=["./native-automation.mjs","./workflow-checkpoint.mjs","./gateway-task.mjs","../site/fact-check/orchestrator.mjs","../site/fact-check/engine.mjs","../backend/direct-service.mjs","../backend/direct-execution.mjs","../backend/model-registry.mjs","../backend/account-policy.mjs"].map(p=>readFileSync(new URL(p,import.meta.url),"utf8"));
   const binding=digest({task:raw,subject:session.subject,inventory,available:config.available,approvalConfig:env.GATEWAY_NATIVE_TEXT_APPROVALS,accountGrants:env.GATEWAY_ACCOUNT_GRANTS,accountLimits:[env.GATEWAY_ACCOUNT_LIMITS_ENABLED,env.GATEWAY_FREE_TEXT_DAILY_LIMIT,env.GATEWAY_NATIVE_TEXT_GLOBAL_HOURLY_LIMIT],sources});
-  checkpoint=openPrivateCheckpoint({directory:checkpointDir,workspace:process.cwd(),binding});
+  checkpoint=openPrivateCheckpoint({directory:checkpointDir,workspace:process.cwd(),binding,encryptionKey:env.GATEWAY_PRIVATE_CHECKPOINT_KEY});
  }
  try{
   const guarded=checkpoint?(url,opts)=>checkpoint.transport(url,opts,transport,()=>session.expires>clock()&&digest(listApprovedText(context))===digest(inventory)):transport;
@@ -54,6 +54,12 @@ async function main(){
  const root=await realpath(process.cwd()),path=await realpath(input),rel=relative(root,path);
  if(rel.startsWith("..")||isAbsolute(rel)||!rel.startsWith(".gateway/tasks/")||(await stat(path)).size>65536)throw Error("Task must be a bounded file inside .gateway/tasks/");
  const raw=JSON.parse(await readFile(path,"utf8")),cfg=configuration(raw,process.env);
+ if(process.env.GATEWAY_PRIVATE_CHECKPOINT_DIR){
+  const directory=process.env.GATEWAY_PRIVATE_CHECKPOINT_DIR;
+  // Require an existing private directory for the CLI report, before any provider work.
+  if(!isAbsolute(directory)||!isAbsolute(output)||resolve(directory)!==resolve(dirname(output))||!/^report-[A-Za-z0-9_-]{1,80}\.json$/.test(basename(output))||existsSync(output))throw Error("Checkpoint report must be a new absolute report-*.json file in its private directory");
+  const info=lstatSync(directory);if(!info.isDirectory()||info.isSymbolicLink()||(info.mode&0o077)!==0||(typeof process.getuid==="function"&&info.uid!==process.getuid())||await realpath(directory)!==resolve(directory))throw Error("Checkpoint report directory must be private and operator-owned");
+ }
  let store;
  if(!cfg.local){
   if(!process.env.DATABASE_URL)throw Error("Shared quota database is required");

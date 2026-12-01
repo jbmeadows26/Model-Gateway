@@ -4,7 +4,7 @@ User-provided references, 2026-12-01. These are design inputs, not approved paid
 
 | Reference | Design lesson | Disposition |
 |---|---|---|
-| [Temporal](https://temporal.io) | Durable state, retries, checkpoints, activity idempotency | First local request journal in this PR; hosted job state, safe cancellation and reconciliation remain |
+| [Temporal](https://temporal.io) | Durable state, retries, checkpoints, activity idempotency | Local request journal and authenticated encryption; hosted job state, safe cancellation and reconciliation remain |
 | [LangGraph](https://www.langchain.com/langgraph) | Stateful graphs, conditional routing, human approvals | Existing bounded DAG/role workflows; conditional edges and approvals remain |
 | [UiPath](https://www.uipath.com) | Reusable workflows, human intervention, auditability | Templates exist; visual editor and governed handoffs remain |
 | [AWS Bedrock AgentCore](https://aws.amazon.com/bedrock/agentcore/) | Agent identity, tools, observability, evaluations | Existing scoped automation identity; granular agent/tool policies and traces remain |
@@ -26,4 +26,4 @@ User-provided references, 2026-12-01. These are design inputs, not approved paid
 6. P2 governance: agent identity, per-tool permissions, approvals, redacted traces, retention/export/delete and team policy. Keep the UI compact and disclose advanced controls progressively.
 
 ## Acceptance
-For each milestone, require exact head CI, negative-path tests, no new paid infrastructure or secret leakage, independent acceptance evidence, and a distinction between implemented, fixture-verified and production-verified. For recovery, confirm persisted intent before a dispatch, exact binding, no replay after policy change, no duplicate calls for completed requests, unknown-outcome halt, safe concurrency, explicit private retention, and no automatic live execution. Local journal is not Temporal-equivalent distributed execution; no hosted resumption, encrypted storage, automatic retries after ambiguous responses or guaranteed exactly-once provider semantics.
+For each milestone, require exact head CI, negative-path tests, no new paid infrastructure or secret leakage, independent acceptance evidence, and a distinction between implemented, fixture-verified and production-verified. For recovery, confirm persisted intent before a dispatch, exact binding, no replay after policy change, no duplicate calls for completed requests, unknown-outcome halt, safe concurrency, explicit private retention, and no automatic live execution. Local journal is not Temporal-equivalent distributed execution; no hosted resumption, automatic retries after ambiguous responses or guaranteed exactly-once provider semantics. Local journal encryption is implemented; encrypted final reports, key lifecycle and production evidence remain outstanding.
