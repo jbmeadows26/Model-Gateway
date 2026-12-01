@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {inspect,orchestrate,handoff} from "../site/fact-check/orchestrator.mjs";
+import {inspect,orchestrate,handoff,exportWorkflowTemplate,importWorkflowTemplate} from "../site/fact-check/orchestrator.mjs";
 const noNetwork=()=>{throw Error("network forbidden");};
 test("local examination and delivery never call providers or claim validation",async()=>{
  const r=await orchestrate({mode:"examine",prompt:"TODO: check eval(x)",models:[]},noNetwork);
@@ -81,4 +81,29 @@ test("skipped branch does not satisfy downstream required dependency",async()=>{
  const workflow=conditional();workflow.steps.push({id:"s3",role:"consolidate",model:ids[0],dependsOn:["s2"]});
  let calls=0;const r=await orchestrate({...cfg,mode:"workflow",workflow},async(url,opt)=>{calls++;return reply(JSON.parse(opt.body).model,"const x=1;");});
  assert.equal(calls,1);assert.equal(r.stages[1].status,"skipped-condition");assert.equal(r.stages[2].status,"blocked-dependency-or-policy");assert.equal(r.status,"incomplete-workflow");
+});
+
+test("portable workflow template contains configuration only; import validates and preserves policies",()=>{
+ const raw={...conditional("local-findings",2),independentReview:true,prompt:"PRIVATE TASK",key:"PRIVATE KEY"};
+ const template=exportWorkflowTemplate(raw),encoded=JSON.stringify(template);
+ assert.ok(!encoded.includes("PRIVATE"));assert.deepEqual(importWorkflowTemplate(encoded),template.workflow);
+ assert.equal(template.workflow.independentReview,true);assert.equal(template.workflow.maxAttempts,2);
+ assert.throws(()=>importWorkflowTemplate(JSON.stringify({...template,task:"private"})),/envelope/);
+ assert.throws(()=>importWorkflowTemplate("x".repeat(24001)),/oversized/);
+ assert.throws(()=>importWorkflowTemplate(JSON.stringify({...template,workflow:{...template.workflow,maxAttempts:99}})),/budget/);
+});
+test("explicit independent-review policy blocks a manual reviewer matching a dependency model",async()=>{
+ const workflow=conditional("local-findings",3);workflow.independentReview=true;workflow.steps[1].model=ids[0];
+ let calls=0;const r=await orchestrate({...cfg,mode:"workflow",workflow},async(url,opt)=>{calls++;return reply(JSON.parse(opt.body).model,"TODO: fixture");});
+ assert.equal(calls,1);assert.equal(r.stages[1].status,"blocked-no-eligible-model");assert.equal(r.stages[1].reviewPolicy.distinctFromDependencyModels,true);assert.equal(r.status,"incomplete-workflow");
+});
+test("distinct reviewer is permitted but not certified",async()=>{
+ const workflow=conditional("local-findings",3);workflow.independentReview=true;
+ let calls=0;const r=await orchestrate({...cfg,mode:"workflow",workflow},async(url,opt)=>{calls++;return reply(JSON.parse(opt.body).model,calls===1?"TODO: fixture":"review");});
+ assert.equal(calls,2);assert.equal(r.stages[1].reviewPolicy.verification,"not-executed");assert.equal(r.workflow.execution.qualityVerified,false);
+});
+test("independence policy excludes transitive ancestor models",async()=>{
+ const workflow={mode:"manual",kind:"engineering",strategy:"balanced",independentReview:true,steps:[{id:"s1",role:"develop",model:ids[0],dependsOn:[]},{id:"s2",role:"consolidate",model:ids[1],dependsOn:["s1"]},{id:"s3",role:"review",model:ids[0],dependsOn:["s2"]}]};
+ let calls=0;const r=await orchestrate({...cfg,mode:"workflow",workflow},async(url,opt)=>{calls++;return reply(JSON.parse(opt.body).model,"fixture");});
+ assert.equal(calls,2);assert.equal(r.stages[2].status,"blocked-no-eligible-model");assert.equal(r.stages[2].reviewPolicy.excludedCount,2);
 });
