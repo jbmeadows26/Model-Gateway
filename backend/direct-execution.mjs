@@ -10,7 +10,10 @@ export const DIRECT_TEXT=Object.freeze({
  deepseek:{url:"https://api.deepseek.com/chat/completions",format:"chat"},
  groq:{url:"https://api.groq.com/openai/v1/chat/completions",format:"chat"},
  mistral:{url:"https://api.mistral.ai/v1/chat/completions",format:"chat"},
- xai:{url:"https://api.x.ai/v1/chat/completions",format:"chat"}
+ xai:{url:"https://api.x.ai/v1/chat/completions",format:"chat"},
+ cerebras:{url:"https://api.cerebras.ai/v1/chat/completions",format:"chat"},
+ together:{url:"https://api.together.xyz/v1/chat/completions",format:"chat"},
+ fireworks:{url:"https://api.fireworks.ai/inference/v1/chat/completions",format:"chat"}
 });
 const digest=x=>createHash("sha256").update(x).digest("hex");
 const fail=code=>{throw Object.assign(Error(code),{code});};
@@ -20,7 +23,7 @@ const cleanEvidence=x=>typeof x==="string"&&/^[A-Za-z0-9._:/-]{1,200}$/.test(x);
 function authorize({provider,model,prompt,subject,credential,approval,enabled,consent,maxOutputTokens,now}){
  if(enabled!==true)fail("direct_execution_disabled");
  if(!Object.hasOwn(DIRECT_TEXT,provider)||!exactId(model))fail("unsupported_route");
- if(typeof subject!=="string"||!/^github:[1-9][0-9]{0,19}$/.test(subject))fail("identity_required");
+ if(typeof subject!=="string"||!/^(?:github:[1-9][0-9]{0,19}|automation:[A-Za-z0-9_-]{1,64})$/.test(subject))fail("identity_required");
  if(consent!==true||typeof prompt!=="string"||!prompt.trim()||Buffer.byteLength(prompt)>12000||!Number.isInteger(maxOutputTokens)||maxOutputTokens<16||maxOutputTokens>4096)fail("invalid_request");
  if(typeof credential!=="string"||credential.length<16||credential.length>1024||/\s/.test(credential))fail("credential_required");
  // Free access requires operator evidence of provider-enforced non-billable access,
@@ -109,7 +112,7 @@ function normalize(provider,model,raw){
  if(returned!==model)fail("model_identity_mismatch");
  // Missing cost is unknown, never a claim of zero. Positive or malformed reported
  // cost blocks the result but cannot undo an upstream charge already incurred.
- for(const c of [raw?.cost,usage?.cost,usage?.total_cost]){
+ for(const c of [raw?.cost,usage?.cost,usage?.total_cost,usage?.estimated_cost]){
   if(c!=null&&(!["number","string"].includes(typeof c)||String(c).trim()===""||!Number.isFinite(Number(c))||Number(c)!==0))fail("unexpected_reported_cost");
  }
  if(typeof answer!=="string"||!answer.trim())fail("no_text_output");

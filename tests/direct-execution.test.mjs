@@ -11,7 +11,7 @@ function mock(provider,mutate=x=>x){
  const calls=[];
  return {calls,fetcher:async(url,options)=>{
   calls.push({url,options});assert.equal(options.redirect,"error");assert.ok(!url.includes(key));
-  if(options.method==="GET")return Response.json(provider==="gemini"?{models:[{name:"models/"+model,supportedGenerationMethods:["generateContent"]}]}:{data:[{id:model}]});
+  if(options.method==="GET")return Response.json(provider==="gemini"?{models:[{name:"models/"+model,supportedGenerationMethods:["generateContent"]}]}:provider==="fireworks"?{models:[{name:model}]}:provider==="together"?[{id:model,type:"chat"}]:{data:[{id:model}]});
   assert.equal(options.method,"POST");const body=JSON.parse(options.body);
   assert.ok(!body.tools?.length);assert.equal(body.stream===true,false);
   let result;

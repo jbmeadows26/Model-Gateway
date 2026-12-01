@@ -7,6 +7,9 @@ export const PROVIDERS = Object.freeze({
   groq: {url:"https://api.groq.com/openai/v1/models",env:"GROQ_API_KEY",docs:"https://console.groq.com/docs/models"},
   mistral: {url:"https://api.mistral.ai/v1/models",env:"MISTRAL_API_KEY",docs:"https://docs.mistral.ai/api/endpoint/models"},
   xai: {url:"https://api.x.ai/v1/models",env:"XAI_API_KEY",docs:"https://docs.x.ai/developers/rest-api-reference/inference/models"},
+  cerebras: {url:"https://api.cerebras.ai/v1/models",env:"CEREBRAS_API_KEY",docs:"https://inference-docs.cerebras.ai/api-reference/models/list-models"},
+  together: {url:"https://api.together.xyz/v1/models",env:"TOGETHER_API_KEY",docs:"https://docs.together.ai/docs/serverless/models"},
+  fireworks: {url:"https://api.fireworks.ai/v1/accounts/fireworks/models?pageSize=200",env:"FIREWORKS_API_KEY",docs:"https://docs.fireworks.ai/api-reference/list-models",pagination:"fireworks"},
   "hf-router": {url:"https://router.huggingface.co/v1/models",docs:"https://huggingface.co/docs/inference-providers/hub-api"},
   "hf-hub": {url:"https://huggingface.co/api/models?inference_provider=all&limit=500",docs:"https://huggingface.co/docs/inference-providers/hub-api",pagination:"link"}
 });
@@ -34,9 +37,11 @@ const positive=x=>Number.isSafeInteger(x)&&x>0?x:null;
 const money=x=>typeof x==="number"&&Number.isFinite(x)&&x>=0?x:null;
 function normalize(provider,row){
   if(!row||typeof row!=="object")return null;
-  const id=provider==="gemini"?row.name?.replace(/^models\//,""):row.id;
+  const id=provider==="gemini"?row.name?.replace(/^models\//,""):provider==="fireworks"?row.name:row.id;
   if(!validId(id))return null;
   const tags=validTags([row.pipeline_tag]);
+  if(provider==="together"&&row.type==="chat")tags.push("text-generation");
+  if(provider==="together"&&row.type==="image")tags.push("text-to-image");
   const methods=Array.isArray(row.supportedGenerationMethods)?row.supportedGenerationMethods.filter(x=>typeof x==="string"&&/^[A-Za-z]{1,50}$/.test(x)):[];
   if(methods.includes("embedContent"))tags.push("feature-extraction");
   const input=validTags(row.architecture?.input_modalities),output=validTags(row.architecture?.output_modalities);
@@ -69,7 +74,7 @@ export async function discoverProvider(provider,{credentials={},fetcher=fetch,ma
       seen.add(url.href);
       const res=await fetcher(url.href,{method:"GET",headers,redirect:"error",signal:AbortSignal.timeout(15000)});
       const data=await readJSON(res);
-      const rows=provider==="hf-hub"?data:provider==="gemini"?data.models:data.data;
+      const rows=provider==="hf-hub"?data:provider==="gemini"||provider==="fireworks"?data.models:provider==="together"&&Array.isArray(data)?data:data.data;
       if(!Array.isArray(rows))throw Error("invalid-catalog");
       for(const row of rows){const model=normalize(provider,row);if(model)models.set(model.key,model);}
       pages++;
@@ -77,7 +82,7 @@ export async function discoverProvider(provider,{credentials={},fetcher=fetch,ma
       if(spec.pagination==="anthropic"&&data.has_more===true){
         if(!validId(data.last_id))throw Error("invalid-pagination");
         next=new URL(origin);next.searchParams.set("after_id",data.last_id);
-      }else if(spec.pagination==="gemini"&&data.nextPageToken){
+      }else if(["gemini","fireworks"].includes(spec.pagination)&&data.nextPageToken){
         if(typeof data.nextPageToken!=="string"||data.nextPageToken.length>2000)throw Error("invalid-pagination");
         next=new URL(origin);next.searchParams.set("pageToken",data.nextPageToken);
       }else if(spec.pagination==="link"){
