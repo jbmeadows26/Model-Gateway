@@ -7,7 +7,7 @@ const sha=s=>createHash("sha256").update(s).digest("hex");
 const cookies=r=>r.headers.getSetCookie().map(s=>s.split(";")[0]).join("; ");
 function fixture(){
  let time=Date.now(),calls=[],map=new Map();
- const store={read:async k=>map.get(k),write:async(k,v)=>{map.set(k,v);},create:async(k,v)=>{if(map.has(k))return false;map.set(k,v);return true;},remove:async k=>{map.delete(k);}};
+ const store={read:async k=>map.get(k),write:async(k,v)=>{map.set(k,v);},create:async(k,v)=>{if(map.has(k))return false;map.set(k,v);return true;},remove:async k=>{map.delete(k);},compareAndSwap:async(k,rev,v)=>{const old=map.get(k);if(!old||old.expires<=time||old.revision!==rev)return false;map.set(k,v);return true;}};
  const env={GATEWAY_ORIGIN:origin,GITHUB_CLIENT_ID:"fixture-id",GITHUB_CLIENT_SECRET:"fixture-secret",GATEWAY_VAULT_KEY:randomBytes(32).toString("base64"),GATEWAY_DIRECT_PILOT:"true",GATEWAY_FREE_APPROVALS:JSON.stringify({"github:123":{groq:{keySha256:sha(key),expires:time+7200000},gemini:{keySha256:sha(key),expires:time+7200000}}})};
  let expectedChallenge;
  const fetcher=async(url,opts)=>{
@@ -100,4 +100,17 @@ test("account summary is authenticated, server-owned, and billing remains disabl
  assert.equal((await f.req("connect",{method:"POST",cookie,data:{provider:"groq",key,confirmNonBillable:true}})).status,503);
  assert.equal(f.calls.length,before);
  await f.req("logout",{method:"POST",cookie});assert.equal((await f.req("native/account",{cookie})).status,401);
+});
+
+test("hosted workflow endpoints enforce session, origin and feature flag",async()=>{
+ const f=fixture(),s=await f.login();
+ const post=(action,data,source=origin)=>f.req("native/workflow/"+action,{method:"POST",cookie:s.cookie,data,source});
+ assert.equal((await f.req("native/workflow/capabilities")).status,401);
+ assert.equal((await (await f.req("native/workflow/capabilities",{cookie:s.cookie})).json()).enabled,false);
+ assert.equal((await post("start",{})).status,503);
+ assert.equal((await post("start",{},"https://evil.example")).status,403);
+ f.env.GATEWAY_HOSTED_WORKFLOW_ENABLED="true";
+ assert.equal((await post("start",{})).status,400);
+ assert.equal((await post("status",{id:"a".repeat(32)})).status,404);
+ await f.req("logout",{method:"POST",cookie:s.cookie});assert.equal((await post("status",{id:"a".repeat(32)})).status,401);
 });

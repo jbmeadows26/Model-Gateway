@@ -1,3 +1,4 @@
+import {hostedWorkflow} from "./hosted-workflow.mjs";
 import {accountSummary,configurationStatus} from "./account-policy.mjs";
 import {listMedia,startMedia,mediaStatus} from "./media-service.mjs";
 import {listApprovedText,runApprovedText} from "./direct-service.mjs";
@@ -117,6 +118,14 @@ export function makeHandler({store,env,fetcher=fetch,now=Date.now}){
    if(path==="session"&&req.method==="GET")return json({signedIn:true,issuer:"github",expires:session.expires,providerAuthorization:false});
    const credentialRef=p=>"credential/"+hash(sid)+"/"+p;
    if(path==="logout"&&req.method==="POST"){await store.remove(sessionRef);for(const p of Object.keys(providers))await store.remove(credentialRef(p));return json({signedIn:false},200,{"Set-Cookie":cookie("__Host-gw_session","",0)});}
+   if(path.startsWith("native/workflow/")){
+    if(req.headers.get("origin")&&req.headers.get("origin")!==origin)fail(403,"origin_rejected");
+    const action=path.slice("native/workflow/".length);
+    if(!["capabilities","start","status","advance","cancel","delete"].includes(action))fail(404,"not_found");
+    if(req.method!==(action==="capabilities"?"GET":"POST"))fail(405,"method_not_allowed");
+    const checkedFetch=async(u,o)=>{const current=await store.read(sessionRef);if(!current||current.subject!==session.subject||current.expires<=now())fail(401,"session_expired");return fetcher(u,o);};
+    return json(await hostedWorkflow({session,env,store,fetcher:checkedFetch,clock:now},action,action==="capabilities"?null:await body(req,24000)));
+   }
    if(path==="native/account"){
     if(req.method!=="GET")fail(405,"method_not_allowed");
     if(req.headers.get("origin")&&req.headers.get("origin")!==origin)fail(403,"origin_rejected");

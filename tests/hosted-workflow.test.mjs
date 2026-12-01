@@ -1,0 +1,66 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createHash,randomBytes} from "node:crypto";
+import {hostedWorkflow} from "../backend/hosted-workflow.mjs";
+const id="a".repeat(32),key="fixture-key-not-for-production",sha=x=>createHash("sha256").update(x).digest("hex"),model="fixture-model",native="native::cerebras::"+model;
+function fixture(){
+ let now=Date.now(),calls=0;const map=new Map(),session={subject:"github:123",expires:now+3600000};
+ const env={GATEWAY_HOSTED_WORKFLOW_ENABLED:"true",GATEWAY_VAULT_KEY:randomBytes(32).toString("base64"),GATEWAY_NATIVE_TEXT_ENABLED:"true",GATEWAY_NATIVE_TEXT_GLOBAL_HOURLY_LIMIT:"20",GATEWAY_NATIVE_CEREBRAS_API_KEY:key,GATEWAY_NATIVE_TEXT_APPROVALS:JSON.stringify([{subject:session.subject,provider:"cerebras",model,modality:"text",keySha256:sha(key),expires:now+3600000,additionalSpendLimit:0,providerEnforcedNonBillable:true,commercialUseApproved:true,billingEvidenceRef:"fixture/billing",termsEvidenceRef:"fixture/terms",maxCallsPerHour:10,maxOutputTokens:512}])};
+ const store={read:async k=>{const r=map.get(k);return r?.expires>now?r:null;},create:async(k,v)=>{if(map.has(k))return false;map.set(k,v);return true;},remove:async k=>map.delete(k),compareAndSwap:async(k,rev,v)=>{const r=map.get(k);if(!r||r.revision!==rev||r.expires<=now)return false;map.set(k,v);return true;}};
+ const fetcher=async(url,opts)=>{calls++;assert.equal(new URL(url).hostname,"api.cerebras.ai");return opts.method==="GET"?Response.json({data:[{id:model}]}):Response.json({model,usage:{prompt_tokens:7,completion_tokens:3},choices:[{finish_reason:"stop",message:{content:"Fixture answer"}}]});};
+ const ctx={session,env,store,fetcher,clock:()=>now};
+ const workflow={mode:"manual",kind:"engineering",strategy:"balanced",maxAttempts:2,steps:[{id:"s1",role:"develop",model:native,dependsOn:[]},{id:"s2",role:"review",model:native,dependsOn:["s1"]}]};
+ const raw={id,task:"Private fixture task",workflow,consent:true,shareCandidate:true,persistConsent:true};
+ return {ctx,raw,map,calls:()=>calls,advanceTime:n=>now+=n,run:(action,data)=>hostedWorkflow(ctx,action,data)};
+}
+const approve=(r,stage=r.nextStage)=>({id:r.id,revision:r.revision,stageId:stage,approve:true});
+test("create is inference-free; exact approval advances one persisted stage; re-login can recover",async()=>{
+ const f=fixture();const start=await f.run("start",f.raw);assert.equal(start.nextStage,"s1");assert.equal(f.calls(),0);
+ assert.ok(!JSON.stringify([...f.map.values()]).includes(f.raw.task));
+ const r=await f.run("advance",approve(start));assert.equal(r.nextStage,"s2");assert.equal(f.calls(),2);
+ assert.ok(!JSON.stringify([...f.map.values()]).includes("Fixture answer"));
+ const resumed=await hostedWorkflow({...f.ctx,session:{...f.ctx.session,expires:f.ctx.session.expires+1000}},"status",{id});assert.equal(resumed.revision,r.revision);
+ const end=await f.run("advance",approve(resumed));assert.equal(end.status,"review-required");assert.equal(end.validation,"not-executed");assert.equal(end.dispatchAttempts,2);assert.equal(f.calls(),4);
+});
+test("CAS prevents concurrent duplicate inference and stale revision approval",async()=>{
+ const f=fixture(),start=await f.run("start",f.raw);
+ const results=await Promise.allSettled([f.run("advance",approve(start)),f.run("advance",approve(start))]);
+ assert.equal(results.filter(x=>x.status==="fulfilled").length,1);assert.equal(f.calls(),2);
+ await assert.rejects(f.run("advance",approve(start)),/revision_conflict/);
+});
+test("cross-account, consent, invalid route and unapproved stage rejected",async()=>{
+ const f=fixture();await assert.rejects(f.run("start",{...f.raw,persistConsent:false}),/invalid_workflow_request/);
+ await assert.rejects(f.run("start",{...f.raw,shareCandidate:false}),/manual_native/);
+ const start=await f.run("start",f.raw);
+ await assert.rejects(hostedWorkflow({...f.ctx,session:{...f.ctx.session,subject:"github:456"}},"status",{id}),/workflow_not_found/);
+ await assert.rejects(f.run("advance",approve(start,"s2")),/stage_approval_required/);assert.equal(f.calls(),0);
+});
+test("condition skip and independent reviewer policy never certify quality",async()=>{
+ const f=fixture();f.raw.workflow.steps[1].when={stage:"s1",check:"local-findings"};
+ const start=await f.run("start",f.raw),r=await f.run("advance",approve(start)),end=await f.run("advance",approve(r));
+ assert.equal(end.stages[1].status,"skipped-condition");assert.equal(end.qualityVerified,false);assert.equal(f.calls(),2);
+ const g=fixture();g.raw.workflow.independentReview=true;const a=await g.run("start",g.raw),b=await g.run("advance",approve(a)),c=await g.run("advance",approve(b));
+ assert.equal(c.stages[1].status,"blocked-review-policy");assert.equal(g.calls(),2);
+});
+test("unknown provider outcome is terminal and cannot retry",async()=>{
+ const f=fixture(),start=await f.run("start",f.raw),original=f.ctx.fetcher;
+ f.ctx.fetcher=async(u,o)=>{if(o.method==="POST")throw Error("lost response");return original(u,o);};
+ const end=await f.run("advance",approve(start));assert.equal(end.status,"uncertain");
+ await assert.rejects(f.run("advance",approve(end,"s1")),/not_advanceable/);
+});
+test("cancel and delete prevent later work, including feature disabled",async()=>{
+ const f=fixture(),start=await f.run("start",f.raw);f.ctx.env.GATEWAY_HOSTED_WORKFLOW_ENABLED="false";
+ const cancelled=await f.run("cancel",{id,revision:start.revision});assert.equal(cancelled.status,"cancelled");assert.equal(f.calls(),0);
+ assert.deepEqual(await f.run("delete",{id}),{deleted:true,id});await assert.rejects(f.run("status",{id}),/workflow_not_found/);
+});
+test("expired or tampered records fail closed",async()=>{
+ const f=fixture();await f.run("start",f.raw);
+ const k=[...f.map.keys()].find(k=>k.startsWith("workflow/")),row=f.map.get(k);f.map.set(k,{...row,revision:row.revision+1});
+ await assert.rejects(f.run("status",{id}),/state_unavailable/);f.map.set(k,row);
+ f.advanceTime(86400001);f.ctx.session.expires=f.ctx.clock()+1000;
+ await assert.rejects(f.run("status",{id}),/workflow_not_found/);assert.equal(f.calls(),0);
+});
+test("live approval is rechecked before inference",async()=>{
+ const f=fixture(),start=await f.run("start",f.raw);f.ctx.env.GATEWAY_NATIVE_TEXT_APPROVALS="[]";
+ const r=await f.run("advance",approve(start));assert.equal(r.stages[0].status,"blocked-route");assert.equal(f.calls(),0);
+});

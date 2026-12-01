@@ -37,6 +37,8 @@ jobs:
           node --check scripts/local-chatgpt.mjs
           node --check backend/model-registry.mjs
           node --test tests/model-registry.test.mjs tests/specialist-capabilities.test.mjs tests/consolidated-execution.test.mjs
+          node --check backend/hosted-workflow.mjs
+          node --test tests/hosted-workflow.test.mjs
           node --check backend/gateway.mjs
           node --check backend/neon-store.mjs
           node --check 'api/gateway/[...path].mjs'
