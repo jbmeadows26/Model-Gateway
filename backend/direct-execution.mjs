@@ -34,6 +34,15 @@ function authorize({provider,model,prompt,subject,credential,approval,enabled,co
     approval.maxOutputTokens<maxOutputTokens||!Number.isInteger(approval.maxCallsPerHour)||
     approval.maxCallsPerHour<1||approval.maxCallsPerHour>20)fail("reviewed_nonbillable_route_required");
 }
+// Read-only policy check used by the authenticated route inventory.
+// This establishes configuration eligibility, not live availability.
+export function describeApprovedRoute({provider,model,subject,credential,approval,now}){
+ try{
+  authorize({provider,model,subject,credential,approval,now,enabled:true,consent:true,prompt:"Configuration check",maxOutputTokens:16});
+  if(provider==="gemini"&&!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(model))return null;
+  return {provider,model,maxOutputTokens:Math.min(4096,approval.maxOutputTokens),expires:approval.expires,status:"approved-not-live-tested",accountCostVerified:false};
+ }catch{return null;}
+}
 function requestFor(provider,model,prompt,key,tokens){
  const spec=DIRECT_TEXT[provider],headers={"Content-Type":"application/json",Accept:"application/json"};
  let url=spec.url,body;
