@@ -1,4 +1,4 @@
-name: Execute approved free-only gateway task
+name: Execute approved native Gateway task
 on:
   workflow_dispatch:
     inputs:
@@ -23,18 +23,29 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Install pinned runtime dependencies without lifecycle scripts
+        run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
       - name: Execute approved task (no repository writes)
         env:
           TASK_PATH: ${{ inputs.task_path }}
           GATEWAY_PUBLIC_ARTIFACT: '1'
-          GATEWAY_OPENROUTER_KEY: ${{ secrets.GATEWAY_OPENROUTER_KEY }}
-          GATEWAY_GROQ_KEY: ${{ secrets.GATEWAY_GROQ_KEY }}
-          GATEWAY_GROQ_FREE: ${{ vars.GATEWAY_GROQ_FREE }}
-          GATEWAY_GEMINI_KEY: ${{ secrets.GATEWAY_GEMINI_KEY }}
-          GATEWAY_GEMINI_FREE: ${{ vars.GATEWAY_GEMINI_FREE }}
-          GATEWAY_AIHUBMIX_KEY: ${{ secrets.GATEWAY_AIHUBMIX_KEY }}
-          GATEWAY_AIHUBMIX_FREE: ${{ vars.GATEWAY_AIHUBMIX_FREE }}
-        run: node scripts/gateway-task.mjs "$TASK_PATH" gateway-report.json
+          GATEWAY_NATIVE_AUTOMATION_ENABLED: ${{ vars.GATEWAY_NATIVE_AUTOMATION_ENABLED }}
+          GATEWAY_NATIVE_AUTOMATION_SUBJECT: ${{ vars.GATEWAY_NATIVE_AUTOMATION_SUBJECT }}
+          GATEWAY_NATIVE_TEXT_ENABLED: ${{ vars.GATEWAY_NATIVE_TEXT_ENABLED }}
+          GATEWAY_NATIVE_TEXT_GLOBAL_HOURLY_LIMIT: ${{ vars.GATEWAY_NATIVE_TEXT_GLOBAL_HOURLY_LIMIT }}
+          GATEWAY_NATIVE_TEXT_APPROVALS: ${{ secrets.GATEWAY_NATIVE_TEXT_APPROVALS }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GATEWAY_NATIVE_OPENAI_API_KEY: ${{ secrets.GATEWAY_NATIVE_OPENAI_API_KEY }}
+          GATEWAY_NATIVE_ANTHROPIC_API_KEY: ${{ secrets.GATEWAY_NATIVE_ANTHROPIC_API_KEY }}
+          GATEWAY_NATIVE_GEMINI_API_KEY: ${{ secrets.GATEWAY_NATIVE_GEMINI_API_KEY }}
+          GATEWAY_NATIVE_DEEPSEEK_API_KEY: ${{ secrets.GATEWAY_NATIVE_DEEPSEEK_API_KEY }}
+          GATEWAY_NATIVE_GROQ_API_KEY: ${{ secrets.GATEWAY_NATIVE_GROQ_API_KEY }}
+          GATEWAY_NATIVE_MISTRAL_API_KEY: ${{ secrets.GATEWAY_NATIVE_MISTRAL_API_KEY }}
+          GATEWAY_NATIVE_XAI_API_KEY: ${{ secrets.GATEWAY_NATIVE_XAI_API_KEY }}
+          GATEWAY_NATIVE_CEREBRAS_API_KEY: ${{ secrets.GATEWAY_NATIVE_CEREBRAS_API_KEY }}
+          GATEWAY_NATIVE_TOGETHER_API_KEY: ${{ secrets.GATEWAY_NATIVE_TOGETHER_API_KEY }}
+          GATEWAY_NATIVE_FIREWORKS_API_KEY: ${{ secrets.GATEWAY_NATIVE_FIREWORKS_API_KEY }}
+        run: node scripts/native-automation.mjs "$TASK_PATH" gateway-report.json
       - uses: actions/upload-artifact@v4
         with:
           name: gateway-task-report

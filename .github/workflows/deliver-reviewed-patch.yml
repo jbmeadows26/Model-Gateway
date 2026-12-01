@@ -1,0 +1,69 @@
+name: Deliver explicitly reviewed patch
+on:
+  workflow_dispatch:
+    inputs:
+      patch_path:
+        description: Committed patch under .gateway/patches/ on the exact main commit
+        required: true
+        type: string
+      base_sha:
+        description: Exact main commit SHA
+        required: true
+        type: string
+      patch_sha256:
+        description: Exact reviewed patch SHA-256
+        required: true
+        type: string
+      confirm:
+        description: Type APPROVE_REVIEWED_PATCH to create a review branch and PR
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: gateway-reviewed-patch-delivery
+  cancel-in-progress: false
+jobs:
+  deliver:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Validate reviewed inputs and deliver review branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PATCH_PATH: ${{ inputs.patch_path }}
+          BASE_SHA: ${{ inputs.base_sha }}
+          PATCH_SHA: ${{ inputs.patch_sha256 }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          set -euo pipefail
+          [[ "$PATCH_PATH" =~ ^\.gateway/patches/[A-Za-z0-9_-]+\.patch$ ]]
+          [[ "$BASE_SHA" == "$GITHUB_SHA" ]]
+          [[ "$CONFIRM" == APPROVE_REVIEWED_PATCH ]]
+          git ls-files --error-unmatch -- "$PATCH_PATH" >/dev/null
+          test ! -L "$PATCH_PATH"
+          git config user.name 'Model Gateway review bot'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          gh auth setup-git
+          BRANCH="gateway/review-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          node scripts/apply-reviewed-patch.mjs . "$PATCH_PATH" "$BASE_SHA" "$PATCH_SHA" "$BRANCH" "github.com/$GITHUB_REPOSITORY" push "$CONFIRM" > "$RUNNER_TEMP/delivery-receipt.json"
+          cat "$RUNNER_TEMP/delivery-receipt.json"
+          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" --title "Reviewed Gateway patch $GITHUB_RUN_ID" --body "Exact reviewed patch applied to a new branch. Build and tests not executed by this privileged workflow. Review and run independent QA before merging. Actions created with the built-in token may require manually triggered QA."
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reviewed-delivery-receipt
+          path: ${{ runner.temp }}/delivery-receipt.json
+          retention-days: 7
+          if-no-files-found: warn
