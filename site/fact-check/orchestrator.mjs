@@ -1,4 +1,4 @@
-import {run,validateSelection,route} from "./engine.mjs";
+import {run,validateSelection,route,rankModels} from "./engine.mjs";
 export const MODES=["develop","examine","deliver","automate","workflow"];
 export const TARGETS=["GitHub","GitLab","Bitbucket","Codex","Local files","Other"];
 const clean=s=>typeof s==="string"?s.trim():"";
@@ -70,17 +70,20 @@ export const WORKFLOW_ROLES=Object.freeze({
  develop:"Propose an implementation, file paths and test instructions. Do not claim to have executed code.",
  review:"Independently examine the assignment and any supplied output for errors, security issues, missing requirements and tests. Do not claim verification or execution.",
  consolidate:"Synthesize the supplied outputs, retaining disagreements, uncertainty and missing evidence. Do not claim execution or verification.",
- test:"Propose deterministic tests and expected outcomes. Do not claim to have run them."
+ test:"Propose deterministic tests and expected outcomes. Do not claim to have run them.",
+ documents:"Extract and organize the supplied document text; identify omissions and uncertainty. Do not invent inaccessible attachments.",
+ data:"Analyze supplied data, show calculation assumptions and distinguish computed from inferred values. Do not claim external execution."
 });
 export function workflowDefaults(kind){
  const make=(role,id,dependsOn=[])=>({id,role,model:"auto",dependsOn});
  if(kind==="answer")return [make("answer","s1")];
  if(kind==="engineering")return [make("develop","s1"),make("review","s2",["s1"])];
  if(kind==="research")return [make("research","s1"),make("research","s2"),make("consolidate","s3",["s1","s2"])];
+ if(kind==="documents"||kind==="data")return [make(kind,"s1"),make("review","s2",["s1"]),make("consolidate","s3",["s1","s2"])];
  throw Error("Unknown workflow template");
 }
 export function normalizeWorkflow(raw){
- if(!raw||!["automatic","hybrid","manual"].includes(raw.mode)||!["answer","engineering","research"].includes(raw.kind)||!["balanced","efficiency","quality"].includes(raw.strategy))throw Error("Invalid workflow configuration");
+ if(!raw||!["automatic","hybrid","manual"].includes(raw.mode)||!["answer","engineering","research","documents","data"].includes(raw.kind)||!["balanced","efficiency","quality"].includes(raw.strategy))throw Error("Invalid workflow configuration");
  const steps=raw.mode==="automatic"?workflowDefaults(raw.kind):raw.steps;
  if(!Array.isArray(steps)||!steps.length||steps.length>6)throw Error("Use one to six workflow stages");
  const seen=new Set();
@@ -94,15 +97,7 @@ function ranked(config,prompt,role,used){
  const pool=(config.available||[]).filter(a=>{
   try{validateSelection(prompt,[a.id],config.available,"answer",config.session);return route(a.id).provider!=="openrouter"||!!config.key?.trim();}catch{return false;}
  });
- const score=a=>{
-  const id=a.id.toLowerCase(),code=/coder|code|deepseek|qwen|devstral/.test(id),reason=/reason|thinking|deepseek|nemotron|glm|gemini|qwen/.test(id);
-  // Names are weak heuristics, not measured capability or cost estimates.
-  return (used.has(a.id)?-100:0)+(route(a.id).native?30:0)+(route(a.id).provider==="chatgpt"?25:0)+(route(a.id).provider==="aihubmix"?-12:0)+
-   (["develop","test","review"].includes(role)&&code?10:0)+(role==="review"&&reason?4:0)+
-   (config.workflow.strategy==="efficiency"&&/mini|lite|flash|small/.test(id)?3:0)+
-   (config.workflow.strategy==="quality"&&reason?3:0);
- };
- return pool.sort((x,y)=>score(y)-score(x)||x.id.localeCompare(y.id));
+ return rankModels(pool,{role,strategy:config.workflow.strategy,used});
 }
 const retryable=a=>a.status==="unavailable"&&(/^(HTTP (429|502|503|504)|Network, timeout, or invalid response|Possible provider quota notice)$/.test(a.reason||""));
 async function executeWorkflow(config,out,fetcher,progress){
@@ -111,7 +106,7 @@ async function executeWorkflow(config,out,fetcher,progress){
  if(inspect(out.task).findings.some(f=>f.rule==="possible-secret"))throw Error("Possible embedded credential detected. Remove it before hosted processing.");
  if(workflow.steps.some(s=>s.dependsOn.length)&&!config.shareCandidate)throw Error("Authorize sharing prior model outputs with dependent stages.");
  config={...config,workflow};
- out.workflow={...workflow,selectionBasis:"Exact eligible catalog and session authorization; role/name heuristics only, not benchmarked quality, measured latency or remaining quotas.",validation:"not-executed",attemptLimit:2};
+ out.workflow={...workflow,selectionBasis:"Exact eligible catalog; operator-reviewed role/benchmark evidence when available, provider diversity, otherwise name heuristics. No live latency, quota or quality guarantee.",validation:"not-executed",attemptLimit:2};
  const completed=new Map(),used=new Set(),pending=[...workflow.steps];
  let stop=false;
  while(pending.length){
