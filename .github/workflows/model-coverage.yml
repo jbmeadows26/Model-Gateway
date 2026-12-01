@@ -1,4 +1,4 @@
-name: Free text model coverage audit
+name: Independent multimodal model coverage audit
 on:
   schedule:
     - cron: '37 12 * * *'
@@ -16,7 +16,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Retrieve official free text catalogs
+      - name: Validate independent registry contracts
+        run: node --test tests/model-registry.test.mjs
+      - name: Retrieve official public model catalogs
         run: node scripts/model-coverage.mjs > model-coverage.json
       - uses: actions/upload-artifact@v4
         if: always()
