@@ -124,7 +124,7 @@ try{
     assert.equal(await page.locator("#account-status").textContent(),"Signed in");
     assert.equal(new URL(page.url()).searchParams.has("code"),false);
     assert.equal(await page.evaluate(()=>JSON.stringify({...sessionStorage,...localStorage}).includes("oauth-fixture-key")),false);
-    await page.locator("#pick-models").click();assert.ok(await page.locator("#model-picker").isVisible());await page.locator("#models input").first().waitFor();assert.equal(await page.locator("#models input:checked").count(),4);for(const cb of await page.locator("#models input:checked").all())await cb.uncheck();await page.locator("#done-models").click();
+    await page.locator("#pick-models").click();assert.ok(await page.locator("#model-picker").isVisible());await page.locator("#models input").first().waitFor();assert.equal(await page.locator("#models input:checked").count(),4);for(let remaining=4;remaining>0;remaining--){await page.locator("#models input:checked").first().uncheck();assert.equal(await page.locator("#models input:checked").count(),remaining-1);}await page.locator("#done-models").click();
     await page.locator("#prompt").fill("Signed-in fixture");await page.locator("#consent").check();await page.locator("#search").click();
     await page.getByText("Independent answers",{exact:true}).waitFor();assert.ok((await page.locator("#results").textContent()).includes("Fixture answer"));
     assert.equal(await page.locator("#consent").isChecked(),false);assert.equal(await page.locator("#export").isEnabled(),true);
