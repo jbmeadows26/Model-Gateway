@@ -55,6 +55,18 @@ export async function catalog(fetcher=fetch) {
   if(!Array.isArray(raw.data)) throw new Error("Invalid model catalog");
   return raw.data.filter(r=>eligible(r)&&route(r.id)?.provider==="openrouter").map(r=>({id:r.id,name:r.name||r.id,provider:"openrouter",context:r.context_length||null,pricing:r.pricing}));
 }
+// Discovery is intentionally broader than inference authorization. No paid model enters catalog().
+export async function catalogInventory(fetcher=fetch){
+ const raw=await request(API+"/models?output_modalities=all",{},fetcher,16_000_000);
+ if(!Array.isArray(raw.data))throw Error("Invalid model inventory");
+ const rows=raw.data.filter(r=>typeof r?.id==="string"&&/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.:-]+$/.test(r.id)).map(r=>{
+  const text=Array.isArray(r.architecture?.input_modalities)&&r.architecture.input_modalities.includes("text")&&Array.isArray(r.architecture?.output_modalities)&&r.architecture.output_modalities.includes("text");
+  const p=r.pricing,known=p&&["prompt","completion"].every(k=>p[k]!=null&&String(p[k]).trim()!==""&&Number.isFinite(Number(p[k]))&&Number(p[k])>=0);
+  const runnable=eligible(r)&&route(r.id)?.provider==="openrouter";
+  return {id:r.id,name:typeof r.name==="string"?r.name:r.id,provider:"openrouter",context:r.context_length||null,pricing:p||null,freeRunnable:!!runnable,access:runnable?"free":!text?"unsupported-modality":!known?"pricing-unknown":Object.values(p).some(v=>v!=null&&!isZero(v))?"paid":"not-approved",outputModalities:Array.isArray(r.architecture?.output_modalities)?r.architecture.output_modalities.filter(x=>typeof x==="string"):[]};
+ });
+ return [...new Map(rows.map(r=>[r.id,r])).values()].sort((x,y)=>x.id.localeCompare(y.id));
+}
 // Require an active exact free text model and explicit zero prices.
 export function eligibleAIHubMix(row){
   const p=row?.pricing,lines=row?.pricing_lines;
