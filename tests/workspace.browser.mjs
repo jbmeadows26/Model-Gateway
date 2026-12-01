@@ -18,7 +18,9 @@ try{
     console.log("Workspace browser QA:",engine.name(),viewport.width,viewport.height);
     const page=await browser.newPage({viewport});
     const errors=[];page.on("pageerror",e=>errors.push(e.message));
-    await page.route("https://openrouter.ai/api/v1/models",r=>r.fulfill({json:{data:[1,2,3,4,5,6,7].map(n=>({id:"test/model-"+n+":free",name:"Fixture "+n,pricing:{prompt:"0",completion:"0",request:"0"},architecture:{input_modalities:["text"],output_modalities:["text"]}}))},headers:{"access-control-allow-origin":"*"}}));
+    const freeRows=[1,2,3,4,5,6,7].map(n=>({id:"test/model-"+n+":free",name:"Fixture "+n,pricing:{prompt:"0",completion:"0",request:"0"},architecture:{input_modalities:["text"],output_modalities:["text"]}}));
+    const otherRows=[{id:"anthropic/coding-pro",name:"Coding Pro",pricing:{prompt:"0.000001",completion:"0.000002"},architecture:{input_modalities:["text"],output_modalities:["text"]}},{id:"google/image-pro",name:"Image Pro",pricing:{prompt:"0",completion:"0",image:"0.01"},architecture:{input_modalities:["text"],output_modalities:["image"]}}];
+    await page.route(/^https:\/\/openrouter\.ai\/api\/v1\/models(?:\?.*)?$/,r=>r.fulfill({json:{data:new URL(r.request().url()).searchParams.get("output_modalities")==="all"?[...freeRows,...otherRows]:freeRows},headers:{"access-control-allow-origin":"*"}}));
     await page.route("https://openrouter.ai/api/v1/key",async r=>{if(r.request().method()==="OPTIONS")return r.fulfill({status:204,headers:{"access-control-allow-origin":"*","access-control-allow-headers":"*","access-control-allow-methods":"GET, OPTIONS"}});return r.fulfill({json:{data:{label:"fixture",is_free_tier:true}},headers:{"access-control-allow-origin":"*"}});});
     await page.route("https://openrouter.ai/api/v1/chat/completions",async r=>{
      if(r.request().method()==="OPTIONS")return r.fulfill({status:204,headers:{"access-control-allow-origin":"*","access-control-allow-headers":"*","access-control-allow-methods":"POST, OPTIONS"}});
@@ -53,13 +55,13 @@ try{
     assert.ok(layout.css.includes("?v=")&&layout.js.includes("?v="),"Release assets must be versioned");
     assert.match(layout.note,/One account/);
     const accounts=page.locator(".account-grid .account-choice");
-    assert.equal(await accounts.count(),2);
+    assert.equal(await accounts.count(),1);assert.equal(await page.locator("#free-catalog,#quick-model-picker").count(),0);
     for(const item of await accounts.all()){const b=await item.boundingBox();assert.ok(b&&b.height>=44&&b.width>=44);}
     assert.equal(await page.locator(".account-grid a").count(),0);
     assert.equal(await page.locator("#openrouter-login").count(),1);
     assert.equal(await page.locator("#account-status").textContent(),"Signed out");
     assert.equal(await page.locator("input[type=password],#gateway-login,#api-open,#api-picker,#chatgpt-login,#openrouter-manual").count(),0);
-    await page.locator("#free-catalog").click();assert.ok(await page.locator("#model-picker").isVisible());assert.equal(await page.locator("#model-filter").inputValue(),"");await page.locator("#done-models").click();
+    await page.locator("#pick-models").click();assert.ok(await page.locator("#model-picker").isVisible());assert.equal(await page.locator("#model-filter").inputValue(),"");await page.locator("#done-models").click();
     assert.equal(await page.locator("input[type=password]").count(),0);
     for(const name of ["Fact check","Write code","Review code","Code handoff","Plan jobs","Workflow","Answers"]){await page.locator(".taskbar label").filter({hasText:name}).click();await assertWorkspace();}
     const bug=page.locator("#bug-open");const bb=await bug.boundingBox();assert.ok(bb&&bb.width>=44&&bb.height>=44&&bb.x+bb.width<=viewport.width);
@@ -72,11 +74,15 @@ try{
     const downloadPromise=page.waitForEvent("download");await page.locator("#bug-download").click();const download=await downloadPromise;assert.equal(download.suggestedFilename(),"model-gateway-bug-report.txt");
     const submit=page.locator("#bug-submit");const sb=await submit.boundingBox();assert.ok(sb&&sb.y>=0&&sb.y+sb.height<=viewport.height+1);await submit.click();await page.getByText("Report submitted. Reference:",{exact:false}).waitFor();assert.ok(await submit.isDisabled());
     await page.locator("#bug-picker [data-close]").click();assert.equal(await page.locator("#prompt").inputValue(),"PRIVATE-PROMPT-FIXTURE");await page.locator("#prompt").fill("Test without provider");await page.locator("#search").click();await page.getByRole("alert").filter({hasText:"Sign in with OpenRouter once"}).waitFor();await page.locator("#prompt").fill("");
-    await page.locator("#pick-models").click();assert.ok(await page.locator("#quick-model-picker").isVisible());await page.locator("#browse-models").click();await page.locator("#models input").first().waitFor();
+    await page.locator("#pick-models").click();assert.ok(await page.locator("#model-picker").isVisible());await page.locator("#models input").first().waitFor();
     assert.equal(await page.locator("#models input").count(),7);
-    await page.locator("#picker-collections [data-collection=compare]").click();assert.equal(await page.locator("#models input:checked").count(),3);assert.equal(await page.locator("#selected-tray .selected-model").count(),3);assert.equal(await page.locator("#model-marks .model-mark").count(),3);
-    for(let n=0;n<3;n++)await page.locator("#selected-tray button").first().click();assert.equal(await page.locator("#models input:checked").count(),0);
-    assert.ok(await page.locator("#picker-collections [data-collection=coding]").isDisabled());
+    assert.equal(await page.locator("#models .catalog-model").count(),9);
+    await page.locator("#picker-collections [data-collection=coding]").click();assert.equal(await page.locator("#models .catalog-model:visible").count(),1);assert.equal(await page.locator("#models input:checked").count(),0);
+    assert.match(await page.locator("#models .catalog-model:visible").textContent(),/Paid/);
+    assert.equal(await page.locator("#models .catalog-model:visible a").getAttribute("href"),"https://openrouter.ai/anthropic/coding-pro");
+    await page.locator("#picker-collections [data-collection=compare]").click();assert.equal(await page.locator("#models .catalog-model:visible").count(),9);
+    await page.locator("#access-filter").selectOption("free");assert.equal(await page.locator("#models .catalog-model:visible").count(),7);
+    await page.locator("#access-filter").selectOption("all");assert.equal(await page.locator("#models input:checked").count(),0);
     const fits=await page.evaluate(()=>({height:document.documentElement.scrollHeight,width:document.documentElement.scrollWidth,viewH:innerHeight,viewW:innerWidth}));
     assert.ok(fits.height<=fits.viewH+1,JSON.stringify(fits));assert.ok(fits.width<=fits.viewW+1,JSON.stringify(fits));
     for(const id of ["model-filter","done-models"])assert.ok(await page.locator("#"+id).isVisible(),id);
@@ -86,7 +92,7 @@ try{
     assert.equal(await page.locator("#models input:checked").count(),6);
     await page.locator("#models input").nth(1).uncheck();assert.equal(await page.locator("#picker-count").textContent(),"5 of 6 selected");
     await page.locator("#done-models").click();
-    await page.locator("#pick-models").click();assert.equal(await page.locator("#quick-selected-tray .selected-model").count(),5);await page.locator("#quick-selected-tray button").first().click();assert.equal(await page.locator("#quick-selected-tray .selected-model").count(),4);await page.locator("#quick-model-picker [data-close]").click();
+    await page.locator("#pick-models").click();assert.equal(await page.locator("#selected-tray .selected-model").count(),5);await page.locator("#selected-tray button").first().click();assert.equal(await page.locator("#selected-tray .selected-model").count(),4);await page.locator("#done-models").click();
     for(const id of ["prompt","pick-models","search","output-title"]){const b=await page.locator("#"+id).boundingBox();assert.ok(b&&b.y>=0&&b.y+b.height<=viewport.height+1,JSON.stringify({id,b,viewport}));}
     await page.locator(".taskbar label").filter({hasText:"Fact check"}).click();await page.locator("#settings-open").click();assert.ok(await page.locator("#review-settings").isVisible());await page.locator("#task-settings [data-close]").click();
     await page.locator("#prompt").fill("Updated evidence claim");assert.equal(await page.locator("#query").inputValue(),"Updated evidence claim");
@@ -118,11 +124,11 @@ try{
     assert.equal(await page.locator("#account-status").textContent(),"Signed in");
     assert.equal(new URL(page.url()).searchParams.has("code"),false);
     assert.equal(await page.evaluate(()=>JSON.stringify({...sessionStorage,...localStorage}).includes("oauth-fixture-key")),false);
-    await page.locator("#pick-models").click();assert.ok(await page.locator("#quick-model-picker").isVisible());await page.locator("#browse-models").click();await page.locator("#models input").first().waitFor();await page.locator("#done-models").click();
+    await page.locator("#pick-models").click();assert.ok(await page.locator("#model-picker").isVisible());await page.locator("#models input").first().waitFor();assert.equal(await page.locator("#models input:checked").count(),4);for(const cb of await page.locator("#models input:checked").all())await cb.uncheck();await page.locator("#done-models").click();
     await page.locator("#prompt").fill("Signed-in fixture");await page.locator("#consent").check();await page.locator("#search").click();
     await page.getByText("Independent answers",{exact:true}).waitFor();assert.ok((await page.locator("#results").textContent()).includes("Fixture answer"));
     assert.equal(await page.locator("#consent").isChecked(),false);assert.equal(await page.locator("#export").isEnabled(),true);
-    await page.locator("#pick-models").click();assert.ok(await page.locator("#quick-model-picker").isVisible());await page.locator("#browse-models").click();await page.locator("#models input").nth(1).check();await page.locator("#models input").nth(2).check();await page.locator("#done-models").click();
+    await page.locator("#pick-models").click();assert.ok(await page.locator("#model-picker").isVisible());await page.locator("#models input").nth(1).check();await page.locator("#models input").nth(2).check();await page.locator("#done-models").click();
     await page.locator("#prompt").fill("Second task");await page.locator("#consent").check();await page.locator("#search").click();
     await page.getByText("Independent answers",{exact:true}).waitFor();assert.match(await page.locator("#results").textContent(),/2\/2 complete responses/);assert.equal(exchangeCount,1);
     await page.locator(".taskbar label").filter({hasText:"Workflow"}).click();assert.ok(await page.locator("#routing-quick").isVisible());await page.locator("#routing-quick").selectOption("manual");assert.equal(await page.locator("#workflow-mode").inputValue(),"manual");await page.locator("#settings-open").click();await page.locator("#workflow-preset").selectOption("implementation");assert.equal(await page.locator("#workflow-mode").inputValue(),"hybrid");assert.equal(await page.locator("#workflow-stages .workflow-stage").count(),4);assert.equal(await page.locator("#workflow-stages select[aria-label='Stage 4 responsibility']").inputValue(),"consolidate");assert.equal(await page.locator("#workflow-share").isChecked(),false);await page.locator("#workflow-kind").selectOption("answer");await page.locator("#workflow-mode").selectOption("manual");await page.locator("#workflow-stages select[aria-label='Stage 1 model']").selectOption("test/model-1:free");await page.locator("#task-settings [data-close]").click();await page.locator("#consent").check();await page.locator("#search").click();await page.getByText("workflow · review-required").waitFor();assert.match(await page.locator(".evidence-strip").textContent(),/Not executed/);assert.match(await page.locator(".evidence-strip").textContent(),/Not sent/);assert.ok((await page.locator("#results").textContent()).includes("Fixture answer"));assert.equal(exchangeCount,1);
