@@ -13,6 +13,13 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    # Same preinstalled browser/OS stack as the successful marketing QA.
+    container:
+      image: mcr.microsoft.com/playwright:v1.51.1-noble
+      options: --ipc=host
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,12 +48,16 @@ jobs:
           node scripts/validate-launch.mjs
           node --test tests/launch-readiness.test.mjs
       - name: Install browser QA dependencies
-        run: |
-          npm install --no-save --package-lock=false playwright@1.51.1
-          npx playwright install --with-deps chromium webkit
+        timeout-minutes: 4
+        run: npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.51.1
+      - name: Verify preinstalled Chromium and WebKit
+        timeout-minutes: 2
+        run: node --input-type=module -e 'import { chromium, webkit } from "playwright"; for (const engine of [chromium, webkit]) { const browser = await engine.launch(); await browser.close(); }'
       - name: Verify single-screen workspace and model picker usability
+        timeout-minutes: 6
         run: node tests/workspace.browser.mjs
       - name: Verify hosted Gateway sign-in and independent execution
+        timeout-minutes: 5
         run: node tests/hosted-identity.browser.mjs
       - name: Rehearse rollback from previous main artifact
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -65,23 +76,25 @@ jobs:
           retention-days: 7
       - name: Verify packaged release and prepare exact static site
         run: |
-          python3 - <<'PY'
-          import hashlib, json, pathlib, shutil
-          root = pathlib.Path("site/fact-check")
-          expected = {"index.html", "style.css", "engine.mjs", "app.mjs", "orchestrator.mjs"}
-          assert {p.name for p in root.iterdir()} == expected
-          manifest = json.loads(pathlib.Path("upstream-release.json").read_text())
-          assert set(manifest["assets"]) == expected
-          out = pathlib.Path("public-release")
-          out.mkdir()
-          for name in sorted(expected):
-              p = root / name
-              assert p.is_file() and not p.is_symlink()
-              assert hashlib.sha256(p.read_bytes()).hexdigest() == manifest["assets"][name]
-              shutil.copyfile(p, out / name)
-          shutil.copyfile("upstream-release.json", out / "upstream-release.json")
-          (out / ".nojekyll").touch()
-          PY
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { createHash } from 'node:crypto';
+          import { readdirSync, readFileSync, lstatSync, mkdirSync, copyFileSync, writeFileSync } from 'node:fs';
+          const root='site/fact-check', out='public-release';
+          const expected=['app.mjs','engine.mjs','index.html','orchestrator.mjs','style.css'];
+          assert.deepEqual(readdirSync(root).sort(), expected);
+          const manifest=JSON.parse(readFileSync('upstream-release.json','utf8'));
+          assert.deepEqual(Object.keys(manifest.assets).sort(),expected);
+          mkdirSync(out);
+          for(const name of expected){
+            const path=root+'/'+name, st=lstatSync(path);
+            assert(st.isFile()&&!st.isSymbolicLink());
+            assert.equal(createHash('sha256').update(readFileSync(path)).digest('hex'),manifest.assets[name]);
+            copyFileSync(path,out+'/'+name);
+          }
+          copyFileSync('upstream-release.json',out+'/upstream-release.json');
+          writeFileSync(out+'/.nojekyll','',{flag:'wx'});
+          JS
       - name: Configure independent Pages
         if: github.repository == 'jbmeadows26/Model-Gateway' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/configure-pages@v5
@@ -109,6 +122,13 @@ jobs:
     needs: deploy
     runs-on: ubuntu-24.04
     timeout-minutes: 50
+    # Same preinstalled browser/OS stack as the successful marketing QA.
+    container:
+      image: mcr.microsoft.com/playwright:v1.51.1-noble
+      options: --ipc=host
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
         with:
@@ -136,10 +156,13 @@ jobs:
         with:
           node-version: '24'
       - name: Install production browser smoke dependencies
-        run: |
-          npm install --no-save --package-lock=false playwright@1.51.1
-          npx playwright install --with-deps chromium webkit
+        timeout-minutes: 4
+        run: npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.51.1
+      - name: Verify preinstalled Chromium and WebKit
+        timeout-minutes: 2
+        run: node --input-type=module -e 'import { chromium, webkit } from "playwright"; for (const engine of [chromium, webkit]) { const browser = await engine.launch(); await browser.close(); }'
       - name: Production browser smoke with fresh and returning visits
+        timeout-minutes: 6
         run: node scripts/production-smoke.mjs
       - name: Observe production for 30 minutes
         if: ${{ !cancelled() }}
