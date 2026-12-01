@@ -1,3 +1,4 @@
+import {discoverRegistry} from "./model-registry.mjs";
 import {randomBytes,createHash,createCipheriv,createDecipheriv,timingSafeEqual} from "node:crypto";
 const token=()=>randomBytes(32).toString("base64url");
 const hash=s=>createHash("sha256").update(s).digest("hex");
@@ -41,6 +42,27 @@ export function makeHandler({store,env,fetcher=fetch,now=Date.now}){
    if(!origin||!/^https:\/\/[a-z0-9.-]+$/.test(origin)||url.origin!==origin)fail(503,"backend_not_configured");
    const path=url.pathname.replace(/^\/api\/gateway\/?/,"");
    if(path==="health"&&req.method==="GET")return json({status:"available",identityConfigured:Boolean(env.GITHUB_CLIENT_ID&&env.GITHUB_CLIENT_SECRET),inferencePilotEnabled:env.GATEWAY_DIRECT_PILOT==="true"});
+   // Public, read-only catalog. Never passes credentials, prompts or inference requests.
+   if(path==="catalog"){
+    const source=req.headers.get("origin");
+    if(source&&source!==origin&&source!=="https://jbmeadows26.github.io")fail(403,"origin_rejected");
+    const cors=source?{"Access-Control-Allow-Origin":source,Vary:"Origin"}:{};
+    if(req.method!=="GET")return json({error:"method_not_allowed"},405,cors);
+    // Shared time-bucket cache and atomic refresh slot bound upstream requests across instances.
+    const bucket=Math.floor(now()/600000),ref="public-catalog/"+bucket,expires=(bucket+2)*600000;
+    const saved=await store.read(ref);
+    if(saved?.report)return json(saved.report,200,cors);
+    if(!await store.create(ref+"/refresh",{expires})){
+     const previous=await store.read("public-catalog/"+(bucket-1));
+     if(previous?.report)return json({...previous.report,stale:true},200,cors);
+     return json({error:"catalog_refresh_in_progress"},503,cors);
+    }
+    const report=await discoverRegistry({fetcher,maxPages:1});
+    // The scheduled audit retains deeper pagination; the interactive catalog is bounded.
+    const publicReport={schema:report.schema,checkedAt:report.checkedAt,policy:report.policy,sources:report.sources.map(s=>({provider:s.provider,source:s.source,status:s.status,pages:s.pages,models:s.models.slice(0,500).map(m=>({key:m.key,id:m.id,provider:m.provider,tags:m.tags,outputModalities:m.outputModalities,executionAuthorized:false})),truncated:s.models.length>500})),coverage:report.coverage,limitations:report.limitations};
+    await store.write(ref,{expires,report:publicReport});
+    return json(publicReport,200,cors);
+   }
    // Private, bounded anonymous report intake. No OAuth or provider account required.
    if(path==="bug-report"){
     const source=req.headers.get("origin");

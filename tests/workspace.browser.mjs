@@ -21,6 +21,7 @@ try{
     const freeRows=[1,2,3,4,5,6,7].map(n=>({id:"test/model-"+n+":free",name:"Fixture "+n,pricing:{prompt:"0",completion:"0",request:"0"},architecture:{input_modalities:["text"],output_modalities:["text"]}}));
     const otherRows=[{id:"anthropic/coding-pro",name:"Coding Pro",pricing:{prompt:"0.000001",completion:"0.000002"},architecture:{input_modalities:["text"],output_modalities:["text"]}},{id:"google/image-pro",name:"Image Pro",pricing:{prompt:"0",completion:"0",image:"0.01"},architecture:{input_modalities:["text"],output_modalities:["image"]}}];
     await page.route(/^https:\/\/openrouter\.ai\/api\/v1\/models(?:\?.*)?$/,r=>r.fulfill({json:{data:new URL(r.request().url()).searchParams.get("output_modalities")==="all"?[...freeRows,...otherRows]:freeRows},headers:{"access-control-allow-origin":"*"}}));
+    await page.route("https://model-gateway-two.vercel.app/api/gateway/catalog",r=>r.fulfill({headers:{"access-control-allow-origin":"*"},json:{schema:"model-gateway.independent-registry.v1",sources:[{provider:"hf-hub",status:"listed-not-inference-tested",models:[{id:"fixture/speech",executionAuthorized:false,tags:["automatic-speech-recognition"]}]},{provider:"hf-router",status:"listed-not-inference-tested",models:[]}]}}));
     await page.route("https://openrouter.ai/api/v1/key",async r=>{if(r.request().method()==="OPTIONS")return r.fulfill({status:204,headers:{"access-control-allow-origin":"*","access-control-allow-headers":"*","access-control-allow-methods":"GET, OPTIONS"}});return r.fulfill({json:{data:{label:"fixture",is_free_tier:true}},headers:{"access-control-allow-origin":"*"}});});
     await page.route("https://openrouter.ai/api/v1/chat/completions",async r=>{
      if(r.request().method()==="OPTIONS")return r.fulfill({status:204,headers:{"access-control-allow-origin":"*","access-control-allow-headers":"*","access-control-allow-methods":"POST, OPTIONS"}});
@@ -76,11 +77,12 @@ try{
     await page.locator("#bug-picker [data-close]").click();assert.equal(await page.locator("#prompt").inputValue(),"PRIVATE-PROMPT-FIXTURE");await page.locator("#prompt").fill("Test without provider");await page.locator("#search").click();await page.getByRole("alert").filter({hasText:"Sign in with OpenRouter once"}).waitFor();await page.locator("#prompt").fill("");
     await page.locator("#pick-models").click();assert.ok(await page.locator("#model-picker").isVisible());await page.locator("#models input").first().waitFor();
     assert.equal(await page.locator("#models input").count(),7);
-    assert.equal(await page.locator("#models .catalog-model").count(),9);
+    assert.equal(await page.locator("#models .catalog-model").count(),10);
+    const independent=page.locator('#models [data-model="registry::hf-hub::fixture/speech"]');assert.equal(await independent.count(),1);assert.equal(await independent.locator("input").count(),0);assert.equal(await independent.locator("a").getAttribute("href"),"https://huggingface.co/fixture/speech");
     await page.locator("#picker-collections [data-collection=coding]").click();assert.equal(await page.locator("#models .catalog-model:visible").count(),1);assert.equal(await page.locator("#models input:checked").count(),0);
     assert.match(await page.locator("#models .catalog-model:visible").textContent(),/Paid/);
     assert.equal(await page.locator("#models .catalog-model:visible a").getAttribute("href"),"https://openrouter.ai/anthropic/coding-pro");
-    await page.locator("#picker-collections [data-collection=compare]").click();assert.equal(await page.locator("#models .catalog-model:visible").count(),9);
+    await page.locator("#picker-collections [data-collection=compare]").click();assert.equal(await page.locator("#models .catalog-model:visible").count(),10);
     await page.locator("#access-filter").selectOption("free");assert.equal(await page.locator("#models .catalog-model:visible").count(),7);
     await page.locator("#access-filter").selectOption("all");assert.equal(await page.locator("#models input:checked").count(),0);
     const fits=await page.evaluate(()=>({height:document.documentElement.scrollHeight,width:document.documentElement.scrollWidth,viewH:innerHeight,viewW:innerWidth}));

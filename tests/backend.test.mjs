@@ -14,6 +14,8 @@ function fixture(){
   calls.push({url,opts});
   if(url.endsWith("/access_token")){assert.equal(createHash("sha256").update(opts.body.get("code_verifier")).digest("base64url"),expectedChallenge);return Response.json({access_token:"mock-github-token"});}
   if(url==="https://api.github.com/user")return Response.json({id:123,email:"ignored@example.com"});
+  if(url.includes("huggingface.co/api/models"))return Response.json([{id:"example/speech",pipeline_tag:"automatic-speech-recognition"}]);
+  if(url.includes("router.huggingface.co"))return Response.json({data:[{id:"example/text",architecture:{input_modalities:["text"],output_modalities:["text"]}}]});
   if(url.endsWith("/models"))return Response.json({data:[{id:"openai/gpt-oss-20b"},{id:"paid-model"}]});
   if(url.includes("/models?pageSize"))return Response.json({models:[{name:"models/gemini-3.5-flash-lite",supportedGenerationMethods:["generateContent"]}]});
   if(url.endsWith("/chat/completions"))return Response.json({model:"openai/gpt-oss-20b",choices:[{message:{content:"Groq fixture"},finish_reason:"stop"}]});
@@ -43,4 +45,20 @@ test("private bug intake works without OAuth; limits and CORS enforced",async()=
  const r=await submit();assert.equal(r.status,201);assert.equal(r.headers.get("access-control-allow-origin"),source);const receipt=(await r.json()).receipt;assert.match(receipt,/^bug_[A-Za-z0-9_-]{43}$/);assert.equal(f.map.get("bug-report/"+receipt).description,data.description);assert.equal(f.calls.length,0);
  for(let i=1;i<20;i++)assert.equal((await submit()).status,201);
  assert.equal((await submit()).status,429);
+});
+
+test("public independent catalog is bounded, credential-free, cached and never enables execution",async()=>{
+ const f=fixture();
+ const a=await f.req("catalog",{source:"https://jbmeadows26.github.io"});
+ assert.equal(a.status,200);
+ assert.equal(a.headers.get("access-control-allow-origin"),"https://jbmeadows26.github.io");
+ const report=await a.json();
+ assert.equal(report.policy.inference,false);
+ assert.ok(report.sources.find(s=>s.provider==="hf-hub").models.some(m=>m.id==="example/speech"));
+ assert.ok(report.sources.filter(s=>!s.provider.startsWith("hf-")).every(s=>s.status==="authorization-required"));
+ assert.ok(report.sources.flatMap(s=>s.models).every(m=>m.executionAuthorized===false));
+ assert.equal(f.calls.length,2);assert.ok(f.calls.every(c=>c.opts.method==="GET"&&!c.opts.headers.Authorization));
+ assert.equal((await f.req("catalog")).status,200);assert.equal(f.calls.length,2);
+ assert.equal((await f.req("catalog",{source:"https://evil.example"})).status,403);
+ assert.equal((await f.req("catalog",{method:"POST",data:{}})).status,405);
 });
