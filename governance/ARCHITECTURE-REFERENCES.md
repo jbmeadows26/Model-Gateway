@@ -5,7 +5,7 @@ User-provided references, 2026-12-01. These are design inputs, not approved paid
 | Reference | Design lesson | Disposition |
 |---|---|---|
 | [Temporal](https://temporal.io) | Durable state, retries, checkpoints, activity idempotency | Local request journal and authenticated encryption; hosted job state, safe cancellation and reconciliation remain |
-| [LangGraph](https://www.langchain.com/langgraph) | Stateful graphs, conditional routing, human approvals | Existing bounded DAG/role workflows; conditional edges and approvals remain |
+| [LangGraph](https://www.langchain.com/langgraph) | Stateful graphs, conditional routing, human approvals | Bounded DAG/role workflows, deterministic local-check conditions and dispatch budgets; richer branch joins and approval gates remain |
 | [UiPath](https://www.uipath.com) | Reusable workflows, human intervention, auditability | Templates exist; visual editor and governed handoffs remain |
 | [AWS Bedrock AgentCore](https://aws.amazon.com/bedrock/agentcore/) | Agent identity, tools, observability, evaluations | Existing scoped automation identity; granular agent/tool policies and traces remain |
 | [Google Vertex AI / agent platform](https://cloud.google.com/vertex-ai), [ADK](https://google.github.io/adk-docs/) | Agent Studio, SDK, interoperability and evaluation | Research interoperability and test harnesses; version/branding needs validation |
