@@ -7,7 +7,7 @@ const sha=s=>createHash("sha256").update(s).digest("hex");
 const cookies=r=>r.headers.getSetCookie().map(s=>s.split(";")[0]).join("; ");
 function fixture(){
  let time=Date.now(),calls=[],map=new Map();
- const store={read:async k=>map.get(k),write:async(k,v)=>{map.set(k,v);},create:async(k,v)=>{if(map.has(k))return false;map.set(k,v);return true;},remove:async k=>{map.delete(k);},compareAndSwap:async(k,rev,v)=>{const old=map.get(k);if(!old||old.expires<=time||old.revision!==rev)return false;map.set(k,v);return true;}};
+ const store={read:async k=>map.get(k),write:async(k,v)=>{map.set(k,v);},create:async(k,v)=>{if(map.has(k))return false;map.set(k,v);return true;},remove:async k=>{map.delete(k);},removeIfRevision:async(k,rev)=>{const row=map.get(k);if(!row||row.revision!==rev||row.expires<=time)return false;return map.delete(k);},compareAndSwap:async(k,rev,v)=>{const old=map.get(k);if(!old||old.expires<=time||old.revision!==rev)return false;map.set(k,v);return true;}};
  const env={GATEWAY_ORIGIN:origin,GITHUB_CLIENT_ID:"fixture-id",GITHUB_CLIENT_SECRET:"fixture-secret",GATEWAY_VAULT_KEY:randomBytes(32).toString("base64"),GATEWAY_DIRECT_PILOT:"true",GATEWAY_FREE_APPROVALS:JSON.stringify({"github:123":{groq:{keySha256:sha(key),expires:time+7200000},gemini:{keySha256:sha(key),expires:time+7200000}}})};
  let expectedChallenge;
  const fetcher=async(url,opts)=>{

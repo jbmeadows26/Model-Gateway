@@ -15,6 +15,11 @@ export function makeNeonStore(sql){
    const rows=await sql`UPDATE gateway_store SET value=${JSON.stringify(value)}::jsonb,expires_at=${expiry(value)}::timestamptz WHERE key=${key} AND expires_at > now() AND value->>'revision'=${String(revision)} RETURNING key`;
    return rows.length===1;
   },
+  async removeIfRevision(key,revision){
+   if(!Number.isSafeInteger(revision)||revision<1)throw Error("invalid revision");
+   const rows=await sql`DELETE FROM gateway_store WHERE key=${key} AND expires_at > now() AND value->>'revision'=${String(revision)} RETURNING key`;
+   return rows.length===1;
+  },
   async write(key,value){await sql`INSERT INTO gateway_store(key,value,expires_at) VALUES (${key},${JSON.stringify(value)}::jsonb,${expiry(value)}::timestamptz) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,expires_at=EXCLUDED.expires_at`;},
   async remove(key){await sql`DELETE FROM gateway_store WHERE key=${key}`;},
   async cleanup(){const rows=await sql`DELETE FROM gateway_store WHERE key IN (SELECT key FROM gateway_store WHERE expires_at <= now() ORDER BY expires_at LIMIT 100) RETURNING key`;return rows.length;},

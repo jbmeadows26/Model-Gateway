@@ -12,7 +12,7 @@ const terminal=new Set(["review-required","blocked","cancelled","uncertain"]);
 function context(ctx){
  const {session,env,store,clock=Date.now}=ctx,now=clock();
  if(!session||!/^github:[1-9][0-9]{0,19}$/.test(session.subject)||!Number.isSafeInteger(session.expires)||session.expires<=now)fail(401,"identity_required");
- if(typeof store?.compareAndSwap!=="function"||typeof store?.create!=="function"||typeof store?.read!=="function"||typeof store?.remove!=="function")fail(503,"workflow_store_unavailable");
+ if(typeof store?.compareAndSwap!=="function"||typeof store?.create!=="function"||typeof store?.read!=="function"||typeof store?.removeIfRevision!=="function")fail(503,"workflow_store_unavailable");
  const key=Buffer.from(env.GATEWAY_VAULT_KEY||"","base64");if(key.length!==32)fail(503,"workflow_vault_unavailable");
  return {...ctx,clock,key,owner:hash(session.subject)};
 }
@@ -77,7 +77,7 @@ export async function hostedWorkflow(ctx,action,request){
  if(action==="delete"){
   // Never remove an actively running record; a stale in-flight call is explicitly uncertain.
   if(state.status==="running"&&now-state.startedAt<90000)fail(409,"workflow_in_progress");
-  await c.store.remove(job.ref);return {deleted:true,id:request.id};
+  if(!await c.store.removeIfRevision(job.ref,row.revision))fail(409,"workflow_revision_conflict");return {deleted:true,id:request.id};
  }
  if(request.revision!==row.revision)fail(409,"workflow_revision_conflict");
  if(action==="cancel"){

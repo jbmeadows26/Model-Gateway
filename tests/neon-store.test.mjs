@@ -5,3 +5,5 @@ test("store binds keys and values instead of concatenating SQL",async()=>{const 
 test("invalid expiry is rejected",async()=>{const s=makeNeonStore(async()=>[]);await assert.rejects(s.create("a",{}),/expiry required/);});
 
 test("workflow CAS requires the exact prior revision and unexpired row",async()=>{const calls=[],s=makeNeonStore(async(q,...v)=>{calls.push({query:q.join("?"),v});return [{key:"job"}];});assert.equal(await s.compareAndSwap("job",1,{revision:2,expires:123,sealed:"fixture"}),true);assert.match(calls[0].query,/expires_at > now\(\)/);assert.match(calls[0].query,/value->>'revision'/);assert.ok(calls[0].v.includes("1"));await assert.rejects(s.compareAndSwap("job",1,{revision:3,expires:123}),/revision/);});
+
+test("workflow delete is revision-conditional and parameterized",async()=>{const calls=[],s=makeNeonStore(async(q,...v)=>{calls.push({query:q.join("?"),v});return [{key:"job"}];});assert.equal(await s.removeIfRevision("job",7),true);assert.match(calls[0].query,/DELETE FROM gateway_store/);assert.match(calls[0].query,/value->>'revision'/);assert.deepEqual(calls[0].v,["job","7"]);});

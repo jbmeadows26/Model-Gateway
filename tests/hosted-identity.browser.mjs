@@ -7,7 +7,7 @@ for(const engine of [chromium,webkit]){
  const browser=await engine.launch();
  try{
   for(const viewport of [{width:390,height:844},{width:1280,height:800}]){
-   const page=await browser.newPage({viewport});let signed=false,loginCount=0,inferences=0,mediaEnabled=false,mediaCalls=0,unexpected=[];const errors=[];
+   const page=await browser.newPage({viewport});let signed=false,loginCount=0,inferences=0,mediaEnabled=false,mediaCalls=0,unexpected=[],saved=null,savedDispatches=0;const errors=[];
    await page.addInitScript(()=>{Object.defineProperty(globalThis,"LanguageModel",{configurable:true,value:{availability:async()=>"available",create:async()=>({prompt:async p=>"Local fixture: "+p,destroy(){}})}});});
    page.on("pageerror",e=>errors.push(e.message));
    await page.route("**/*",async r=>{
@@ -20,6 +20,15 @@ for(const engine of [chromium,webkit]){
     if(path==="/api/gateway/catalog")return r.fulfill({json:{schema:"model-gateway.independent-registry.v1",sources:[{provider:"hf-hub",status:"listed-not-inference-tested",models:[{id:"fixture/vision",executionAuthorized:false,tags:["image-text-to-text"]}]},{provider:"hf-router",status:"listed-not-inference-tested",models:[]}]}});
     if(path==="/api/gateway/native/account"){assert.equal(signed,true);return r.fulfill({json:{tier:"free",grant:"preview",billingEnabled:false,limitsEnabled:false,usage:null}});}
     if(path==="/api/gateway/native/models"){assert.equal(signed,true);return r.fulfill({json:{enabled:true,models:[{provider:"openai",model:"fixture-model",status:"approved-not-live-tested",expires:Date.now()+600000,maxOutputTokens:512},...(mediaEnabled?[{provider:"gemini",model:"media-fixture",status:"approved-not-live-tested",expires:Date.now()+600000,maxOutputTokens:512,attachmentMimeTypes:["image/png"]}]:[])]}});}
+    if(path.startsWith("/api/gateway/native/workflow/")){
+     assert.equal(signed,true);const action=path.split("/").at(-1);
+     if(action==="capabilities")return r.fulfill({json:{enabled:true,manualOnly:true,retentionHours:24}});
+     const data=r.request().postDataJSON();
+     if(action==="start"){assert.equal(data.persistConsent,true);assert.equal(data.consent,true);assert.equal(data.workflow.steps[0].model,model);assert.equal(data.workflow.mode,"manual");saved={schema:"gateway.hosted-workflow.v1",id:data.id,revision:1,expires:Date.now()+86400000,status:"awaiting-approval",task:data.task,workflow:data.workflow,stages:[],dispatchAttempts:0,nextStage:"s1",validation:"not-executed",delivery:"not-sent"};}
+     else{assert.equal(data.id,saved.id);if(action==="advance"){assert.equal(data.revision,saved.revision);assert.equal(data.stageId,"s1");assert.equal(data.approve,true);savedDispatches++;saved={...saved,revision:3,status:"review-required",nextStage:null,dispatchAttempts:1,stages:[{id:"s1",answer:"Saved workflow fixture answer"}]};}
+      if(action==="delete"){saved=null;return r.fulfill({json:{deleted:true,id:data.id}});}}
+     return r.fulfill({json:saved});
+    }
     if(path==="/api/gateway/native/infer"){assert.equal(signed,true);const data=r.request().postDataJSON();if(data.model==="media-fixture"){assert.equal(mediaEnabled,true);assert.equal(data.provider,"gemini");assert.equal(data.consent,true);assert.equal(data.attachment.mimeType,"image/png");mediaCalls++;return r.fulfill({json:{provider:"gemini",model:"media-fixture",answer:"Media fixture answer",status:"answered"}});}assert.equal(data.model,"fixture-model");assert.equal(data.consent,true);assert.equal(r.request().headers().authorization,undefined);inferences++;return r.fulfill({json:{provider:"openai",model:"fixture-model",answer:"Native fixture answer",status:"answered"}});}
     if(path==="/favicon.ico")return r.fulfill({status:204,body:""});
     const name=path==="/ "?"index.html":path==="/"?"index.html":path.slice(1);
@@ -38,6 +47,22 @@ for(const engine of [chromium,webkit]){
    await page.locator("#pick-models").click();await page.locator('#models input[value="'+model+'"]').waitFor();await page.locator("#done-models").click();
    await page.locator("#prompt").fill("Second request");await page.locator("#consent").check();await page.locator("#search").click();await page.getByText("Native fixture answer",{exact:true}).first().waitFor();
    assert.equal(loginCount,1);assert.equal(inferences,2);
+   await page.locator(".taskbar label").filter({hasText:"Workflow"}).click();
+   await page.locator("#prompt").fill("Saved workflow fixture");await page.locator("#consent").check();
+   await page.locator("#settings-open").click();await page.locator("#workflow-mode").selectOption("manual");
+   await page.locator("#workflow-stages select[aria-label='Stage 1 model']").selectOption(model);
+   await page.locator("#durable-start").waitFor({state:"visible"});await page.locator("#durable-consent").check();await page.locator("#durable-start").click();
+   await page.waitForFunction(()=>document.getElementById("durable-message").textContent.includes("awaiting-approval"));
+   const savedId=await page.locator("#durable-id").inputValue();assert.match(savedId,/^[a-f0-9]{32}$/);assert.equal(savedDispatches,0);
+   await page.reload();await page.getByRole("button",{name:"Sign out of Model Gateway",exact:true}).waitFor();
+   await page.locator(".taskbar label").filter({hasText:"Workflow"}).click();await page.locator("#settings-open").click();
+   await page.locator("#durable-id").fill(savedId);await page.locator("#durable-status").click();
+   await page.waitForFunction(()=>document.getElementById("durable-message").textContent.includes("awaiting-approval"));
+   page.once("dialog",d=>d.accept());await page.locator("#durable-advance").click();
+   await page.waitForFunction(()=>document.getElementById("durable-result").textContent.includes("Saved workflow fixture answer"));assert.equal(savedDispatches,1);
+   page.once("dialog",d=>d.accept());await page.locator("#durable-delete").click();
+   await page.waitForFunction(()=>document.getElementById("durable-message").textContent==="Saved run deleted.");assert.equal(saved,null);
+   await page.locator("#task-settings [data-close]").click();
    mediaEnabled=true;await page.reload();await page.getByRole("button",{name:"Sign out of Model Gateway",exact:true}).waitFor();
    await page.locator("#providers-open").click();if(!(await page.locator("#provider-picker details").getAttribute("open"))&&!(await page.locator("#provider-picker details").evaluate(el=>el.open)))await page.getByText("Specialist tools",{exact:true}).click();
    await page.locator("#attachment-model option[value=\"native::gemini::media-fixture\"]").waitFor({state:"attached"});

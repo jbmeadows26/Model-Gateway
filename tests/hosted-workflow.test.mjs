@@ -6,7 +6,7 @@ const id="a".repeat(32),key="fixture-key-not-for-production",sha=x=>createHash("
 function fixture(){
  let now=Date.now(),calls=0;const map=new Map(),session={subject:"github:123",expires:now+3600000};
  const env={GATEWAY_HOSTED_WORKFLOW_ENABLED:"true",GATEWAY_VAULT_KEY:randomBytes(32).toString("base64"),GATEWAY_NATIVE_TEXT_ENABLED:"true",GATEWAY_NATIVE_TEXT_GLOBAL_HOURLY_LIMIT:"20",GATEWAY_NATIVE_CEREBRAS_API_KEY:key,GATEWAY_NATIVE_TEXT_APPROVALS:JSON.stringify([{subject:session.subject,provider:"cerebras",model,modality:"text",keySha256:sha(key),expires:now+3600000,additionalSpendLimit:0,providerEnforcedNonBillable:true,commercialUseApproved:true,billingEvidenceRef:"fixture/billing",termsEvidenceRef:"fixture/terms",maxCallsPerHour:10,maxOutputTokens:512}])};
- const store={read:async k=>{const r=map.get(k);return r?.expires>now?r:null;},create:async(k,v)=>{if(map.has(k))return false;map.set(k,v);return true;},remove:async k=>map.delete(k),compareAndSwap:async(k,rev,v)=>{const r=map.get(k);if(!r||r.revision!==rev||r.expires<=now)return false;map.set(k,v);return true;}};
+ const store={read:async k=>{const r=map.get(k);return r?.expires>now?r:null;},create:async(k,v)=>{if(map.has(k))return false;map.set(k,v);return true;},remove:async k=>map.delete(k),removeIfRevision:async(k,rev)=>{const row=map.get(k);if(!row||row.revision!==rev||row.expires<=now)return false;return map.delete(k);},compareAndSwap:async(k,rev,v)=>{const r=map.get(k);if(!r||r.revision!==rev||r.expires<=now)return false;map.set(k,v);return true;}};
  const fetcher=async(url,opts)=>{calls++;assert.equal(new URL(url).hostname,"api.cerebras.ai");return opts.method==="GET"?Response.json({data:[{id:model}]}):Response.json({model,usage:{prompt_tokens:7,completion_tokens:3},choices:[{finish_reason:"stop",message:{content:"Fixture answer"}}]});};
  const ctx={session,env,store,fetcher,clock:()=>now};
  const workflow={mode:"manual",kind:"engineering",strategy:"balanced",maxAttempts:2,steps:[{id:"s1",role:"develop",model:native,dependsOn:[]},{id:"s2",role:"review",model:native,dependsOn:["s1"]}]};
@@ -63,4 +63,27 @@ test("expired or tampered records fail closed",async()=>{
 test("live approval is rechecked before inference",async()=>{
  const f=fixture(),start=await f.run("start",f.raw);f.ctx.env.GATEWAY_NATIVE_TEXT_APPROVALS="[]";
  const r=await f.run("advance",approve(start));assert.equal(r.stages[0].status,"blocked-route");assert.equal(f.calls(),0);
+});
+
+test("cancel during provider call prevents completion from resurrecting the workflow",async()=>{
+ const f=fixture(),start=await f.run("start",f.raw),original=f.ctx.fetcher;
+ let entered,release;const ready=new Promise(r=>entered=r),hold=new Promise(r=>release=r);
+ f.ctx.fetcher=async(u,o)=>{if(o.method==="POST"){entered();await hold;}return original(u,o);};
+ const pending=f.run("advance",approve(start));const settled=pending.then(value=>({value}),error=>({error}));
+ await ready;const running=await f.run("status",{id});assert.equal(running.status,"running");
+ await assert.rejects(f.run("delete",{id}),/in_progress/);
+ const cancelled=await f.run("cancel",{id,revision:running.revision});assert.equal(cancelled.status,"cancelled");
+ release();assert.match((await settled).error.message,/revision_conflict/);
+ assert.equal((await f.run("status",{id})).status,"cancelled");
+});
+test("stale running intent is displayed as uncertain without a retry",async()=>{
+ const f=fixture(),start=await f.run("start",f.raw),original=f.ctx.fetcher;
+ let entered,release;const ready=new Promise(r=>entered=r),hold=new Promise(r=>release=r);
+ f.ctx.fetcher=async(u,o)=>{if(o.method==="POST"){entered();await hold;}return original(u,o);};
+ const pending=f.run("advance",approve(start));const settled=pending.then(value=>({value}),error=>({error}));
+ await ready;f.advanceTime(90001);
+ const uncertain=await f.run("status",{id});assert.equal(uncertain.status,"uncertain");assert.equal(uncertain.nextStage,null);
+ await assert.rejects(f.run("advance",approve(uncertain,"s1")),/not_advanceable/);
+ await f.run("delete",{id});release();assert.match((await settled).error.message,/revision_conflict/);
+ await assert.rejects(f.run("status",{id}),/not_found/);
 });
