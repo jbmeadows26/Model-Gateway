@@ -2,13 +2,13 @@
   "schema": "ea.standalone-gateway-release.v1",
   "upstream": "jbmeadows26/Power-Atlas",
   "sourceCommit": "d0b92e006a443e2001eb8cb1d1e0787636621c5a",
-  "transformation": "Remove consumer redirects; expose eligible free-model routes and actual local ChatGPT subscription adapter; strengthen primary viewport tests. Reserve short landscape action row. Issue 16: compact fixed navigation, explicit account vs catalog access, versioned CSS and application entry, regression tests. Account settings now prioritize live OpenRouter authorization and code recovery, with manual keys collapsed and verified status mirrored. Separate account sign-in from API/SDK access; hosted GitHub session action and guarded direct API pilot panel. Developer workspace: inline workflow routing, planned stages, evidence-first results, and compact visual hierarchy. Private report submission with durable receipt; prompt preflight, visible errors and authorized automatic free selection. Single OpenRouter PKCE login for the public browser workspace; no manual credentials or individual provider account controls. Live model collections and removable selected-model tray; family monograms, no external logos or benchmark claims.",
+  "transformation": "Remove consumer redirects; expose eligible free-model routes and actual local ChatGPT subscription adapter; strengthen primary viewport tests. Reserve short landscape action row. Issue 16: compact fixed navigation, explicit account vs catalog access, versioned CSS and application entry, regression tests. Account settings now prioritize live OpenRouter authorization and code recovery, with manual keys collapsed and verified status mirrored. Separate account sign-in from API/SDK access; hosted GitHub session action and guarded direct API pilot panel. Developer workspace: inline workflow routing, planned stages, evidence-first results, and compact visual hierarchy. Private report submission with durable receipt; prompt preflight, visible errors and authorized automatic free selection. Single OpenRouter PKCE login for the public browser workspace; no manual credentials or individual provider account controls. Live model collections and removable selected-model tray; family monograms, no external logos or benchmark claims. Compact selected-model menu; locally bundled Simple Icons family marks; editable engineering presets and sharing checks.",
   "assets": {
-    "index.html": "8f858c21904aa51e1bca2b6ac3ebf9f72433f7e10fa0de92e2ede43ffcb727b6",
-    "style.css": "f3ce257b0e6ca00b4352934ce4263427f1917e3da32bc024c4514cb5c0cadf7e",
+    "index.html": "a6e975ac6e2331120f75471b5d29649f29747c9c676160f91aa808f4a71cfb23",
+    "style.css": "d87592f3c96a88aec10efaa14f894c917b93d4f59a40b30034138242d27bed93",
     "engine.mjs": "6074283a47473e57fdff71f9e9c95cd3f14664a785ecb61b83c1755e4a7042d6",
-    "app.mjs": "3fca014936a408f34aee645a2910922b08225ce8e0db2060fe679145b7e20168",
+    "app.mjs": "2c78959a5b5653954c73d50899036900f97e806eafeb13fa6298826cb355db0e",
     "orchestrator.mjs": "7b2ff3b02be3faa2b6063d5b791cfe2ea1669d491cf2cc2fb1e13cdb7f1b9a67"
   },
-  "downstreamBase": "893dee25b7df63372506f9cc0cd00755a0fae443"
+  "downstreamBase": "a34e27353affb17cef808ff79731117dbd4e5630"
 }
