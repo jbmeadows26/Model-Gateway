@@ -37,6 +37,10 @@ jobs:
           node --check scripts/local-chatgpt.mjs
           node --check backend/model-registry.mjs
           node --test tests/model-registry.test.mjs tests/specialist-capabilities.test.mjs tests/consolidated-execution.test.mjs
+          node --check scripts/agent-tools.mjs
+          node --check scripts/mcp-local.mjs
+          node --check scripts/a2a-local.mjs
+          node --test tests/agent-interoperability.test.mjs
           node --check backend/hosted-workflow.mjs
           node --test tests/hosted-workflow.test.mjs tests/performance.test.mjs
           node --check backend/gateway.mjs
