@@ -37,3 +37,14 @@ test("server separately authorizes and validates attachment before any dispatch"
  assert.equal(result.answer,"fixture");assert.equal(calls.length,2);
  assert.deepEqual(describeApprovedRoute({provider,model,subject,credential,approval,now}).attachmentMimeTypes,["image/png"]);
 });
+
+test("deterministic evaluation distinguishes complete scores from missing answers and rejects duplicate samples",async()=>{
+ const {evaluate,CASES,SUITE_VERSION}=await import("../scripts/evaluate-models.mjs");
+ const input={provider:"fixture",model:"fixture-model",suite:SUITE_VERSION,responses:CASES.map(c=>({id:c.id,answer:c.expected}))};
+ const scored=evaluate(input);
+ assert.equal(scored.liveVerified,false);
+ assert.ok(Object.values(scored.roles).every(r=>r.complete&&r.score===1&&r.total>=5));
+ const partial=evaluate({...input,responses:[input.responses[0]]});
+ assert.equal(partial.roles.answer.score,.2);assert.equal(partial.roles.answer.complete,false);
+ assert.throws(()=>evaluate({...input,responses:[input.responses[0],input.responses[0]]}));
+});
