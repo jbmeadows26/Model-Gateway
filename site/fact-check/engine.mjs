@@ -92,7 +92,7 @@ export async function aihubmixCatalog(fetcher=fetch){
 export async function nativeInventory(fetcher=fetch){
  const raw=await request("/api/gateway/native/models",{},fetcher);
  if(!Array.isArray(raw.models)||typeof raw.enabled!=="boolean")throw Error("Invalid native inventory");
- return {enabled:raw.enabled,models:raw.enabled?raw.models.filter(m=>m&&route("native::"+m.provider+"::"+m.model)?.native&&m.status==="approved-not-live-tested"&&Number.isInteger(m.maxOutputTokens)&&m.maxOutputTokens>=16&&m.maxOutputTokens<=4096&&m.expires>Date.now()).map(m=>({id:"native::"+m.provider+"::"+m.model,provider:m.provider,model:m.model,name:m.model+" · "+m.provider,maxOutputTokens:m.maxOutputTokens,expires:m.expires,native:true,freeRunnable:true,access:"free",costBasis:"operator-reviewed nonbillable access; actual billed cost unverified"})):[]};
+ return {enabled:raw.enabled,models:raw.enabled?raw.models.filter(m=>m&&route("native::"+m.provider+"::"+m.model)?.native&&m.status==="approved-not-live-tested"&&Number.isInteger(m.maxOutputTokens)&&m.maxOutputTokens>=16&&m.maxOutputTokens<=4096&&m.expires>Date.now()).map(m=>({id:"native::"+m.provider+"::"+m.model,provider:m.provider,model:m.model,name:m.model+" · "+m.provider,maxOutputTokens:m.maxOutputTokens,expires:m.expires,attachmentMimeTypes:Array.isArray(m.attachmentMimeTypes)?m.attachmentMimeTypes.filter(x=>["image/png","image/jpeg","image/webp","application/pdf"].includes(x)):[],capabilities:m.capabilities||null,native:true,freeRunnable:true,access:"free",costBasis:"operator-reviewed nonbillable access; actual billed cost unverified"})):[]};
 }
 export async function discoverProviders(session={},fetcher=fetch) {
   const rows=[], states={};
@@ -266,4 +266,38 @@ export async function run({prompt,models,mode,available,key,consent,query,review
   if(report.review&&policyFailure(report.review))report.status="blocked-provider-policy";
   report.completedAt=new Date().toISOString();
   return report;
+}
+
+export function rankModels(available,{role="answer",strategy="balanced",used=new Set()}={}){
+ const usedProviders=new Set([...used].map(id=>route(id)?.provider).filter(Boolean));
+ const score=m=>{
+  const r=route(m.id),c=m.capabilities||{},supported=c.basis==="operator-reviewed"&&Array.isArray(c.roles)&&c.roles.includes(role);
+  const measured=supported&&c.sampleCount>=5&&typeof c.scores?.[role]==="number"&&Number.isFinite(c.scores[role])&&c.scores[role]>=0&&c.scores[role]<=1;
+  const code=/coder|coding|devstral|codestral|deepseek|qwen/i.test(m.id),reason=/reason|thinking|gemini|deepseek|qwen/i.test(m.id);
+  return (used.has(m.id)?-1000:0)+(usedProviders.has(r?.provider)?-15:0)+(r?.native?30:0)+(supported?50:0)+(measured?Math.round(c.scores[role]*60):0)+(["develop","review","test"].includes(role)&&code?8:0)+(role==="research"&&reason?5:0)+(strategy==="efficiency"&&/mini|lite|flash|small|nano/i.test(m.id)?4:0)+(strategy==="quality"&&measured?20:0);
+ };
+ return [...available].sort((a,b)=>score(b)-score(a)||a.id.localeCompare(b.id));
+}
+export async function analyzeAttachment(model,prompt,attachment,consent,fetcher=fetch){
+ const r=route(model.id);
+ if(!r?.native||r.provider!=="gemini"||consent!==true||!model.attachmentMimeTypes?.includes(attachment?.mimeType)||typeof prompt!=="string"||!prompt.trim()||new TextEncoder().encode(prompt).length>12000)throw Error("Choose an approved Gemini attachment route and authorize the upload.");
+ const raw=await request("/api/gateway/native/infer",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({provider:r.provider,model:r.model,prompt,attachment,consent:true,maxOutputTokens:Math.min(1200,model.maxOutputTokens||512)})},fetcher,2000000);
+ if(raw.provider!==r.provider||raw.model!==r.model||!["answered","incomplete"].includes(raw.status)||typeof raw.answer!=="string"||!raw.answer.trim())throw Error("Attachment response could not be verified.");
+ return {requestedModel:model.id,provider:r.provider,model:model.id,status:raw.status,answer:raw.answer,usage:raw.usage,accountCostVerified:false};
+}
+export async function localAvailability(api=globalThis.LanguageModel){
+ if(!api||typeof api.availability!=="function"||typeof api.create!=="function")return "unavailable";
+ try{const status=await api.availability();return ["available","downloadable","downloading"].includes(status)?status:"unavailable";}catch{return "unavailable";}
+}
+export async function runLocalPrompt(prompt,{api=globalThis.LanguageModel,allowDownload=false,signal}={}){
+ if(typeof prompt!=="string"||!prompt.trim()||prompt.length>12000)throw Error("Enter a task of 1–12000 characters.");
+ const status=await localAvailability(api);
+ if(status==="unavailable")throw Error("This browser/device has no supported local language model.");
+ if(status!=="available"&&!allowDownload)throw Error("Model download requires separate permission.");
+ const session=await api.create(signal?{signal}:{});
+ try{
+  const answer=await session.prompt(prompt,signal?{signal}:{});
+  if(typeof answer!=="string"||!answer.trim())throw Error("Local model returned no response.");
+  return {requestedModel:"browser-local",provider:"browser",model:"browser-local",status:"answered",answer,costBasis:"Browser-managed local inference; no hosted Gateway inference request."};
+ }finally{session.destroy?.();}
 }
