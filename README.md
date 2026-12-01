@@ -48,3 +48,6 @@ Historical descriptions above document older releases and the rollback/demo Page
 
 ## Launch and consolidation policy
 Monetize orchestration, verification, workflows, collaboration and enterprise controls, not marked-up model tokens. Previously proposed tiers: Free ($0), Pro ($9.99/month), Teams ($24.99/user/month), Enterprise (custom). These are proposed, not active offers. Account limits and expiring operator-pilot grants do not confer paid subscription status or provider authorization. No checkout, payment collection or automatic paid fallback. Commercial hosting, terms, legal/privacy and independent certification remain launch gates. Combine compatible milestones into as few PRs/pushes as practical; GitHub Actions performs intermediate QA and Vercel auto-deploys main only.
+
+## Architecture reference register
+See [Architecture and competitive reference register](governance/ARCHITECTURE-REFERENCES.md) and [private native workflow checkpoint configuration](backend/README.md#private-native-workflow-checkpoints-opt-in-local-operator). Proposed capabilities are not deployed claims.

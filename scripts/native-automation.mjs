@@ -1,5 +1,7 @@
 // Native, scoped automation identity. No browser cookies, OpenRouter, or paid fallback.
 import {readFile,writeFile,realpath,stat} from "node:fs/promises";
+import {readFileSync} from "node:fs";
+import {openPrivateCheckpoint,digest} from "./workflow-checkpoint.mjs";
 import {resolve,relative,isAbsolute} from "node:path";
 import {pathToFileURL} from "node:url";
 import {configuration} from "./gateway-task.mjs";
@@ -9,6 +11,8 @@ import {discoverProviders,run,rankModels,WIKI} from "../site/fact-check/engine.m
 import {orchestrate,MODES,handoff} from "../site/fact-check/orchestrator.mjs";
 export async function executeNativeTask(raw,env={},store,fetcher=fetch,clock=Date.now){
  const {local,config}=configuration(raw,env);
+ const checkpointDir=env.GATEWAY_PRIVATE_CHECKPOINT_DIR;
+ if(checkpointDir&&(raw.mode!=="workflow"||local||env.GATEWAY_PUBLIC_ARTIFACT==="1"||env.GITHUB_ACTIONS||env.CI))throw Error("Private checkpoints are limited to explicitly authorized local native workflow runs, not CI or public artifacts");
  if(local)return handoff(await orchestrate(config,()=>{throw Error("local task must not contact network");}));
  if(env.GATEWAY_NATIVE_AUTOMATION_ENABLED!=="true"||!/^automation:[A-Za-z0-9_-]{1,64}$/.test(env.GATEWAY_NATIVE_AUTOMATION_SUBJECT||"")||typeof store?.create!=="function")throw Error("Scoped native automation and shared quota store required");
  const session={subject:env.GATEWAY_NATIVE_AUTOMATION_SUBJECT,expires:clock()+420000};
@@ -30,8 +34,19 @@ export async function executeNativeTask(raw,env={},store,fetcher=fetch,clock=Dat
  config.available=(await discoverProviders(config.session,transport)).models;
  if(!config.available.length)throw Error("No eligible native models");
  if(!config.models.length&&["answer","develop"].includes(config.mode))config.models=[rankModels(config.available,{role:config.mode==="develop"?"develop":"answer"})[0].id];
- const report=await (MODES.includes(config.mode)?orchestrate:run)(config,transport);
- return report.schema==="model-gateway.task.v1"?handoff(report):report;
+ let checkpoint;
+ if(checkpointDir){
+  const sources=["./native-automation.mjs","./workflow-checkpoint.mjs","./gateway-task.mjs","../site/fact-check/orchestrator.mjs","../site/fact-check/engine.mjs","../backend/direct-service.mjs","../backend/direct-execution.mjs","../backend/model-registry.mjs","../backend/account-policy.mjs"].map(p=>readFileSync(new URL(p,import.meta.url),"utf8"));
+  const binding=digest({task:raw,subject:session.subject,inventory,available:config.available,approvalConfig:env.GATEWAY_NATIVE_TEXT_APPROVALS,accountGrants:env.GATEWAY_ACCOUNT_GRANTS,accountLimits:[env.GATEWAY_ACCOUNT_LIMITS_ENABLED,env.GATEWAY_FREE_TEXT_DAILY_LIMIT,env.GATEWAY_NATIVE_TEXT_GLOBAL_HOURLY_LIMIT],sources});
+  checkpoint=openPrivateCheckpoint({directory:checkpointDir,workspace:process.cwd(),binding});
+ }
+ try{
+  const guarded=checkpoint?(url,opts)=>checkpoint.transport(url,opts,transport,()=>session.expires>clock()&&digest(listApprovedText(context))===digest(inventory)):transport;
+  const report=await (MODES.includes(config.mode)?orchestrate:run)(config,guarded);
+  const result=report.schema==="model-gateway.task.v1"?handoff(report):report;
+  if(checkpoint)result.checkpoint=checkpoint.finish();
+  return result;
+ }finally{checkpoint?.close();}
 }
 async function main(){
  const [input,output]=process.argv.slice(2);
