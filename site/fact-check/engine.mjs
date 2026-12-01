@@ -35,7 +35,7 @@ async function request(url, options={}, fetcher=fetch, byteLimit=2_000_000) {
   const timer=setTimeout(()=>ctl.abort(),45000);
   try {
     const res=await fetcher(url,{...options,signal:ctl.signal,credentials:url.startsWith(LOCAL_ACCOUNT_API+"/")||url.startsWith("/api/gateway/native/")?"same-origin":"omit",redirect:"error",referrerPolicy:"no-referrer",cache:"no-store"});
-    if(!res.ok) throw new Error("HTTP "+res.status);
+    if(!res.ok&&!url.startsWith("/api/gateway/native/")) throw new Error("HTTP "+res.status);
     const reader=res.body.getReader(), chunks=[];
     let n=0;
     try {
@@ -49,7 +49,13 @@ async function request(url, options={}, fetcher=fetch, byteLimit=2_000_000) {
     } finally { await reader.cancel().catch(()=>{}); }
     const data=new Uint8Array(n);let at=0;
     for(const chunk of chunks){data.set(chunk,at);at+=chunk.length;}
-    return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(data));
+    const parsed=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(data));
+    if(!res.ok){
+      if(parsed?.error==="unexpected_reported_cost")throw Error("Unexpected reported cost");
+      if(parsed?.error==="model_identity_mismatch")throw Error("Returned model identity differs from requested model");
+      throw Error("Native request blocked (HTTP "+res.status+")");
+    }
+    return parsed;
   } finally {clearTimeout(timer);}
 }
 export async function catalog(fetcher=fetch) {
@@ -86,7 +92,7 @@ export async function aihubmixCatalog(fetcher=fetch){
 export async function nativeInventory(fetcher=fetch){
  const raw=await request("/api/gateway/native/models",{},fetcher);
  if(!Array.isArray(raw.models)||typeof raw.enabled!=="boolean")throw Error("Invalid native inventory");
- return {enabled:raw.enabled,models:raw.enabled?raw.models.filter(m=>route("native::"+m.provider+"::"+m.model)?.native&&m.status==="approved-not-live-tested"&&Number.isInteger(m.maxOutputTokens)&&m.maxOutputTokens>=16&&m.maxOutputTokens<=4096&&m.expires>Date.now()).map(m=>({id:"native::"+m.provider+"::"+m.model,provider:m.provider,model:m.model,name:m.model+" · "+m.provider,maxOutputTokens:m.maxOutputTokens,expires:m.expires,native:true,freeRunnable:true,access:"free",costBasis:"operator-reviewed nonbillable access; actual billed cost unverified"})):[]};
+ return {enabled:raw.enabled,models:raw.enabled?raw.models.filter(m=>m&&route("native::"+m.provider+"::"+m.model)?.native&&m.status==="approved-not-live-tested"&&Number.isInteger(m.maxOutputTokens)&&m.maxOutputTokens>=16&&m.maxOutputTokens<=4096&&m.expires>Date.now()).map(m=>({id:"native::"+m.provider+"::"+m.model,provider:m.provider,model:m.model,name:m.model+" · "+m.provider,maxOutputTokens:m.maxOutputTokens,expires:m.expires,native:true,freeRunnable:true,access:"free",costBasis:"operator-reviewed nonbillable access; actual billed cost unverified"})):[]};
 }
 export async function discoverProviders(session={},fetcher=fetch) {
   const rows=[], states={};
@@ -157,7 +163,7 @@ export async function ask(model,messages,key,fetcher=fetch,tokens=1200,session={
       if(raw.provider!==r.provider||raw.model!==r.model)throw Error("Returned model identity differs from requested model");
       if(!["answered","incomplete"].includes(raw.status)||typeof raw.answer!=="string"||!raw.answer.trim())throw Error("Invalid native output");
       result.model=model;result.answer=raw.answer;result.status=raw.status;result.usage=raw.usage;result.finishReason=raw.finishReason;result.accountCostVerified=false;
-    }catch(e){result.reason=/^(HTTP \d+|Native context limit exceeded|Returned model identity differs from requested model|No native session|Invalid native output)$/.test(e.message)?e.message:"Network, timeout, or invalid response";}
+    }catch(e){result.reason=/^(HTTP \d+|Native request blocked \(HTTP \d+\)|Unexpected reported cost|Native context limit exceeded|Returned model identity differs from requested model|No native session|Invalid native output)$/.test(e.message)?e.message:"Network, timeout, or invalid response";}
     result.finishedAt=new Date().toISOString();return result;
   }
   if(r?.provider==="chatgpt"){
