@@ -7,6 +7,7 @@ on:
       - 'backend/model-registry.mjs'
       - 'tests/direct-execution.test.mjs'
       - 'tests/native-browser-engine.test.mjs'
+      - 'tests/specialist-capabilities.test.mjs'
       - 'tests/backend.test.mjs'
       - 'backend/gateway.mjs'
       - 'site/fact-check/engine.mjs'
@@ -19,6 +20,7 @@ on:
       - 'backend/model-registry.mjs'
       - 'tests/direct-execution.test.mjs'
       - 'tests/native-browser-engine.test.mjs'
+      - 'tests/specialist-capabilities.test.mjs'
       - 'tests/backend.test.mjs'
       - 'backend/gateway.mjs'
       - 'site/fact-check/engine.mjs'
@@ -42,4 +44,4 @@ jobs:
           node --check backend/direct-execution.mjs
           node --check backend/direct-service.mjs
       - name: Verify registry and native execution using fixtures only
-        run: node --test tests/model-registry.test.mjs tests/direct-execution.test.mjs tests/native-browser-engine.test.mjs tests/backend.test.mjs
+        run: node --test tests/model-registry.test.mjs tests/direct-execution.test.mjs tests/native-browser-engine.test.mjs tests/backend.test.mjs tests/specialist-capabilities.test.mjs

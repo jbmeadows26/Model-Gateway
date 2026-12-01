@@ -13,7 +13,7 @@ function json(body,status=200,extra={}){return Response.json(body,{status,header
 function redirect(url,cookies=[]){const h=new Headers({...headers,Location:url});for(const c of cookies)h.append("Set-Cookie",c);return new Response(null,{status:303,headers:h});}
 const cookie=(name,value,age)=>name+"="+value+"; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age="+age;
 const getCookie=(req,name)=>{const match=(req.headers.get("cookie")||"").split(";").map(x=>x.trim()).filter(x=>x.startsWith(name+"="));return match.length===1?match[0].slice(name.length+1):"";};
-async function body(req){if(!/^application\/json(?:;|$)/i.test(req.headers.get("content-type")||""))fail(415,"json_required");const reader=req.body?.getReader();if(!reader)fail(400,"body_required");let size=0;const chunks=[];try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>16000)fail(413,"body_limit");chunks.push(Buffer.from(value));}return JSON.parse(Buffer.concat(chunks).toString("utf8"));}catch(e){if(e.status)throw e;fail(400,"invalid_json");}finally{await reader.cancel().catch(()=>{});}}
+async function body(req,maxBytes=16000){if(!/^application\/json(?:;|$)/i.test(req.headers.get("content-type")||""))fail(415,"json_required");const reader=req.body?.getReader();if(!reader)fail(400,"body_required");let size=0;const chunks=[];try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>maxBytes)fail(413,"body_limit");chunks.push(Buffer.from(value));}return JSON.parse(Buffer.concat(chunks).toString("utf8"));}catch(e){if(e.status)throw e;fail(400,"invalid_json");}finally{await reader.cancel().catch(()=>{});}}
 async function upstream(fetcher,url,options={}){
  let res;try{res=await fetcher(url,{...options,redirect:"error",cache:"no-store",signal:AbortSignal.timeout(12000)});}catch{fail(502,"provider_unavailable");}
  if(!res.ok)fail(res.status===429?429:res.status===401||res.status===403?403:502,res.status===429?"quota_exhausted":res.status===401||res.status===403?"provider_authorization_failed":"provider_unavailable");
@@ -121,7 +121,7 @@ export function makeHandler({store,env,fetcher=fetch,now=Date.now}){
     try{
      if(path==="native/models"&&req.method==="GET")return json(listApprovedText({session,env,clock:now}));
      if(path!=="native/infer"||req.method!=="POST")fail(405,"method_not_allowed");
-     const request=await body(req);
+     const request=await body(req,1420000);
      const checkedFetch=async(u,o)=>{
       const current=await store.read(sessionRef);
       if(!current||current.subject!==session.subject||current.expires<=now())fail(401,"session_expired");
@@ -130,7 +130,7 @@ export function makeHandler({store,env,fetcher=fetch,now=Date.now}){
      return json(await runApprovedText({session,request,env,store,fetcher:checkedFetch,clock:now}));
     }catch(e){
      if(e.status)throw e;
-     const codes={identity_required:401,invalid_request:400,unsupported_route:400,credential_required:403,reviewed_nonbillable_route_required:403,provider_authorization_failed:403,model_not_listed:409,quota_exhausted:429,gateway_quota_exhausted:429,direct_execution_disabled:503,approval_config_invalid:503,quota_store_required:503,catalog_unavailable:502,provider_unavailable:502,model_identity_mismatch:502,unexpected_reported_cost:502,no_text_output:502,invalid_response:502,response_limit:502};
+     const codes={identity_required:401,invalid_request:400,unsupported_route:400,unsupported_attachment:400,invalid_attachment:400,multimodal_approval_required:403,credential_required:403,reviewed_nonbillable_route_required:403,provider_authorization_failed:403,model_not_listed:409,quota_exhausted:429,gateway_quota_exhausted:429,direct_execution_disabled:503,approval_config_invalid:503,quota_store_required:503,catalog_unavailable:502,provider_unavailable:502,model_identity_mismatch:502,unexpected_reported_cost:502,no_text_output:502,invalid_response:502,response_limit:502};
      const code=Object.hasOwn(codes,e.code)?e.code:"native_execution_unavailable";
      return json({error:code},codes[code]||503);
     }

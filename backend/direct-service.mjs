@@ -24,8 +24,8 @@ export async function runApprovedText({session,request,env,store,fetcher=fetch,c
  const now=clock();
  if(env.GATEWAY_NATIVE_TEXT_ENABLED!=="true")fail("direct_execution_disabled");
  if(!session||typeof session.subject!=="string"||!Number.isSafeInteger(session.expires)||session.expires<=now)fail("identity_required");
- if(!request||typeof request!=="object"||Array.isArray(request)||Object.keys(request).some(k=>!["provider","model","prompt","consent","maxOutputTokens"].includes(k)))fail("invalid_request");
- const {provider,model,prompt,consent,maxOutputTokens=512}=request;
+ if(!request||typeof request!=="object"||Array.isArray(request)||Object.keys(request).some(k=>!["provider","model","prompt","consent","maxOutputTokens","attachment"].includes(k)))fail("invalid_request");
+ const {provider,model,prompt,consent,maxOutputTokens=512,attachment}=request;
  if(!Object.hasOwn(DIRECT_TEXT,provider)||typeof model!=="string")fail("unsupported_route");
  let approvals;try{approvals=JSON.parse(env.GATEWAY_NATIVE_TEXT_APPROVALS||"[]");}catch{fail("approval_config_invalid");}
  if(!Array.isArray(approvals)||approvals.length>1000)fail("approval_config_invalid");
@@ -47,5 +47,5 @@ export async function runApprovedText({session,request,env,store,fetcher=fetch,c
   if(session.expires<=clock())fail("identity_required");
   return fetcher(url,options);
  };
- return executeDirectText({provider,model,prompt,subject:session.subject,credential,approval:matches[0],enabled:true,consent,maxOutputTokens,reserve,fetcher:sessionBoundFetch,clock});
+ return executeDirectText({provider,model,prompt,subject:session.subject,credential,approval:matches[0],enabled:true,consent,maxOutputTokens,attachment,reserve,fetcher:sessionBoundFetch,clock});
 }
