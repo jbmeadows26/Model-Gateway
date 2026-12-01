@@ -76,8 +76,14 @@ function showStates(states){
  el.textContent=state==="listed"?(keyValue()?"Free routes listed · signed in":"Free routes listed · sign in to run"):state==="discovering"?"Discovering eligible models":state==="no-eligible-models"?"No eligible free models currently listed":"Model catalog unavailable";
 }
 const modelFamily=id=>id.split("/")[0]||"model";
+// Brand glyphs: Simple Icons CC0 collection, pinned 2890d4bd37a8a7262442a0d558325cd040217522. Marks identify model families, not endorsements.
+const brandPaths=Object.freeze({"google":"M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81","anthropic":"M17.3041 3.541h-3.6718l6.696 16.918H24Zm-10.6082 0L0 20.459h3.7442l1.3693-3.5527h7.0052l1.3693 3.5528h3.7442L10.5363 3.5409Zm-.3712 10.2232 2.2914-5.9456 2.2914 5.9456Z","meta-llama":"M6.915 4.03c-1.968 0-3.683 1.28-4.871 3.113C.704 9.208 0 11.883 0 14.449c0 .706.07 1.369.21 1.973a6.624 6.624 0 0 0 .265.86 5.297 5.297 0 0 0 .371.761c.696 1.159 1.818 1.927 3.593 1.927 1.497 0 2.633-.671 3.965-2.444.76-1.012 1.144-1.626 2.663-4.32l.756-1.339.186-.325c.061.1.121.196.183.3l2.152 3.595c.724 1.21 1.665 2.556 2.47 3.314 1.046.987 1.992 1.22 3.06 1.22 1.075 0 1.876-.355 2.455-.843a3.743 3.743 0 0 0 .81-.973c.542-.939.861-2.127.861-3.745 0-2.72-.681-5.357-2.084-7.45-1.282-1.912-2.957-2.93-4.716-2.93-1.047 0-2.088.467-3.053 1.308-.652.57-1.257 1.29-1.82 2.05-.69-.875-1.335-1.547-1.958-2.056-1.182-.966-2.315-1.303-3.454-1.303zm10.16 2.053c1.147 0 2.188.758 2.992 1.999 1.132 1.748 1.647 4.195 1.647 6.4 0 1.548-.368 2.9-1.839 2.9-.58 0-1.027-.23-1.664-1.004-.496-.601-1.343-1.878-2.832-4.358l-.617-1.028a44.908 44.908 0 0 0-1.255-1.98c.07-.109.141-.224.211-.327 1.12-1.667 2.118-2.602 3.358-2.602zm-10.201.553c1.265 0 2.058.791 2.675 1.446.307.327.737.871 1.234 1.579l-1.02 1.566c-.757 1.163-1.882 3.017-2.837 4.338-1.191 1.649-1.81 1.817-2.486 1.817-.524 0-1.038-.237-1.383-.794-.263-.426-.464-1.13-.464-2.046 0-2.221.63-4.535 1.66-6.088.454-.687.964-1.226 1.533-1.533a2.264 2.264 0 0 1 1.088-.285z","mistralai":"M17.143 3.429v3.428h-3.429v3.429h-3.428V6.857H6.857V3.43H3.43v13.714H0v3.428h10.286v-3.428H6.857v-3.429h3.429v3.429h3.429v-3.429h3.428v3.429h-3.428v3.428H24v-3.428h-3.43V3.429z","deepseek":"M23.748 4.651c-.254-.124-.364.113-.512.233-.051.04-.094.09-.137.137-.372.397-.806.657-1.373.626-.829-.046-1.537.214-2.163.848-.133-.782-.575-1.248-1.247-1.548-.352-.155-.708-.311-.955-.65-.172-.24-.219-.509-.305-.774-.055-.16-.11-.323-.293-.35-.2-.031-.278.136-.356.276-.313.572-.434 1.202-.422 1.84.027 1.436.633 2.58 1.838 3.393.137.094.172.187.129.323-.082.28-.18.553-.266.833-.055.179-.137.218-.328.14a5.5 5.5 0 0 1-1.737-1.179c-.857-.828-1.631-1.743-2.597-2.46a12 12 0 0 0-.689-.47c-.985-.957.13-1.743.387-1.836.27-.098.094-.433-.778-.428-.872.003-1.67.295-2.687.685a3 3 0 0 1-.465.136 9.6 9.6 0 0 0-2.883-.101c-1.885.21-3.39 1.1-4.497 2.622C.082 8.776-.231 10.854.152 13.02c.403 2.284 1.568 4.175 3.36 5.653 1.857 1.533 3.997 2.284 6.438 2.14 1.482-.085 3.132-.284 4.994-1.86.47.234.962.328 1.78.398.629.058 1.235-.031 1.705-.129.735-.155.684-.836.418-.961-2.155-1.004-1.682-.595-2.112-.926 1.095-1.295 2.768-3.598 3.284-6.733.05-.346.115-.834.108-1.114-.004-.171.035-.238.23-.257a4.2 4.2 0 0 0 1.545-.475c1.397-.763 1.96-2.016 2.093-3.517.02-.23-.004-.467-.247-.588M11.58 18.168c-2.088-1.642-3.101-2.183-3.52-2.16-.39.024-.32.472-.234.763.09.288.207.487.371.74.114.167.192.416-.113.603-.673.416-1.842-.14-1.897-.168-1.361-.801-2.5-1.86-3.301-3.306-.775-1.393-1.225-2.888-1.299-4.482-.02-.385.094-.522.477-.592a4.7 4.7 0 0 1 1.53-.038c2.131.311 3.946 1.264 5.467 2.774.868.86 1.525 1.887 2.202 2.89.72 1.066 1.494 2.082 2.48 2.915.348.291.626.513.892.677-.802.09-2.14.109-3.055-.615zm1.001-6.44a.306.306 0 0 1 .415-.287.3.3 0 0 1 .113.074.3.3 0 0 1 .086.214c0 .17-.136.307-.308.307a.303.303 0 0 1-.306-.307m3.11 1.596c-.2.081-.4.151-.591.16a1.25 1.25 0 0 1-.798-.254c-.274-.23-.47-.358-.551-.758a1.7 1.7 0 0 1 .015-.588c.07-.327-.007-.537-.238-.727-.188-.156-.426-.199-.689-.199a.6.6 0 0 1-.254-.078.253.253 0 0 1-.114-.358 1 1 0 0 1 .192-.21c.356-.202.767-.136 1.146.016.352.144.618.408 1.001.782.392.451.462.576.685.915.176.264.336.536.446.848.066.194-.02.353-.25.45"});
 function modelMark(id){
- const family=modelFamily(id),mark=text("span",family.slice(0,2).toUpperCase(),"model-mark");mark.title=family;mark.setAttribute("aria-hidden","true");return mark;
+ const family=modelFamily(id),mark=text("span","","model-mark");mark.title=family;mark.setAttribute("aria-hidden","true");
+ const d=Object.hasOwn(brandPaths,family)?brandPaths[family]:null;
+ if(d){const svg=document.createElementNS("http://www.w3.org/2000/svg","svg"),path=document.createElementNS("http://www.w3.org/2000/svg","path");svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("aria-hidden","true");path.setAttribute("d",d);svg.append(path);mark.dataset.family=family;mark.append(svg);}
+ else mark.textContent=family.slice(0,2).toUpperCase();
+ return mark;
 }
 const collectionSpecs=[
  {id:"coding",label:"Coding",match:/coder|code|devstral|codestral|starcoder/i},
@@ -110,14 +116,16 @@ function renderCollections(){
  }
 }
 function renderSelected(ids){
- const marks=$("model-marks"),tray=$("selected-tray");marks.replaceChildren();tray.replaceChildren();
- ids.slice(0,3).forEach(id=>marks.append(modelMark(id)));
- if(!ids.length){tray.append(text("p","No models selected. Choose a collection or search below.","note"));return;}
- for(const id of ids){
-  const row=document.createElement("div");row.className="selected-model";const m=available.find(x=>x.id===id);
-  const name=text("span",m?.name||id);name.title=id;
-  const remove=text("button","×","quiet");remove.type="button";remove.setAttribute("aria-label","Remove "+(m?.name||id));remove.onclick=()=>{const cb=[...$("models").querySelectorAll("input")].find(x=>x.value===id);if(cb){cb.checked=false;updateReviewer();}};
-  row.append(modelMark(id),name,remove);tray.append(row);
+ const marks=$("model-marks");marks.replaceChildren();ids.slice(0,3).forEach(id=>marks.append(modelMark(id)));
+ for(const target of ["selected-tray","quick-selected-tray"]){
+  const tray=$(target);tray.replaceChildren();
+  if(!ids.length){tray.append(text("p","No models selected. Browse models or use a collection.","note"));continue;}
+  for(const id of ids){
+   const row=document.createElement("div");row.className="selected-model";const m=available.find(x=>x.id===id);
+   const name=text("span",m?.name||id);name.title=id;
+   const remove=text("button","×","quiet");remove.type="button";remove.setAttribute("aria-label","Remove "+(m?.name||id));remove.onclick=()=>{if(busy)return;const cb=[...$("models").querySelectorAll("input")].find(x=>x.value===id);if(cb){cb.checked=false;updateReviewer();const next=tray.querySelector("button");if(next)next.focus();else if(target==="quick-selected-tray")$("browse-models").focus();}};
+   row.append(modelMark(id),name,remove);tray.append(row);
+  }
  }
 }
 function updateCount(){const ids=selected(),count=ids.length;$("selection-count").textContent=count+" / "+MAX_MODELS+" selected";$("picker-count").textContent=count+" of "+MAX_MODELS+" selected";$("model-summary").textContent=count?count+" selected":(["answer","develop"].includes(mode())?"Auto · or choose":"Choose up to 6");const names=ids.map(id=>available.find(m=>m.id===id)?.name||id);$("selected-names").textContent=names.join(" · ");$("pick-models").title=names.join(" · ");$("selected-names").hidden=!count||["deliver","automate","workflow"].includes(mode());renderSelected(ids);renderCollections();}
@@ -145,24 +153,36 @@ function renderWorkflow(){
  stages.forEach((s,i)=>{
   const row=document.createElement("div");row.className="workflow-stage";
   const role=document.createElement("select");role.setAttribute("aria-label","Stage "+(i+1)+" responsibility");
-  Object.keys(WORKFLOW_ROLES).forEach(r=>role.append(option(r)));role.value=s.role;role.disabled=auto;role.onchange=()=>{s.role=role.value;updateWorkflowPreview(stages);};
+  Object.keys(WORKFLOW_ROLES).forEach(r=>role.append(option(r)));role.value=s.role;role.disabled=auto;role.onchange=()=>{$("workflow-preset").value="";s.role=role.value;updateWorkflowPreview(stages);};
   const model=document.createElement("select");model.setAttribute("aria-label","Stage "+(i+1)+" model");model.append(option("auto",manual?"Choose exact model":"Automatic selection"));available.forEach(m=>model.append(option(m.id,m.name+" · "+m.provider)));
   if(s.model!=="auto"&&!available.some(m=>m.id===s.model))model.append(option(s.model,s.model+" (unavailable)"));
-  model.value=s.model;model.disabled=auto;model.onchange=()=>{s.model=model.value;updateWorkflowPreview(stages);};
+  model.value=s.model;model.disabled=auto;model.onchange=()=>{$("workflow-preset").value="";s.model=model.value;updateWorkflowPreview(stages);};
   const dep=document.createElement("select");dep.multiple=true;dep.size=Math.min(3,Math.max(1,i));dep.setAttribute("aria-label","Stage "+(i+1)+" dependencies");dep.title="Select prior stages; none means independent";
   stages.slice(0,i).forEach(x=>{const e=option(x.id,x.id+" · "+x.role);e.selected=s.dependsOn.includes(x.id);dep.append(e);});
-  dep.disabled=auto||i===0;dep.onchange=()=>{s.dependsOn=Array.from(dep.selectedOptions,x=>x.value);};
-  const del=text("button","×","quiet");del.type="button";del.setAttribute("aria-label","Remove stage "+(i+1));del.disabled=auto||stages.length===1;del.onclick=()=>{workflowSteps=workflowSteps.filter(x=>x.id!==s.id).map(x=>({...x,dependsOn:x.dependsOn.filter(id=>id!==s.id)}));renderWorkflow();};
+  dep.disabled=auto||i===0;dep.onchange=()=>{$("workflow-preset").value="";s.dependsOn=Array.from(dep.selectedOptions,x=>x.value);$("workflow-share").checked=false;};
+  const del=text("button","×","quiet");del.type="button";del.setAttribute("aria-label","Remove stage "+(i+1));del.disabled=auto||stages.length===1;del.onclick=()=>{$("workflow-preset").value="";workflowSteps=workflowSteps.filter(x=>x.id!==s.id).map(x=>({...x,dependsOn:x.dependsOn.filter(id=>id!==s.id)}));renderWorkflow();};
   row.append(text("span",s.id,"note"),role,model);if(i>0)row.append(dep);if(!auto)row.append(del);root.append(row);
  });
 }
-$("workflow-mode").onchange=renderWorkflow;$("workflow-kind").onchange=resetWorkflow;
-$("add-stage").onclick=()=>{if(workflowSteps.length<6){workflowSteps.push({id:"s"+stageNumber++,role:"review",model:"auto",dependsOn:[]});renderWorkflow();}};
+const engineeringPresets=Object.freeze({
+ implementation:[["develop",[]],["review",["s1"]],["test",["s1"]],["consolidate",["s1","s2","s3"]]],
+ testing:[["test",[]],["review",["s1"]],["consolidate",["s1","s2"]]],
+ audit:[["review",[]],["review",[]],["consolidate",["s1","s2"]]]
+});
+function applyWorkflowPreset(id){
+ if(busy||!Object.hasOwn(engineeringPresets,id))return;
+ $("workflow-kind").value="engineering";$("workflow-mode").value="hybrid";$("workflow-preset").value=id;
+ workflowSteps=engineeringPresets[id].map(([role,dependsOn],i)=>({id:"s"+(i+1),role,model:"auto",dependsOn:[...dependsOn]}));stageNumber=workflowSteps.length+1;
+ $("workflow-share").checked=false;renderWorkflow();$("progress").textContent="Preset configured · review stages and consent";
+}
+$("workflow-preset").onchange=()=>applyWorkflowPreset($("workflow-preset").value);
+$("workflow-mode").onchange=()=>{$("workflow-preset").value="";renderWorkflow();};$("workflow-kind").onchange=()=>{$("workflow-preset").value="";resetWorkflow();};
+$("add-stage").onclick=()=>{if(workflowSteps.length<6){$("workflow-preset").value="";workflowSteps.push({id:"s"+stageNumber++,role:"review",model:"auto",dependsOn:[]});renderWorkflow();}};
 function updateWorkflowPreview(stages){
  const root=$("workflow-preview");root.replaceChildren();
  stages.forEach((s,i)=>{const item=document.createElement("span");item.className="planned-stage";item.append(text("b",String(i+1)),text("span",s.role));item.title=s.model==="auto"?"Automatic model selection":s.model;root.append(item);});
 }
-$("routing-quick").onchange=()=>{$("workflow-mode").value=$("routing-quick").value;renderWorkflow();};
+$("routing-quick").onchange=()=>{$("workflow-preset").value="";$("workflow-mode").value=$("routing-quick").value;renderWorkflow();};
 function workflowConfig(){return {mode:$("workflow-mode").value,kind:$("workflow-kind").value,strategy:$("workflow-strategy").value,failover:$("workflow-failover").checked,steps:workflowSteps};}
 function setMode(){
  const m=mode(),engineering=MODES.includes(m),local=m==="deliver"||m==="automate";
@@ -263,7 +283,7 @@ function render(r){
 }
 function showTaskError(message,action){
  const root=$("results");root.replaceChildren();const panel=document.createElement("article");panel.className="task-error";panel.setAttribute("role","alert");panel.append(text("h3","Task not completed"),text("p",message));
- if(action){const button=text("button",action==="provider"?"Sign in with OpenRouter":action==="models"?"Choose models":"Review task options","quiet");button.type="button";button.onclick=()=>{if(action==="provider")void signIn();else if(action==="models")$("pick-models").click();else showDialog("task-settings");};panel.append(button);}
+ if(action){const button=text("button",action==="provider"?"Sign in with OpenRouter":action==="models"?"Choose models":"Review task options","quiet");button.type="button";button.onclick=()=>{if(action==="provider")void signIn();else if(action==="models")openModelLibrary();else showDialog("task-settings");};panel.append(button);}
  root.append(panel);root.hidden=false;$("empty-state").hidden=true;$("progress").textContent=message;
 }
 $("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();$("search").click();}});
@@ -279,7 +299,7 @@ $("search").addEventListener("click",async()=>{
   if(!$("consent").checked){showTaskError("Enable the hosted processing consent checkbox, then submit again.");$("consent").focus();return;}
   if(m!=="workflow"&&models.some(id=>!authorized(id))){showTaskError("A selected model has no authorized provider. Connect its provider or change selection.","models");return;}
   if(m==="fact-check"&&models.length<2){showTaskError("Select at least two distinct models for fact checking.","models");return;}
-  if(m==="workflow"&&workflowConfig().steps.some(s=>s.dependsOn.length)&&!$("workflow-share").checked){showTaskError("Authorize sharing prior outputs in Stages before running dependent stages.","options");return;}
+  if(m==="workflow"&&(workflowConfig().mode==="automatic"?workflowDefaults(workflowConfig().kind):workflowConfig().steps).some(s=>s.dependsOn.length)&&!$("workflow-share").checked){showTaskError("Authorize sharing prior outputs in Stages before running dependent stages.","options");return;}
  }
  busy=true;++discovery;
  taskController=new AbortController();const signal=taskController.signal;
@@ -309,7 +329,10 @@ $("export").addEventListener("click",()=>{
  const a=document.createElement("a");a.href=url;a.download=report.schema==="model-gateway.task.v1"?"model-gateway-handoff.json":"model-gateway-comparison.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 });
 const showDialog=id=>{const d=$(id);if(!d.open)d.showModal();};
-$("pick-models").onclick=()=>{$("model-filter").value="";filter();showDialog("model-picker");};
+function openModelLibrary(){$("model-filter").value="";filter();showDialog("model-picker");}
+$("pick-models").onclick=()=>{if(busy)return;showDialog("quick-model-picker");$("pick-models").setAttribute("aria-expanded","true");};
+$("quick-model-picker").addEventListener("close",()=>{$("pick-models").setAttribute("aria-expanded","false");});
+$("browse-models").onclick=()=>{$("quick-model-picker").close();openModelLibrary();};
 const hostedOrigin="https://model-gateway-two.vercel.app";
 const hostedRuntime=location.origin===hostedOrigin;
 $("free-catalog").onclick=()=>{ $("model-filter").value="";filter();showDialog("model-picker"); };

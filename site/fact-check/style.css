@@ -148,3 +148,17 @@ dialog{padding:0;border:1px solid var(--line);border-radius:14px;background:var(
 @media(max-width:720px){#pick-models .model-mark{width:19px;height:19px;font-size:9px}.collection-choice.quiet{padding:6px;min-height:64px}.collection-choice strong{font-size:12px}}
 @media(max-height:640px) and (max-width:720px){#workspace-collections{display:none!important}.output .empty:has(#workspace-collections:not([hidden])){padding:0;justify-content:center}}
 @media(max-height:500px){#workspace-collections{display:none!important}}
+
+/* Compact selection menu: local family marks and a separate full model library. */
+.model-mark svg{width:16px;height:16px;fill:currentColor;flex:none}
+.model-mark[data-family="google"]{color:#9abaff}.model-mark[data-family="deepseek"]{color:#6d8fff}.model-mark[data-family="anthropic"]{color:#f0c2ad}.model-mark[data-family="meta-llama"]{color:#60a5fa}.model-mark[data-family="mistralai"]{color:#ffb74e}
+#quick-model-picker{width:min(360px,calc(100vw - 20px));max-width:calc(100vw - 20px);margin:auto;max-height:min(80dvh,520px);border-radius:12px}
+#quick-model-picker .dialog-shell{max-height:min(79dvh,510px)}
+#quick-model-picker .dialog-body{padding:8px 12px}
+#quick-model-picker .dialog-head,#quick-model-picker .dialog-foot{padding:6px 12px}
+#quick-model-picker .dialog-head h2{font-size:15px}
+#quick-model-picker .dialog-foot button{width:100%;min-height:44px}
+#quick-model-picker .selected-model{border:0;border-bottom:1px solid var(--line);border-radius:0}
+#quick-model-picker .selected-model:last-child{border-bottom:0}
+#workflow-preset{width:100%;min-height:44px}
+@media(max-width:720px){#quick-model-picker{margin:auto;max-height:85dvh}#quick-model-picker .dialog-shell{max-height:84dvh}}
