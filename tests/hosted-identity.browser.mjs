@@ -1,0 +1,45 @@
+import {chromium,webkit} from "playwright";
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+const origin="https://model-gateway-two.vercel.app";
+const model="native::openai::fixture-model";
+for(const engine of [chromium,webkit]){
+ const browser=await engine.launch();
+ try{
+  for(const viewport of [{width:390,height:844},{width:1280,height:800}]){
+   const page=await browser.newPage({viewport});let signed=false,loginCount=0,inferences=0,unexpected=[];const errors=[];
+   page.on("pageerror",e=>errors.push(e.message));
+   await page.route("**/*",async r=>{
+    const u=new URL(r.request().url()),path=u.pathname;
+    if(u.origin!==origin){unexpected.push(u.origin);return r.abort();}
+    if(path==="/api/gateway/session")return r.fulfill({status:signed?200:401,json:signed?{signedIn:true,issuer:"github",expires:Date.now()+3600000}:{error:"sign_in_required"}});
+    if(path==="/api/gateway/health")return r.fulfill({json:{status:"available",identityConfigured:true}});
+    if(path==="/api/gateway/login"){signed=true;loginCount++;return r.fulfill({contentType:"text/html",body:'<!doctype html><meta http-equiv="refresh" content="0;url=/"><title>Identity fixture</title>'});}
+    if(path==="/api/gateway/logout"){assert.equal(r.request().method(),"POST");signed=false;return r.fulfill({json:{signedIn:false}});}
+    if(path==="/api/gateway/catalog")return r.fulfill({json:{schema:"model-gateway.independent-registry.v1",sources:[{provider:"hf-hub",status:"listed-not-inference-tested",models:[{id:"fixture/vision",executionAuthorized:false,tags:["image-text-to-text"]}]},{provider:"hf-router",status:"listed-not-inference-tested",models:[]}]}});
+    if(path==="/api/gateway/native/models"){assert.equal(signed,true);return r.fulfill({json:{enabled:true,models:[{provider:"openai",model:"fixture-model",status:"approved-not-live-tested",expires:Date.now()+600000,maxOutputTokens:512}]}});}
+    if(path==="/api/gateway/native/infer"){assert.equal(signed,true);const data=r.request().postDataJSON();assert.equal(data.model,"fixture-model");assert.equal(data.consent,true);assert.equal(r.request().headers().authorization,undefined);inferences++;return r.fulfill({json:{provider:"openai",model:"fixture-model",answer:"Native fixture answer",status:"answered"}});}
+    if(path==="/favicon.ico")return r.fulfill({status:204,body:""});
+    const name=path==="/ "?"index.html":path==="/"?"index.html":path.slice(1);
+    if(!["index.html","style.css","app.mjs","engine.mjs","orchestrator.mjs"].includes(name))return r.fulfill({status:404,body:"Not found"});
+    return r.fulfill({contentType:name.endsWith(".mjs")?"text/javascript":name.endsWith(".css")?"text/css":"text/html",body:await readFile(new URL("../site/fact-check/"+name,import.meta.url))});
+   });
+   await page.goto(origin+"/");
+   const login=page.getByRole("button",{name:"Sign in to Model Gateway",exact:true});await login.waitFor();
+   await page.locator("#prompt").fill("No session");await page.locator("#search").click();await page.getByRole("alert").filter({hasText:"Sign in to Model Gateway"}).waitFor();
+   await page.locator("#prompt").fill("");await login.click();
+   await page.getByRole("button",{name:"Sign out of Model Gateway",exact:true}).waitFor();
+   await page.locator("#pick-models").click();const choice=page.locator('#models input[value="'+model+'"]');await choice.waitFor();await choice.check();await page.locator("#done-models").click();
+   assert.equal(await page.locator("input[type=password]").count(),0);
+   await page.locator("#prompt").fill("First request");await page.locator("#consent").check();await page.locator("#search").click();await page.getByText("Native fixture answer",{exact:true}).first().waitFor();
+   await page.reload();await page.getByRole("button",{name:"Sign out of Model Gateway",exact:true}).waitFor();
+   await page.locator("#pick-models").click();await page.locator('#models input[value="'+model+'"]').waitFor();await page.locator("#done-models").click();
+   await page.locator("#prompt").fill("Second request");await page.locator("#consent").check();await page.locator("#search").click();await page.getByText("Native fixture answer",{exact:true}).first().waitFor();
+   assert.equal(loginCount,1);assert.equal(inferences,2);
+   await page.getByRole("button",{name:"Sign out of Model Gateway",exact:true}).click();await login.waitFor();
+   await page.locator("#pick-models").click();await page.locator('#models [data-model="registry::hf-hub::fixture/vision"]').waitFor();assert.equal(await page.locator("#models input").count(),0);await page.locator("#done-models").click();
+   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
+   await page.close();
+  }
+ }finally{await browser.close();}
+}

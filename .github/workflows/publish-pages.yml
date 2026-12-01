@@ -43,6 +43,8 @@ jobs:
           npx playwright install --with-deps chromium webkit
       - name: Verify single-screen workspace and model picker usability
         run: node tests/workspace.browser.mjs
+      - name: Verify hosted Gateway sign-in and independent execution
+        run: node tests/hosted-identity.browser.mjs
       - name: Rehearse rollback from previous main artifact
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
