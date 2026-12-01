@@ -41,6 +41,8 @@ jobs:
           node --check scripts/mcp-local.mjs
           node --check scripts/a2a-local.mjs
           node --check scripts/project-context.mjs
+          node --check scripts/scheduled-execution.mjs
+          node --test tests/scheduled-execution.test.mjs
           node --test tests/agent-interoperability.test.mjs tests/project-context.test.mjs
           node --check backend/hosted-workflow.mjs
           node --test tests/hosted-workflow.test.mjs tests/performance.test.mjs

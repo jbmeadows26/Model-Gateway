@@ -57,3 +57,6 @@ See [local MCP/A2A interoperability and permission policy](governance/AGENT-INTE
 
 ## Project-scoped context
 [Encrypted local project context and per-agent access](governance/PROJECT-CONTEXT.md) provides operator-selected references to explicitly scoped local MCP/A2A tools. No automatic repository ingestion or model sharing.
+
+## Bounded unattended execution
+See [scheduler-ready local execution](governance/SCHEDULED-EXECUTION.md) for pinned expiring daily plans, exact native routes, shared run reservations and encrypted results. No scheduler is installed or enabled by default.
