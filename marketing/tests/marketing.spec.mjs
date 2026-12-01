@@ -1,0 +1,29 @@
+import { test, expect } from '@playwright/test';
+
+test('marketing content, layout, links and keyboard navigation', async ({ page }, testInfo) => {
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto('/');
+  await expect(page).toHaveTitle('Model Gateway | AI Orchestration, Model Discovery & Automation');
+  await expect(page.locator('main > section')).toHaveCount(11);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Limitless intelligence.');
+  await expect(page.locator('#capabilities article')).toHaveCount(6);
+  await expect(page.getByRole('link', { name: 'Get Started' })).toHaveAttribute('href', 'https://model-gateway-two.vercel.app/');
+  for (const name of ['Explore the Model Library','Explore Developer Tools','Open Model Gateway']) {
+    for (const link of await page.getByRole('link', { name, exact: true }).all()) {
+      await expect(link).toHaveAttribute('href','https://model-gateway-two.vercel.app/');
+    }
+  }
+  await page.getByRole('link', { name: 'Explore Models', exact: true }).click();
+  await expect(page).toHaveURL(/#models$/);
+  await expect(page.locator('#models')).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+  await page.goto('/');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link',{name:'Skip to content'})).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/#main$/);
+  expect(errors).toEqual([]);
+  await page.screenshot({path:testInfo.outputPath('marketing.png'),fullPage:true});
+});
