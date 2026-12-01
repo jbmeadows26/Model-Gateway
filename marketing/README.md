@@ -9,3 +9,7 @@ All workspace links target https://model-gateway-two.vercel.app/. Explore Models
 The diagrams are original illustrative UI schematics, not screenshots or measured results. Original designer assets were not supplied as repository files. Replace these after review. Status qualifications reflect documented limitations; verify them against current production before public release. Live authorization, hosted inference, automated build execution, and direct repository writes are not certified.
 
 Remaining release gates: dependency lockfile, production build, mobile and desktop browser QA, accessibility checks, CTA destination checks, approved hosting configuration, production verification. Operational app styling is a separate gated change because published assets are manifest-hash verified.
+
+## Shared Vercel deployment
+
+The existing Vercel project can serve the independent static export at `/marketing/`. `scripts/build-vercel-public.mjs` stages unchanged operational assets at the root and marketing at its own path. OAuth callback URLs, backend routes and the GitHub Pages release remain unchanged. No extra hosting project is needed. The two experiences share an origin in this deployment; they are not separate security origins. Marketing does not access application credentials or storage. CI checks the combined output before release.
