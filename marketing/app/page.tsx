@@ -21,7 +21,7 @@ const engineering = ["Architecture and planning","Code generation","Independent 
 export default function Page() {
  return <>
    <a className="skip" href="#main">Skip to content</a>
-   <header className="site-header"><div className="wrap nav"><a className="brand" href="/" aria-label="Model Gateway home"><span aria-hidden="true">◈</span> Model Gateway</a><nav aria-label="Main navigation"><a href="#capabilities">Capabilities</a><a href="#models">Models</a><a href="#developers">Developers</a></nav><a className="secondary nav-cta" href={APP_URL}>Open Model Gateway</a></div></header>
+   <header className="site-header"><div className="wrap nav"><a className="brand" href="./" aria-label="Model Gateway home"><span aria-hidden="true">◈</span> Model Gateway</a><nav aria-label="Main navigation"><a href="#capabilities">Capabilities</a><a href="#models">Models</a><a href="#developers">Developers</a></nav><a className="secondary nav-cta" href={APP_URL}>Open Model Gateway</a></div></header>
    <main id="main">
    <Hero/>
    <section className="wrap section value"><p className="eyebrow">A different approach</p><h2>Intelligence works better together.</h2><p>No single AI model is the best at everything. So why limit yourself to one? Model Gateway is designed to combine the strengths of different AI models, allowing them to collaborate, challenge assumptions, verify results and deliver stronger outcomes.</p><ul className="pills">{["Think deeper.","Build smarter.","Verify independently.","Optimize costs.","Reduce repetitive work."].map(s=><li key={s}>{s}</li>)}</ul></section>
