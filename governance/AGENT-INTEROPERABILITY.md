@@ -27,3 +27,6 @@ Reference: https://a2a-protocol.org/latest/specification/
 ## Remaining gates
 
 External tools, outbound MCP clients, authenticated remote A2A, durable agent identity, team permissions, project-context sharing, multi-tenant audit and real inference each require separate reviewed authorization and isolation. A local tool result never certifies code, quality, delivery, model availability or billing. Fixture QA runs without provider calls or new infrastructure.
+
+## Scoped project context
+Two optional tools, list_project_context and read_project_context, expose only operator-pinned entries from an encrypted local reference bundle. They require a separate explicit scope; existing tool permissions do not grant context access. See [Project context pilot](PROJECT-CONTEXT.md) for configuration and revocation limitations. Client retention and onward sharing are not controlled by these adapters.

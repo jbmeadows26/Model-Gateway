@@ -54,3 +54,6 @@ See [Architecture and competitive reference register](governance/ARCHITECTURE-RE
 
 ## Local agent interoperability
 See [local MCP/A2A interoperability and permission policy](governance/AGENT-INTEROPERABILITY.md). These adapters are explicitly enabled local development tools; not hosted agent services or production interoperability certification.
+
+## Project-scoped context
+[Encrypted local project context and per-agent access](governance/PROJECT-CONTEXT.md) provides operator-selected references to explicitly scoped local MCP/A2A tools. No automatic repository ingestion or model sharing.
