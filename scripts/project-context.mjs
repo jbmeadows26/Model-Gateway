@@ -17,6 +17,11 @@ function privatePath(path,workspace){
  if(!st.isDirectory()||st.isSymbolicLink()||(st.mode&0o077)!==0||(typeof process.getuid==="function"&&st.uid!==process.getuid())||realpathSync(dir)!==dir)fail("context_private_directory_required");
  return path;
 }
+function checkRevocation(file){
+ // Any marker (including an invalid file or symlink) is a deny signal.
+ try{lstatSync(file+".revoked");}catch(e){if(e.code==="ENOENT")return;throw e;}
+ fail("project_context_revoked");
+}
 function readPrivate(path,workspace,max=MAX_FILE){
  privatePath(path,workspace);
  const fd=openSync(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
@@ -48,6 +53,7 @@ function normalize(raw,now){
  return {schema:raw.schema,projectId:raw.projectId,expires:raw.expires,entries};
 }
 export function sealProjectContext(raw,{file,workspace=process.cwd(),key,clock=Date.now}){
+ privatePath(file,workspace);checkRevocation(file);
  const state=normalize(raw,clock()),plain=Buffer.from(JSON.stringify(state));if(plain.length>MAX_PLAIN)fail("context_size_limit");
  const iv=randomBytes(12),cipher=createCipheriv("aes-256-gcm",keyBytes(key),iv);cipher.setAAD(Buffer.from(SCHEMA));
  const data=Buffer.concat([cipher.update(plain),cipher.final()]);
@@ -58,6 +64,7 @@ export function sealProjectContext(raw,{file,workspace=process.cwd(),key,clock=D
 function manifest(state,digest){return {schema:"gateway.project-context.manifest.v1",projectId:state.projectId,revision:digest,expires:state.expires,entries:state.entries.map(({id,kind,sourceRef,sha256})=>({id,kind,sourceRef,sha256})),provenance:"operator-supplied-unverified",providerRequests:0};}
 function load({file,workspace,key,clock,revision,projectId}){
  try{
+  privatePath(file,workspace);checkRevocation(file);
   const bytes=readPrivate(file,workspace),digest=hash(bytes);
   if(revision!==undefined&&digest!==revision)fail("context_revision_changed");
   const raw=JSON.parse(bytes.toString("utf8"));
@@ -68,11 +75,18 @@ function load({file,workspace,key,clock,revision,projectId}){
   const state=JSON.parse(Buffer.concat([d.update(data),d.final()]).toString("utf8"));
   const canonical=normalize({...state,entries:state.entries.map(({id,kind,sourceRef,text})=>({id,kind,sourceRef,text}))},clock());
   if(JSON.stringify(state)!==JSON.stringify(canonical)||projectId!==undefined&&state.projectId!==projectId)fail("context_project_mismatch");
-  return {state,digest};
- }catch(e){if(e.code==="context_revision_changed"||e.code==="context_project_mismatch")throw e;fail("project_context_unavailable");}
+  checkRevocation(file);return {state,digest};
+ }catch(e){if(["context_revision_changed","context_project_mismatch","project_context_revoked"].includes(e.code))throw e;fail("project_context_unavailable");}
 }
 export function projectManifest({file,workspace=process.cwd(),key,clock=Date.now}){
  const {state,digest}=load({file,workspace,key,clock});return manifest(state,digest);
+}
+export function revokeProjectContext({file,workspace=process.cwd(),key,revision,clock=Date.now}){
+ if(!hex(revision))fail("invalid_context_revision");
+ const {digest}=load({file,workspace,key,clock,revision});
+ // The private marker remains even if the old ciphertext is later restored.
+ writePrivate(file+".revoked",workspace,Buffer.from(JSON.stringify({schema:"gateway.project-context.revocation.v1",revision:digest,at:new Date(clock()).toISOString()})));
+ return {revoked:true,revision:digest};
 }
 export function createContextScope({file,workspace=process.cwd(),key,projectId,revision,entries,clock=Date.now}){
  if(!ident(projectId)||!hex(revision)||!Array.isArray(entries)||!entries.length||entries.length>24||new Set(entries).size!==entries.length||!entries.every(ident))fail("invalid_context_scope");
@@ -97,6 +111,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
   const [action,file,destination]=process.argv.slice(2),workspace=process.cwd(),key=process.env.GATEWAY_PROJECT_CONTEXT_KEY;
   if(action==="seal"&&destination){const raw=JSON.parse(readPrivate(file,workspace,MAX_PLAIN).toString("utf8"));const result=sealProjectContext(raw,{file:destination,workspace,key});console.log(JSON.stringify({projectId:result.projectId,revision:result.revision,expires:result.expires,entryCount:result.entries.length},null,2));}
   else if(action==="manifest"&&!destination){const m=projectManifest({file,workspace,key});console.log(JSON.stringify({projectId:m.projectId,revision:m.revision,expires:m.expires,entries:m.entries.map(({id,kind,sha256})=>({id,kind,sha256}))},null,2));}
+  else if(action==="revoke"&&destination){console.log(JSON.stringify(revokeProjectContext({file,workspace,key,revision:destination})));}
   else fail("invalid_context_command");
  }catch{console.error("Project context operation refused; check private paths, key, schema, expiry and permissions.");process.exitCode=1;}
 }

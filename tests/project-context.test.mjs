@@ -4,7 +4,7 @@ import {mkdtempSync,mkdirSync,rmSync,readFileSync,writeFileSync,renameSync,symli
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {randomBytes} from "node:crypto";
-import {sealProjectContext,projectManifest,createContextScope} from "../scripts/project-context.mjs";
+import {sealProjectContext,projectManifest,createContextScope,revokeProjectContext} from "../scripts/project-context.mjs";
 import {createToolSession,policyFromEnv} from "../scripts/agent-tools.mjs";
 import {createMCPHandler} from "../scripts/mcp-local.mjs";
 import {createA2AHandler} from "../scripts/a2a-local.mjs";
@@ -59,4 +59,16 @@ test("MCP and A2A share only explicit project scope and keep audit free of conte
 test("project context is never enabled in CI or public artifact mode",()=>{
  const env={GATEWAY_LOCAL_AGENT_ENABLED:"true",GATEWAY_LOCAL_AGENT_TOOLS:"read_project_context"};
  for(const flag of ["CI","GITHUB_ACTIONS","GATEWAY_PUBLIC_ARTIFACT"])assert.throws(()=>policyFromEnv({...env,[flag]:"1"}),/local_only/);
+});
+
+test("operator revocation marker denies both transports and restored identical ciphertext",t=>{
+ const f=fixture(t),m=f.seal(),scope=f.scope(m),bytes=readFileSync(f.file);
+ assert.throws(()=>revokeProjectContext({...f.opts,revision:"a".repeat(64)}),/revision_changed/);
+ assert.equal(scope.get("req").entry.id,"req");
+ assert.equal(revokeProjectContext({...f.opts,revision:m.revision}).revoked,true);
+ assert.equal(statSync(f.file+".revoked").mode&0o777,0o600);
+ rmSync(f.file);writeFileSync(f.file,bytes,{mode:0o600});
+ assert.throws(()=>scope.get("req"),/revoked/);
+ assert.throws(()=>projectManifest(f.opts),/revoked/);
+ assert.throws(f.seal,/revoked/);
 });
