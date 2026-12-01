@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {Readable,Writable} from "node:stream";
 import {randomBytes} from "node:crypto";
+import {spawn} from "node:child_process";
+import {fileURLToPath} from "node:url";
 import {createToolSession,policyFromEnv} from "../scripts/agent-tools.mjs";
 import {createMCPHandler,serveStdio} from "../scripts/mcp-local.mjs";
 import {createLocalA2AServer,createA2AHandler} from "../scripts/a2a-local.mjs";
@@ -63,4 +65,15 @@ test("A2A loopback HTTP protects discovery and calls; rejects browser origins an
  assert.equal((await post({...headers,"A2A-Version":"0.3"})).status,400);
  const result=await (await post(headers)).json();assert.equal(result.result.message.role,"ROLE_AGENT");
  assert.equal(f.audit.length,1);
+});
+
+test("real MCP subprocess refuses default startup and exchanges protocol frames under explicit policy",async()=>{
+ const run=env=>new Promise((resolve,reject)=>{
+  const child=spawn(process.execPath,[fileURLToPath(new URL("../scripts/mcp-local.mjs",import.meta.url))],{env,stdio:["pipe","pipe","pipe"]});
+  let stdout="",stderr="";child.stdout.on("data",x=>stdout+=x);child.stderr.on("data",x=>stderr+=x);child.on("error",reject);child.stdin.on("error",()=>{});child.on("close",code=>resolve({code,stdout,stderr}));
+  child.stdin.end([rpc(1,"initialize",{protocolVersion:"2025-11-25",capabilities:{},clientInfo:{name:"fixture",version:"1"}}),{jsonrpc:"2.0",method:"notifications/initialized"},rpc(2,"tools/call",{name:"inspect_source",arguments:{source:"TODO: private-source-fixture"}})].map(x=>JSON.stringify(x)).join("\n")+"\n");
+ });
+ const disabled=await run({});assert.equal(disabled.code,1);assert.equal(disabled.stdout,"");
+ const enabled=await run({GATEWAY_LOCAL_AGENT_ENABLED:"true",GATEWAY_LOCAL_AGENT_TOOLS:"inspect_source",GATEWAY_LOCAL_AGENT_EXPIRES:String(Date.now()+60000)});
+ assert.equal(enabled.code,0);const rows=enabled.stdout.trim().split("\n").map(JSON.parse);assert.equal(rows.length,2);assert.equal(JSON.parse(rows[1].result.content[0].text).providerRequests,0);assert.ok(!enabled.stdout.includes("private-source-fixture"));assert.ok(!enabled.stderr.includes("private-source-fixture"));
 });

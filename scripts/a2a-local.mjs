@@ -8,7 +8,7 @@ import {createToolSession,policyFromEnv,validRPC,validRPCId,rpcError,rpcResult} 
 const MAX_BYTES=65536;
 const own=(v,keys)=>v!==null&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).every(k=>keys.includes(k));
 function card(session,base){
- return {name:"Model Gateway Local Agent",description:"Local deterministic workflow planning and inspection; no inference, external execution or retained tasks.",version:"1.0.0",supportedInterfaces:[{url:base+"/rpc",protocolBinding:"JSONRPC",protocolVersion:"1.0"}],capabilities:{streaming:false,pushNotifications:false,extendedAgentCard:false},defaultInputModes:["text/plain"],defaultOutputModes:["text/plain"],securitySchemes:{localBearer:{httpAuthSecurityScheme:{scheme:"Bearer"}}},securityRequirements:[{schemes:{localBearer:{list:[]}}}],skills:session.list().map(t=>({id:t.name,name:t.name,description:t.description,tags:["local","read-only"],examples:[JSON.stringify({tool:t.name,arguments:{}})]}))};
+ return {name:"Model Gateway Local Agent",description:"Local deterministic workflow planning and inspection; no inference, external execution or retained tasks.",version:"1.0.0",supportedInterfaces:[{url:base+"/rpc",protocolBinding:"JSONRPC",protocolVersion:"1.0"}],capabilities:{streaming:false,pushNotifications:false,extendedAgentCard:false},defaultInputModes:["text/plain"],defaultOutputModes:["text/plain"],securitySchemes:{localBearer:{httpAuthSecurityScheme:{scheme:"Bearer"}}},securityRequirements:[{schemes:{localBearer:{list:[]}}}],skills:session.list().map(t=>({id:t.name,name:t.name,description:t.description,tags:["local","read-only"]}))};
 }
 export function createA2AHandler(session){
  return r=>{
@@ -30,7 +30,7 @@ export function createLocalA2AServer({session,token}){
   try{
    const addr=server.address(),base="http://127.0.0.1:"+addr.port;
    // Reject non-loopback Host, browser origins and forwarded/proxy requests.
-   if(req.headers.host!=="127.0.0.1:"+addr.port||req.headers.origin!==undefined||req.headers["x-forwarded-for"]!==undefined||req.headers.forwarded!==undefined)return send(403,{error:"local_only"});
+   if(req.socket.remoteAddress!=="127.0.0.1"||req.headers.host!=="127.0.0.1:"+addr.port||req.headers.origin!==undefined||req.headers["x-forwarded-for"]!==undefined||req.headers.forwarded!==undefined)return send(403,{error:"local_only"});
    const presented=Buffer.from(req.headers.authorization||"");
    if(presented.length!==expected.length||!timingSafeEqual(presented,expected))return send(401,{error:"authorization_required"});
    if(req.method==="GET"&&req.url==="/.well-known/agent-card.json")return send(200,card(session,base));
@@ -42,7 +42,7 @@ export function createLocalA2AServer({session,token}){
    return send(200,handler(message));
   }catch{if(!res.headersSent)send(503,{error:"local_agent_unavailable"});else res.end();}
  });
- server.maxConnections=8;return server;
+ server.maxConnections=8;server.setTimeout(10000,socket=>socket.destroy());return server;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
  try{

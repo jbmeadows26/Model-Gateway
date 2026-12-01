@@ -1,6 +1,7 @@
 // MCP legacy handshake (2025-11-25), newline-delimited stdio, tools only.
 import {pathToFileURL} from "node:url";
 import {resolve} from "node:path";
+import {once} from "node:events";
 import {createToolSession,policyFromEnv,validRPC,rpcError,rpcResult} from "./agent-tools.mjs";
 const VERSION="2025-11-25",MAX_LINE=65536;
 export function createMCPHandler(session){
@@ -31,7 +32,7 @@ export function createMCPHandler(session){
 export async function serveStdio(input,output,handler){
  // Limit bytes before JSON parsing; discard oversized lines without buffering them.
  let chunks=[],size=0,overflow=false;
- const send=r=>{if(r)output.write(JSON.stringify(r)+"\n");};
+ const send=async r=>{if(r&&!output.write(JSON.stringify(r)+"\n"))await once(output,"drain");};
  for await(const chunk of input){
   const b=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);
   let offset=0;
@@ -40,11 +41,11 @@ export async function serveStdio(input,output,handler){
    size+=piece.length;if(size>MAX_LINE){overflow=true;chunks=[];}
    if(!overflow)chunks.push(piece);
    if(end<0)break;
-   if(overflow)send(rpcError(null,-32600,"Message size limit"));
+   if(overflow)await send(rpcError(null,-32600,"Message size limit"));
    else{
     const line=Buffer.concat(chunks).toString("utf8").trim();
-    if(line){let parsed;try{parsed=JSON.parse(line);}catch{send(rpcError(null,-32700,"Parse error"));}
-     if(parsed!==undefined)send(handler(parsed));}
+    if(line){let parsed;try{parsed=JSON.parse(line);}catch{await send(rpcError(null,-32700,"Parse error"));}
+     if(parsed!==undefined)await send(handler(parsed));}
    }
    chunks=[];size=0;overflow=false;offset=end+1;
   }
