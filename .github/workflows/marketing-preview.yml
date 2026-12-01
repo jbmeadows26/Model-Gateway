@@ -1,0 +1,29 @@
+name: Marketing preview build
+on:
+  pull_request:
+    paths:
+      - 'marketing/**'
+      - '.github/workflows/marketing-preview.yml'
+  push:
+    branches: ['feat/marketing-site-foundation']
+    paths: ['marketing/**', '.github/workflows/marketing-preview.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: marketing
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - run: test -s out/index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marketing-static-preview
+          path: marketing/out
