@@ -276,6 +276,15 @@
         "production-release"
       ],
       "evidence": []
+    },
+    {
+      "id": "hosted-workflow",
+      "status": "implemented-unverified",
+      "required": [
+        "independent-verification",
+        "production-release"
+      ],
+      "evidence": []
     }
   ]
 }

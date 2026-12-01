@@ -57,17 +57,17 @@ async function refreshGatewayIdentity(){
   if(!r.ok)throw Error("session unavailable");
   const data=await r.json();gatewaySignedIn=data.signedIn===true;gatewayIdentityState=gatewaySignedIn?"signed-in":"signed-out";
  }catch{gatewaySignedIn=false;gatewayIdentityState="unavailable";}
- finally{if(!gatewaySignedIn){nativeAccount=false;nativeRows=[];clearMedia();}authUI();}
+ finally{if(!gatewaySignedIn){nativeAccount=false;nativeRows=[];clearMedia();clearDurable();}authUI();}
 }
 async function signIn(){
- if(busy||authPending)return;
+ if(busy||authPending||durableBusy)return;
  if(hostedRuntime){
   if(gatewaySignedIn){
    authPending=true;authUI();
    try{
     const r=await fetch("/api/gateway/logout",{method:"POST",credentials:"same-origin",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(8000)});
     if(!r.ok||(await r.json()).signedIn!==false)throw Error("sign-out failed");
-    gatewaySignedIn=false;gatewayIdentityState="signed-out";nativeRows=[];nativeAccount=false;clearMedia();
+    gatewaySignedIn=false;gatewayIdentityState="signed-out";nativeRows=[];nativeAccount=false;clearMedia();clearDurable();
     $("progress").textContent="Gateway session ended.";
    }catch{$("progress").textContent="Sign-out not confirmed. Retry to revoke the server session.";}
    finally{authPending=false;authUI();void refreshCatalog();}
@@ -383,7 +383,7 @@ function showTaskError(message,action){
 }
 $("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();$("search").click();}});
 $("search").addEventListener("click",async()=>{
- if(busy||authPending||$("search").disabled)return;
+ if(busy||durableBusy||authPending||$("search").disabled)return;
  const p=$("prompt").value,m=mode(),active=session();let models=selected();
  report=null;$("export").disabled=true;
  if(!p.trim()){$("results").replaceChildren();$("results").hidden=true;$("empty-state").hidden=false;$("progress").textContent="Enter a task before submitting.";return;}
@@ -431,6 +431,70 @@ $("pick-models").onclick=()=>{if(!busy)openModelLibrary();};
 $("model-picker").addEventListener("close",()=>{$("pick-models").setAttribute("aria-expanded","false");});
 const hostedOrigin="https://model-gateway-two.vercel.app";
 const hostedRuntime=location.origin===hostedOrigin;
+
+// Saved workflow pilot is intentionally separate from the normal in-tab run action.
+let durableRun=null,durableBusy=false,durableEnabled=false,durableEpoch=0;
+function clearDurable(){
+ durableEpoch++;durableRun=null;durableEnabled=false;durableBusy=false;
+ $("durable-workflow").hidden=true;$("durable-consent").checked=false;$("durable-id").value="";
+ $("durable-result").textContent="";$("durable-message").textContent="";durableControls();
+}
+function durableControls(){
+ const valid=/^[a-f0-9]{32}$/.test($("durable-id").value),r=durableRun?.id===$("durable-id").value?durableRun:null,locked=durableBusy||busy||!gatewaySignedIn;
+ $("durable-id").disabled=durableBusy;$("durable-consent").disabled=durableBusy;
+ $("durable-start").disabled=locked||!durableEnabled;
+ $("durable-status").disabled=locked||!valid;
+ $("durable-advance").disabled=locked||!durableEnabled||r?.status!=="awaiting-approval";
+ $("durable-advance").textContent=r?.nextStage?"Approve stage "+r.nextStage:"Approve next stage";
+ $("durable-cancel").disabled=locked||!r||!["awaiting-approval","running","uncertain"].includes(r.status);
+ $("durable-delete").disabled=locked||!r||r.status==="running";
+ $("durable-export").disabled=locked||!r;
+}
+async function durableAPI(action,data){
+ const opts={credentials:"same-origin",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(action==="advance"?65000:10000)};
+ if(data!==undefined)Object.assign(opts,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
+ const response=await fetch("/api/gateway/native/workflow/"+action,opts),body=await response.json();
+ if(!response.ok)throw Error(typeof body.error==="string"&&/^[a-z_]+$/.test(body.error)?body.error:"saved_workflow_unavailable");
+ return body;
+}
+async function durableCapabilities(){
+ if(!hostedRuntime||!gatewaySignedIn){clearDurable();return;}
+ $("durable-workflow").hidden=false;const epoch=durableEpoch;
+ try{const c=await durableAPI("capabilities");if(epoch!==durableEpoch||!gatewaySignedIn)return;durableEnabled=c.enabled===true;$("durable-capability").textContent=durableEnabled?"Available · exact native models, manual stages only. No background execution.":"Pilot disabled. Existing run IDs may still be loaded or deleted.";}
+ catch{$("durable-capability").textContent="Saved workflow availability unknown.";durableEnabled=false;}
+ durableControls();
+}
+function showDurable(r){
+ if(r?.schema!=="gateway.hosted-workflow.v1"||r.id!==$("durable-id").value||!Number.isSafeInteger(r.revision))throw Error("invalid_saved_workflow_response");
+ durableRun=r;
+ $("durable-result").textContent=JSON.stringify(r,null,2);
+ $("durable-message").textContent=r.status+" · "+r.dispatchAttempts+" attempts · no build, delivery or independent verification";
+}
+async function durableAction(action,data){
+ if(durableBusy||busy||!gatewaySignedIn)return;durableBusy=true;const epoch=durableEpoch;durableControls();
+ $("durable-message").textContent="Requesting "+action+"…";
+ try{
+  const r=await durableAPI(action,data);if(epoch!==durableEpoch||!gatewaySignedIn)return;
+  if(action==="delete"){if(r.deleted!==true)throw Error("deletion_not_confirmed");durableRun=null;$("durable-result").textContent="";$("durable-id").value="";$("durable-message").textContent="Saved run deleted.";}
+  else showDurable(r);
+ }catch(e){if(epoch===durableEpoch){durableRun=null;$("durable-result").textContent="";$("durable-message").textContent="Request not confirmed: "+e.message+". Load the run ID before taking further action; never blindly retry an uncertain stage.";}}
+ finally{if(epoch===durableEpoch){durableBusy=false;durableControls();}}
+}
+$("durable-id").oninput=()=>{durableRun=null;$("durable-result").textContent="";durableControls();};
+$("durable-start").onclick=()=>{
+ const workflow=workflowConfig();
+ if(!durableEnabled||workflow.mode!=="manual"||!$("consent").checked||!$("durable-consent").checked||!$("prompt").value.trim()||workflow.steps.some(s=>s.dependsOn.length)&&!$("workflow-share").checked){$("durable-message").textContent="Select manual exact native models, enter a task and authorize hosted processing, sharing where needed, and encrypted retention.";return;}
+ const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("");
+ $("durable-id").value=id;$("durable-consent").checked=false;
+ const consent=$("consent").checked,shareCandidate=$("workflow-share").checked;$("consent").checked=false;$("workflow-share").checked=false;
+ void durableAction("start",{id,task:$("prompt").value,workflow,consent,shareCandidate,persistConsent:true});
+};
+$("durable-status").onclick=()=>void durableAction("status",{id:$("durable-id").value});
+$("durable-advance").onclick=()=>{const r=durableRun;if(r?.nextStage&&window.confirm("Approve the next exact-model stage and its inference request?"))void durableAction("advance",{id:r.id,revision:r.revision,stageId:r.nextStage,approve:true});};
+$("durable-cancel").onclick=()=>{const r=durableRun;if(r&&window.confirm("Cancel this run? Already submitted provider requests may finish."))void durableAction("cancel",{id:r.id,revision:r.revision});};
+$("durable-delete").onclick=()=>{const r=durableRun;if(r&&window.confirm("Delete the saved task and responses?"))void durableAction("delete",{id:r.id});};
+$("durable-export").onclick=()=>{const r=durableRun;if(!r||!gatewaySignedIn)return;const url=URL.createObjectURL(new Blob([JSON.stringify(r,null,2)],{type:"application/json"}));const link=document.createElement("a");link.href=url;link.download="gateway-saved-workflow.json";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+
 
 function clearMedia(){
  accountRequest++;$("account-entitlement").textContent="Sign in to view your Gateway account.";
@@ -540,7 +604,7 @@ $("providers-open").onclick=async()=>{
  $("local-state").textContent=status==="available"?"Local model available":status==="unavailable"?"Local model unavailable on this browser/device":"Browser model download required";
  $("local-run").disabled=status==="unavailable"||busy;
 };
-$("settings-open").onclick=()=>showDialog("task-settings");
+$("settings-open").onclick=()=>{showDialog("task-settings");if(mode()==="workflow")void durableCapabilities();};
 document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>$(b.dataset.close).close());
 
 // Bug reports are local drafts. Only explicitly entered text and opt-in coarse diagnostics are included.
