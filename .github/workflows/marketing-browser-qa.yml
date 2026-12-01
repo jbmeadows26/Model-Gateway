@@ -38,7 +38,7 @@ jobs:
           node --input-type=module -e 'import { chromium, webkit } from "@playwright/test"; for (const engine of [chromium, webkit]) { const browser = await engine.launch(); await browser.close(); }'
       - name: Run bounded marketing browser QA
         timeout-minutes: 4
-        run: timeout --kill-after=10s 200s ./node_modules/.bin/playwright test
+        run: timeout --kill-after=10s 200s node tests/marketing.browser.mjs
         env:
           GATEWAY_COMBINED_QA: '1'
       - uses: actions/upload-artifact@v4
