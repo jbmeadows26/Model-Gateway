@@ -240,7 +240,7 @@ function updateWorkflowPreview(stages){
   body.append(text("strong",label),text("small",descriptions[s.role]||dependency),text("small",dependency,"stage-dependency"));
   item.title=dependency+" · "+(s.model==="auto"?"Automatic model selection":s.model);
   item.append(text("b",String(i+1)),body,text("span",modelDisplay(s.model),"stage-model"),text("span","⌄","stage-chevron"));
-  item.setAttribute("aria-label","Configure stage "+(i+1)+": "+label);item.onclick=()=>{if(!busy){showDialog("task-settings");const role=document.querySelector('#workflow-stages select[aria-label="Stage '+(i+1)+' responsibility"]');if(role&&!role.disabled)role.focus();}};root.append(item);
+  item.setAttribute("aria-label","Configure stage "+(i+1)+": "+label+" · "+(descriptions[s.role]||"")+" · "+dependency+" · "+modelDisplay(s.model));item.onclick=()=>{if(!busy){showDialog("task-settings");const role=document.querySelector('#workflow-stages select[aria-label="Stage '+(i+1)+' responsibility"]');if(role&&!role.disabled)role.focus();}};root.append(item);
  });
 }
 $("routing-quick").onchange=()=>{$("workflow-preset").value="";$("workflow-mode").value=$("routing-quick").value;renderWorkflow();};
@@ -390,7 +390,11 @@ function renderTask(r){
     const glyph=text("span",s.name==="review"?"⌕":s.name==="consolidate"?"◇":"‹/›","stage-result-icon");glyph.setAttribute("aria-hidden","true");
     const labels=document.createElement("div");labels.append(text("h3",titles[s.name]||s.name),text("p","Stage "+s.id.replace(/^s/,"")+" · "+s.name+" · "+(s.attempts?.map(a=>modelDisplay(a.model)).join(", ")||s.requested||"No model dispatched"),"note"));
     head.append(glyph,labels,text("span",workflowStageStatus(s.status),"stage-state"));
-    card.append(head);if(typeof s.answer==="string"&&s.answer){card.append(text("p",s.answer.slice(0,220)+(s.answer.length>220?"…":""),"stage-excerpt"));card.append(details("Read full response",s.answer));}
+    if(typeof s.answer==="string"&&s.answer){
+     const response=document.createElement("details");response.className="stage-response";
+     const summary=document.createElement("summary");const arrow=text("span","›","response-chevron");arrow.setAttribute("aria-hidden","true");head.append(arrow);
+     summary.append(head,text("p",s.answer.slice(0,220)+(s.answer.length>220?"…":""),"stage-excerpt"));response.append(summary,text("pre",s.answer));card.append(response);
+    }else card.append(head);
     if(["test","verify"].includes(s.name))supplementary.append(card);else root.append(card);
    }
   }
