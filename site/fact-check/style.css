@@ -343,3 +343,58 @@ dialog{background:#171721;border-color:#49465b}.dialog-head,.dialog-foot{backgro
  .workflow-trace{margin:6px 0;padding:8px}
  .workflow-trace>div{padding:4px 0}
 }
+
+/* Visual polish, approved design comparison at f12ce3d. No reduced touch targets. */
+.taskbar label:before{display:none!important}.taskbar label .task-icon{width:19px;height:19px;flex:none;color:#d3c9ed}
+.taskbar label{font-size:14px;font-weight:600;gap:7px;border-color:#323240;background:linear-gradient(145deg,#1c1c26,#181821)}
+.taskbar label:has(input:checked){background:linear-gradient(115deg,#473580,#5842ca);border-color:#9175ff}
+.topbar h1{letter-spacing:-.025em}.section-head h2{font-weight:750;letter-spacing:-.025em}
+.planned-stage.quiet{position:relative;background:linear-gradient(110deg,#252531,#20202a);border-color:#3e3e4c}
+.stage-copy strong{font-size:15px;font-weight:700;color:#f6f3fa}.stage-copy small{font-size:12px;color:#bab9c9}
+.stage-model{background:#2b2b37;color:#ece8f5;font-size:12px;border-color:#454555}
+.planned-stage b{background:#423761;border:1px solid #5d4c85;color:#f2eaff}
+.stage-result[data-state="responses-received"] .stage-state{color:#83e1b3;border-color:#3c6958;background:#20382f}
+.stage-result[data-role="consolidate"]{border-color:#5c4d85}.stage-result[data-role="consolidate"] .stage-result-icon{background:#3b3156}
+.stage-result-head h3{font-weight:700;color:#f5f3fa}
+.run-metrics strong{font-size:21px;font-weight:720;letter-spacing:-.03em}.run-metrics small{font-size:11px}
+.run-metrics>div+div{border-left:1px solid #3b394b;padding-left:9px}
+.workflow-trace>div[data-state="responses-received"] strong:before{content:"✓";display:inline-block;color:var(--green);margin-right:8px}
+@media(min-width:721px) and (min-height:621px){
+ .composer:has(#inline-workflow:not([hidden])) .workflow-preview .planned-stage{height:50px;min-height:50px}
+ .composer:has(#inline-workflow:not([hidden])) .workflow-preview{gap:5px}
+ .composer:has(#inline-workflow:not([hidden])) .stage-heading h3{font-size:18px}
+ .composer:has(#inline-workflow:not([hidden])) textarea{height:90px;min-height:80px}
+ .composer:has(#inline-workflow:not([hidden])) .action-row #search{font-size:16px}
+ .stage-result{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:9px;row-gap:3px;padding:8px 10px}
+ .stage-result-head{grid-column:1/-1}.stage-result-head h3{font-size:15px}.stage-result-head p{font-size:11px}
+ .stage-result .stage-excerpt{margin:0;line-height:1.35}.stage-result details{margin:0;align-self:start}
+ .stage-result details[open]{grid-column:1/-1}.stage-result details summary{font-size:11px}
+ .workflow-trace{padding:8px 10px}.workflow-trace>div{padding:3px 0}.workflow-trace h3{margin:0 0 4px}
+}
+@media(min-width:721px) and (min-height:900px){.composer:has(#inline-workflow:not([hidden])) .workflow-preview .planned-stage{height:58px;min-height:58px}.composer:has(#inline-workflow:not([hidden])) textarea{height:116px}}
+@media(max-width:720px){.taskbar label{font-size:11px;gap:4px}.taskbar label .task-icon{width:14px;height:14px}}
+@media(min-width:370px) and (max-width:720px) and (min-height:780px){
+ .composer:has(#inline-workflow:not([hidden])) .workspace-subtitle{display:none}
+ #composer-head:has(#pick-models){display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px}
+ #composer-head:has(#pick-models) #setup{font-size:16px;line-height:1.15}
+ #composer-head #pick-models{width:auto;min-width:0;padding:4px 7px;justify-content:center;gap:4px;font-size:11px!important}
+ #composer-head #pick-models #model-marks,#composer-head #pick-models #model-summary{display:none}
+ #composer-head #browse-label{white-space:nowrap}
+ #composer-head #settings-open{padding:4px 7px}
+ .composer:has(#inline-workflow:not([hidden])) .stage-copy strong{font-size:13px;font-weight:700}
+ .composer:has(#inline-workflow:not([hidden])) .stage-copy small{font-size:10px}
+ .composer:has(#inline-workflow:not([hidden])) .stage-model{font-size:10px}
+ .composer:has(#inline-workflow:not([hidden])) textarea{height:60px;min-height:60px}
+ .output:has(.run-metrics) .output-body{padding-right:0}
+ #results:has(.run-metrics){display:flex;flex-direction:column;gap:4px}
+ #results:has(.run-metrics)>*{flex:none;min-width:0;order:3}
+ #results:has(.run-metrics)>.run-status{order:0;font-size:11px;margin:0;color:#cfc6eb}
+ #results:has(.run-metrics)>.run-metrics{order:1;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:5px 7px;margin:0}
+ #results:has(.run-metrics)>.run-metrics strong{font-size:18px;line-height:1.1}
+ #results:has(.run-metrics)>.run-metrics small{font-size:10px}
+ #results:has(.run-metrics)>.run-metrics progress{height:4px;margin:0}
+ #results:has(.run-metrics)>.stage-result[data-role="consolidate"]{order:2}
+ #results:has(.run-metrics)>.run-target{order:4}
+ .stage-result{margin:0;padding:7px 8px}.stage-result-head{gap:5px}.stage-result-icon{width:28px;height:28px}.stage-result-head h3{font-size:13px;margin:0}.stage-result-head p{font-size:10px;margin:0}.stage-state{font-size:9px;padding:3px 5px}.stage-excerpt{font-size:12px;margin:4px 0}.stage-result details{margin:3px 0}
+}
+@media(max-width:369px),(max-height:500px){.taskbar label .task-icon{display:none}.taskbar label{font-size:10px}}

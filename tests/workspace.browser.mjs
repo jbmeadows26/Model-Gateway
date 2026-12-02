@@ -152,6 +152,7 @@ try{
       assert.equal(await page.locator(".stage-result").count(),4);
       assert.match(await page.locator(".run-metrics").textContent(),/4\/4/);
       assert.ok(!(await page.locator("#share-quick").isChecked()));
+      if(viewport.width===390){const summary=await page.locator(".run-metrics").evaluate(el=>{const b=el.getBoundingClientRect(),p=el.closest(".output-body").getBoundingClientRect();return {visible:b.top>=p.top-1&&b.bottom<=p.bottom+1,metric:b.toJSON(),scrollport:p.toJSON()};});assert.ok(summary.visible,JSON.stringify({viewport,summary}));}
       await page.screenshot({path:"design-qa/"+engine.name()+"-"+viewport.width+"-completed-fixture.png",animations:"disabled"});
     }
     await page.getByRole("button",{name:"Sign out of Model Gateway",exact:true}).click();await page.getByRole("button",{name:"Sign in to Model Gateway",exact:true}).waitFor();

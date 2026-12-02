@@ -7,3 +7,6 @@ Release gates: run existing Chromium/WebKit browser suites and retain screenshot
 
 ## Second visual pass
 Previous head b8d5882 failed visual acceptance. The revised layout adds synchronized inline routing/priority/sharing, real per-stage response cards, a compact mobile header, all four standard stages on 390×844 and desktop, and an honest composer illustration and ecosystem strip on marketing. Smaller viewports keep full stage configuration in the existing options dialog. Fixture-only completed screenshots must be compared to the approved concepts; pass status does not establish fidelity. No merge until visual acceptance.
+
+## Visual refinement after f12ce3d
+All functional checks passed but screenshots were not accepted. This pass moves model browsing into the mobile workflow header, prioritizes recorded metrics and consolidated response in mobile results, increases desktop stage hierarchy, uses accurate response-received styling, compacts trace/cards, and adds consistent line icons and existing CC0 family marks to marketing. No claims of approval, live availability or verification are synthesized. A new mobile visual gate requires the complete recorded outcome metrics to fit in the visible results scrollport. Compare fresh screenshots before accepting.

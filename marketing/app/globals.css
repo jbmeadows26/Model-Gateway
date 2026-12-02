@@ -38,3 +38,22 @@ body{background:#101017}.site-header{background:#101017}.hero{padding-block:clam
 .model-strip{padding-block:2.3rem;display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.6fr);align-items:center;gap:2rem}.model-strip h2{font-size:clamp(1.5rem,2.6vw,2.5rem);font-weight:720;letter-spacing:-.03em;margin-bottom:.55rem}.model-strip p{margin:0;font-size:.94rem}.ecosystem-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}.ecosystem{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:92px;border:1px solid #333343;background:linear-gradient(140deg,#1b1b24,#15151d);border-radius:12px;gap:5px;text-align:center}.ecosystem span{font-size:1.85rem;line-height:1;color:#b7a2ed}.ecosystem strong{font-size:.76rem;font-weight:600}
 @media(max-width:900px){.hero{grid-template-columns:1fr 1fr;gap:1rem}.model-strip{grid-template-columns:1fr;gap:1.2rem}.composer-demo{padding:.75rem}.composer-demo .demo-modes{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:640px){.hero{grid-template-columns:1fr;padding-block:2.4rem;gap:1.5rem}.hero:before{left:-16px;right:-16px}.hero h1{font-size:clamp(2.6rem,9vw,3.8rem)}.brand-mark{width:25px;height:25px}.demo-picker{font-size:.72rem}.demo-picker span{padding:6px 8px}.ecosystem-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.ecosystem{min-height:76px}.model-strip{padding-block:1.8rem}}
+
+/* Final-facing hero refinements: scale, contrast, authentic available family glyphs. */
+.nav .brand{font-weight:760;font-size:1.48rem;letter-spacing:-.025em}
+.nav nav{font-size:.96rem;font-weight:550}.nav .nav-cta{font-weight:700}
+.hero{padding-block:clamp(2rem,3.65vw,3.6rem)}
+.hero h1{font-weight:780;letter-spacing:-.038em;line-height:1.04;font-size:clamp(2.65rem,4.4vw,5rem)}
+.hero .actions .primary,.hero .actions .secondary{min-height:48px;font-weight:700}
+.hero .subhead{line-height:1.45}.hero-benefits{font-weight:500}
+.hero:before{background:radial-gradient(ellipse at 1% 88%,#7e42dd62,transparent 24%),radial-gradient(ellipse at 100% 30%,#6133bb45,transparent 22%);box-shadow:0 12px 34px -26px #a36bff}
+.composer-demo{padding:clamp(.8rem,1.8vw,1.5rem);gap:.8rem}
+.composer-demo .demo-header{margin-bottom:.35rem}.demo-brand{font-weight:730;font-size:1.08rem}
+.composer-demo .demo-modes span{display:flex;align-items:center;justify-content:center;gap:3px;font-weight:550;font-size:clamp(.57rem,.68vw,.76rem);min-height:37px}
+.demo-modes svg{width:13px;height:13px;flex:none;color:#d6c9f6}
+.demo-picker span,.demo-composer-bottom>span:first-child{display:inline-flex;align-items:center;gap:6px}.demo-picker svg,.demo-composer-bottom svg{width:17px;height:17px;color:#c9b8ed}
+.demo-composer{min-height:clamp(135px,14vw,205px)}
+.benefit-grid h3{font-size:1.08rem;font-weight:730}.benefit-icon{width:3.5rem;height:3.5rem;border-radius:13px}.benefit-icon svg{width:28px;height:28px}
+.value{padding-block:1.65rem}.model-strip{padding-block:1.65rem}.ecosystem{min-height:98px}.ecosystem svg{width:32px;height:32px}.ecosystem strong{font-size:.85rem;font-weight:600}
+@media(max-width:900px){.nav .brand{font-size:1.15rem}.composer-demo .demo-modes span{font-size:.65rem}.benefit-icon{width:3rem;height:3rem}}
+@media(max-width:640px){.hero{padding-block:2rem}.hero h1{font-size:clamp(2.65rem,9vw,3.8rem)}.nav nav{font-size:.75rem}.benefit-grid h3{font-size:1rem}.ecosystem{min-height:76px}.ecosystem svg{width:28px;height:28px}}

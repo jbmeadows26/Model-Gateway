@@ -207,6 +207,13 @@ function positionRouting(){
  const routing=$("routing-inline");
  if(routing.parentNode!==parent){if(roomyWorkflow.matches)parent.prepend(routing);else parent.insertBefore(routing,$("settings-open"));}
 }
+const compactWorkflow=matchMedia("(min-width:370px) and (max-width:720px) and (min-height:780px)");
+function positionBrowse(){
+ const picker=$("pick-models"),head=$("composer-head"),body=document.querySelector(".composer-scroll");
+ if(compactWorkflow.matches&&mode()==="workflow"){if(picker.parentNode!==head)head.insertBefore(picker,$("settings-open"));}
+ else if(picker.parentNode!==body)body.insertBefore(picker,$("selected-names"));
+}
+compactWorkflow.addEventListener("change",positionBrowse);
 roomyWorkflow.addEventListener("change",positionRouting);
 $("priority-quick").onchange=()=>{if(!busy)$("workflow-strategy").value=$("priority-quick").value;};
 $("share-quick").onchange=()=>{if(!busy)$("workflow-share").checked=$("share-quick").checked;};
@@ -254,7 +261,7 @@ function setMode(){
  $("hosted-consent").hidden=local;
  $("prompt").maxLength=engineering?12000:3000;
  const copy={answer:["Compare answers","Your question","Ask multiple models the same question…","Compare answers","Enter a question and choose models."],"fact-check":["Fact-check a claim","Claim or question","What claim should be checked?","Check claims","Choose at least two models and a source query."],develop:["Generate code","Development requirements","Describe the desired code change…","Generate proposal","Model output is a proposal, not tested code."],examine:["Review code","Source code or defect","Paste code or describe a defect…","Review code","No model selection runs local pattern checks."],deliver:["Prepare code handoff","Code or task to package","Paste code or task for the handoff…","Prepare JSON","Download a handoff for manual transfer. Nothing is sent."],automate:["Plan an automation","Automation requirements","What should run, when, and with what output?","Create plan","Creates a plan, not a scheduled job."],workflow:["Build workflow","Workflow task","Describe the engineering or analysis task…","Run workflow","Choose routing and stages. Build, tests and delivery are not executed here."]}[m];
- positionRouting();$("setup").textContent=copy[0];$("output-title").textContent=m==="workflow"?"Execution overview":"Results";$("workspace-subtitle").textContent=m==="workflow"?"Coordinate model stages, review and consolidate results.":m==="answer"?"Compare perspectives across eligible models.":copy[4];$("prompt-label").textContent=copy[1];$("prompt").placeholder=copy[2];$("empty-instructions").textContent=copy[4];$("settings-open").hidden=m==="answer";$("settings-open").textContent=m==="workflow"?"Stages":m==="fact-check"?"Evidence options":local?"Handoff options":"Task options";$("pick-models").hidden=local;$("selected-names").hidden=local||m==="workflow"||!selected().length;$("consent-copy").textContent=m==="fact-check"?"Send task to models, search terms to Wikipedia, and answers/excerpts to the reviewer.":"Send my non-sensitive task to selected authorized models.";
+ positionRouting();positionBrowse();$("setup").textContent=copy[0];$("output-title").textContent=m==="workflow"?"Execution overview":"Results";$("workspace-subtitle").textContent=m==="workflow"?"Coordinate model stages, review and consolidate results.":m==="answer"?"Compare perspectives across eligible models.":copy[4];$("prompt-label").textContent=copy[1];$("prompt").placeholder=copy[2];$("empty-instructions").textContent=copy[4];$("settings-open").hidden=m==="answer";$("settings-open").textContent=m==="workflow"?"Stages":m==="fact-check"?"Evidence options":local?"Handoff options":"Task options";$("pick-models").hidden=local;$("selected-names").hidden=local||m==="workflow"||!selected().length;$("consent-copy").textContent=m==="fact-check"?"Send task to models, search terms to Wikipedia, and answers/excerpts to the reviewer.":"Send my non-sensitive task to selected authorized models.";
  $("engineering-note").textContent=m==="develop"?"First selected model in library order develops; others independently examine. No build or merge is implied.":m==="examine"?"Select models for hosted review, or no models for local pattern checks.":m==="deliver"?"Packages the entered code or task into a JSON handoff. The destination is a label, not an integration. Nothing is uploaded, committed or deployed.":"Prepare an automation plan for installation. No scheduler is started.";
  $("search").textContent=copy[3];
  $("search").disabled=busy||authPending;
@@ -324,7 +331,7 @@ function answerCard(a){
 }
 function renderTask(r){
  const root=$("results");root.replaceChildren();root.hidden=false;$("empty-state").hidden=true;
- root.append(text("h2",r.mode+" · "+r.status),text("p","Target: "+r.target+(r.destination?" · "+r.destination:"")+" · No external delivery","note"));
+ root.append(text("h2",r.mode+" · "+r.status,"run-status"),text("p","Target: "+r.target+(r.destination?" · "+r.destination:"")+" · No external delivery","note run-target"));
  const evidence=document.createElement("div");evidence.className="evidence-strip";evidence.setAttribute("aria-label","Execution evidence");
  for(const [label,value] of [["Model responses",String(r.answers.filter(x=>x.status==="answered").length)+"/"+r.answers.length+" complete"],["Build / tests","Not executed"],["Delivery","Not sent"]]){const cell=document.createElement("div");cell.append(text("small",label),text("strong",value));evidence.append(cell);}root.append(evidence);
  const pipeline=document.createElement("div");pipeline.className="pipeline developer-pipeline";
@@ -333,7 +340,7 @@ function renderTask(r){
   const trace=document.createElement("section");trace.className="workflow-trace";trace.append(text("h3","Evidence / trace"));
   for(const s of r.stages){
    if(s.id){
-    const card=document.createElement("article");card.className="stage-result";
+    const card=document.createElement("article");card.className="stage-result";card.dataset.role=s.name;card.dataset.state=s.status;
     const head=document.createElement("div");head.className="stage-result-head";
     const glyph=text("span",s.name==="review"?"⌕":s.name==="consolidate"?"◇":"‹/›","stage-result-icon");glyph.setAttribute("aria-hidden","true");
     const labels=document.createElement("div");labels.append(text("h3",titles[s.name]||s.name),text("p","Stage "+s.id.replace(/^s/,"")+" · "+(s.attempts?.map(a=>a.model).join(", ")||s.requested||"No model dispatched"),"note"));
@@ -341,7 +348,7 @@ function renderTask(r){
     card.append(head);if(typeof s.answer==="string"&&s.answer){card.append(text("p",s.answer.slice(0,220)+(s.answer.length>220?"…":""),"stage-excerpt"));card.append(details("Read full response",s.answer));}
     root.append(card);
    }
-   const row=document.createElement("div");row.append(text("strong",s.id?"Stage "+s.id.replace(/^s/,"")+" · "+s.name:s.name),text("span",s.status.replaceAll("-"," ")));trace.append(row);
+   const row=document.createElement("div");row.dataset.state=s.status;row.append(text("strong",s.id?"Stage "+s.id.replace(/^s/,"")+" · "+s.name:s.name),text("span",s.status.replaceAll("-"," ")));trace.append(row);
   }
   root.append(trace);
  }else{r.stages.forEach(s=>{const stage=document.createElement("div");stage.append(text("strong",s.name),text("span",s.status));pipeline.append(stage);});root.append(pipeline);}
