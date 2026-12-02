@@ -291,3 +291,27 @@ dialog{background:#171721;border-color:#49465b}.dialog-head,.dialog-foot{backgro
 }
 @media(max-width:720px) and (max-height:779px),(max-width:369px),(max-height:620px){.workflow-quick{display:none}.composer .action-row #search{min-height:44px}}
 @media(orientation:landscape) and (max-height:500px){.composer .action-row #search{font-size:12px}}
+
+/* Visual gate: reserve the full four-stage rail at ordinary desktop sizes.
+   Compact non-stage chrome, not the accessible stage targets. */
+@media(min-width:721px) and (min-height:621px){
+ .composer:has(#inline-workflow:not([hidden])){padding:10px;gap:4px}
+ .composer:has(#inline-workflow:not([hidden])) .composer-scroll{gap:4px}
+ .composer:has(#inline-workflow:not([hidden])) textarea{height:80px;min-height:80px}
+ .composer:has(#inline-workflow:not([hidden])) .inline-workflow{gap:4px}
+ .composer:has(#inline-workflow:not([hidden])) .workflow-quick{margin-bottom:0}
+ .composer:has(#inline-workflow:not([hidden])) .stage-heading{margin:0}
+ .composer:has(#inline-workflow:not([hidden])) .workflow-preview{justify-content:flex-start;gap:4px}
+ .composer:has(#inline-workflow:not([hidden])) .workflow-preview .planned-stage{height:44px;min-height:44px;padding:4px 8px}
+ .composer:has(#inline-workflow:not([hidden])) .action-row{gap:4px}
+ .composer:has(#inline-workflow:not([hidden])) .action-row #search{min-height:44px}
+}
+@media(min-width:1100px) and (min-height:900px){
+ .composer:has(#inline-workflow:not([hidden])){padding:16px;gap:8px}
+ .composer:has(#inline-workflow:not([hidden])) textarea{height:120px;min-height:80px}
+ .composer:has(#inline-workflow:not([hidden])) .workflow-preview .planned-stage{height:56px;min-height:56px}
+}
+@media(min-width:370px) and (max-width:720px) and (min-height:780px){
+ .composer:has(#inline-workflow:not([hidden])) .workflow-preview{flex:none;max-height:185px;gap:3px}
+ .composer:has(#inline-workflow:not([hidden])) .planned-stage.quiet{height:44px;min-height:44px}
+}

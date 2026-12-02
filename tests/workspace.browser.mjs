@@ -143,6 +143,7 @@ try{
       await page.locator("#priority-quick").selectOption("efficiency");assert.equal(await page.locator("#workflow-strategy").inputValue(),"efficiency");
       await page.locator("#priority-quick").selectOption("quality");
       const bounds=await page.locator("#workflow-preview").evaluate(el=>({visible:el.clientHeight,total:el.scrollHeight,items:[...el.children].map(c=>{const b=c.getBoundingClientRect(),r=el.getBoundingClientRect();return b.top>=r.top-1&&b.bottom<=r.bottom+1;})}));
+      await page.screenshot({path:"design-qa/"+engine.name()+"-"+viewport.width+"-layout-diagnostic.png",animations:"disabled"});
       assert.ok(bounds.items.length===4&&bounds.items.every(Boolean),JSON.stringify({viewport,bounds}));
       await page.locator("#share-quick").check();assert.ok(await page.locator("#workflow-share").isChecked());
       await page.locator("#consent").check();await assertWorkspace();
