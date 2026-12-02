@@ -36,3 +36,20 @@ The canonical composite's marketing section spans the top ~350 pixels, with copy
 
 ## Owner decision — marketing approved (December 2, 2026)
 The owner explicitly stated: “The marketing page is approved” after reviewing the local Chromium marketing hero comparison derived from commit `0c46bd2e83ff1834bb651c0998d498afbad56747` (`elephant-gateway-current-visual-comparison.png`, `current-marketing-hero.png`). This approves the displayed marketing design; preserve the approved composition, artwork treatment, typography and palette. Do not reopen subjective marketing design iteration unless the owner requests it or a real functional defect requires a change. The preview was a locally rendered derivative, not a verified full Next.js build; exact-source build, functional QA and confirmation that the actual built page retains the approved appearance remain required. Desktop and mobile workspace approval are outstanding. No approval to merge or deploy has been granted. Material changes to the approved marketing design require fresh owner approval.
+
+
+## Owner quality floor — December 2, 2026
+
+The owner requested reevaluation of the previously approved marketing page and requires **at least 8/10 in each category**. The prior approval preserves the design direction, but is not final acceptance of its current execution. No category can be compensated for by a higher score elsewhere. This supersedes the earlier restriction on marketing refinements; preserve the canonical visual target and obtain fresh owner sign-off for material changes.
+
+| Category | Prior assessment | Minimum acceptance evidence |
+|---|---:|---|
+| Brand identity | 8/10 | Recognizable, consistent approved elephant mark, palette and headline; no unsupported trademark claim. |
+| Artwork quality | 4/10 | Sharp, source-derived parable artwork without residual UI text, obvious crop edges, pixelation or unwanted distortion; inspect at intended size. |
+| Typography | 7/10 | Clear, reference-faithful hierarchy and readable text on desktop and mobile; check line breaks and contrast. |
+| Layout fidelity | 6/10 | Side-by-side canonical comparison confirms proportions, alignment, panel placement and responsive composition. |
+| Product presentation | 6/10 | Accurate representation of the real workspace, clearly labeled fixtures or illustrations; only functioning destinations. |
+| Marketing effectiveness | 6/10 | Clear differentiation, coherent story, meaningful action, restrained and truthful capability claims; no repetitive filler. |
+| Premium appearance | 5/10 | Integrated artwork, light, borders, spacing and visual rhythm; no visible seams, inconsistencies or unfinished elements. |
+
+These are qualitative review ratings, not measured conversion results. Score each category independently with reasons tied to fresh exact-head rendered evidence. A missing render or unavailable evidence is unverified, never an assumed passing score. Require all seven categories >=8/10 on relevant desktop and mobile layouts, plus separate functional, accessibility and performance checks. Continue correcting the desktop/mobile workspace against the canonical reference, applying the same quality floor to relevant design criteria. Do not replace the visual reference, fabricate results, deploy, or seek owner sign-off on a knowingly substandard candidate. Show actual current screenshots and the evidence-backed ratings before requesting approval. No production deployment without explicit owner sign-off.
