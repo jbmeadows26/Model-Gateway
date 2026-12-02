@@ -315,3 +315,31 @@ dialog{background:#171721;border-color:#49465b}.dialog-head,.dialog-foot{backgro
  .composer:has(#inline-workflow:not([hidden])) .workflow-preview{flex:none;max-height:185px;gap:3px}
  .composer:has(#inline-workflow:not([hidden])) .planned-stage.quiet{height:44px;min-height:44px}
 }
+
+/* 44px touch targets need room for the header's 1px divider in both engines. */
+@media(min-width:370px) and (max-width:720px) and (min-height:780px){
+ .workspace{grid-template-rows:48px auto minmax(0,1fr)}
+ .topbar,.account-strip{min-height:48px}
+ .account-strip{border-bottom:1px solid #30303f}
+ .account-grid.unified-access{align-self:center}
+}
+/* Keep recorded outcomes visible before optional response details. */
+@media(min-width:721px) and (min-height:621px){
+ .output{padding:12px;gap:4px}
+ .output .workspace-subtitle{margin:0}
+ #results>h2{margin:3px 0;font-size:13px}
+ #results>p.note{margin:2px 0}
+ .run-metrics{grid-template-columns:repeat(3,minmax(0,1fr)) minmax(80px,1.3fr);align-items:center;padding:8px;gap:6px;margin:5px 0}
+ .run-metrics progress{grid-column:auto}
+ .evidence-strip{margin:4px 0;gap:4px}
+ .evidence-strip>div{padding:5px;gap:1px}
+ .stage-result{margin:5px 0;padding:8px}
+ .stage-result-head{gap:7px}
+ .stage-result-head h3{font-size:14px;margin:0}
+ .stage-result-head p{margin:1px 0}
+ .stage-result-icon{width:30px;height:30px}
+ .stage-result .stage-excerpt{font-size:12px;margin:4px 0 0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+ .stage-result details{margin:3px 0 0}
+ .workflow-trace{margin:6px 0;padding:8px}
+ .workflow-trace>div{padding:4px 0}
+}
