@@ -100,3 +100,48 @@ body{background:radial-gradient(ellipse at 50% 18%,#142951 0,transparent 42rem),
 @media(min-width:1200px){.hero-art img{width:calc(100% + 80px);margin-left:-40px}}
 @media(max-width:1050px){.hero{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1rem}.hero-art{grid-column:2;grid-row:1}.hero-art img{width:100%;margin:0}.composer-demo{grid-column:1/-1;max-width:700px;width:100%;justify-self:center}.composer-demo .demo-modes span{flex-direction:row;font-size:.72rem}}
 @media(max-width:640px){.hero{grid-template-columns:minmax(0,1fr);gap:1.15rem;padding-block:1.6rem 2rem}.hero h1{font-size:clamp(2.55rem,9vw,3.5rem)}.hero-philosophy{font-size:1.22rem}.hero .subhead{font-size:.95rem}.hero-art{grid-column:1;grid-row:auto}.hero-art img{width:100%;margin:0}.composer-demo{grid-column:1}.composer-demo .demo-modes{grid-template-columns:repeat(4,minmax(0,1fr))}.composer-demo .demo-modes span{font-size:.66rem}.brand-mark{width:34px;height:23px}.nav .brand{font-size:1rem}.hero:before{left:-16px;right:-16px}}
+
+/* Measured composition of the owner-approved 1672×941 composite.
+   Marketing is the top portion, not the entire composite: copy x84–480,
+   artwork x490–1128, product preview x1130–1600. Keep the text live. */
+@media(min-width:1200px){
+ .wrap{width:90%;max-width:none}
+ .nav{min-height:clamp(48px,3vw,60px)}
+ .nav .brand{font-size:clamp(19px,1.45vw,26px)}
+ .brand-mark{width:clamp(46px,3.65vw,65px);height:auto;aspect-ratio:72/44}
+ .nav nav{font-size:clamp(13px,.85vw,15px);gap:clamp(16px,2.3vw,38px)}
+ .nav .nav-signin,.nav .nav-cta{font-size:13px}
+ .nav .nav-cta{min-height:36px;padding:6px 18px}
+ .hero{grid-template-columns:minmax(0,27fr) minmax(0,43fr) minmax(0,32fr);gap:clamp(8px,.7vw,14px);padding:0 0 16px;align-items:center}
+ .hero .eyebrow{font-size:clamp(12px,.8vw,14px);margin:0 0 6px}
+ .hero h1{font-size:clamp(30px,2.25vw,42px);line-height:1.04;max-width:none;letter-spacing:-.035em;margin:0 0 5px}
+ .hero-philosophy{font-size:clamp(18px,1.23vw,23px);line-height:1.15;margin:0 0 7px;max-width:29ch}
+ .hero .subhead{font-size:clamp(13px,.8vw,15px);line-height:1.19;margin:0 0 9px}
+ .hero .actions{gap:14px;margin-top:0}
+ .hero .actions .primary,.hero .actions .secondary{font-size:13px;min-height:38px;padding:7px 15px}
+ .hero-benefits{margin:8px 0 0;gap:10px;font-size:11px}
+ .hero-qualification{font-size:11px;line-height:1.2;margin:5px 0 0}
+ .hero-art img{width:100%;max-width:none;margin:0;mask-image:linear-gradient(to right,transparent,#000 3%,#000 97%,transparent)}
+ .composer-demo{padding:clamp(10px,.9vw,16px);gap:9px}
+ .composer-demo .demo-header{margin:0}
+ .demo-brand{font-size:13px}
+ .demo-brand svg{width:33px;height:23px}
+ .demo-window-tools span{width:24px;height:24px;font-size:12px}
+ .composer-demo .demo-modes{gap:4px}
+ .composer-demo .demo-modes span{font-size:10px;min-height:29px;flex-direction:row;gap:3px}
+ .demo-modes svg{width:11px;height:11px}
+ .demo-picker{font-size:12px}
+ .demo-picker span{padding:5px 8px}
+ .demo-composer{min-height:clamp(85px,5.4vw,110px);font-size:12px}
+ .demo-send{width:30px;height:30px}
+ .demo-add{width:25px;height:25px;font-size:17px}
+ .composer-demo figcaption{margin:0;font-size:10px}
+ .value{padding:8px 0 15px}
+ .benefit-grid{gap:0;grid-template-columns:repeat(4,minmax(0,1fr))}
+ .benefit-grid article{padding:0 clamp(10px,1.5vw,26px);gap:16px;align-items:center}
+ .benefit-grid article+article{border-left:1px solid #34496c}
+ .benefit-icon{width:55px;height:48px;border-radius:12px}
+ .benefit-icon svg{width:27px;height:27px}
+ .benefit-grid h3{font-size:14px;margin:0 0 4px}
+ .benefit-grid p{font-size:12px;line-height:1.25}
+}

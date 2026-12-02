@@ -21,6 +21,7 @@ const server=createServer(async(req,res)=>{
   }catch{res.writeHead(404).end('Not found');}
 });
 const results=[];
+const evidence={sourceCommit:process.env.GATEWAY_VISUAL_SOURCE_SHA||'local-unverified',reference:'elephant_gateway_see_the_whole_picture.png',referenceSha256:'beeb388d4f8e367b4ffb3189a82b654074a7e2ab3c63d4480529c7316216fd3e',capture:[]};
 let failed=false;
 await mkdir('test-results',{recursive:true});
 await new Promise((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',ok);});
@@ -38,6 +39,7 @@ async function marketing(page,name){
    await page.locator('.hero-art img').evaluate(img=>img.decode());
    await page.evaluate(()=>document.fonts.ready);
    await page.screenshot({path:'test-results/'+name+'-hero-review.png',animations:'disabled',timeout:10000});
+   const layout=await page.evaluate(()=>Object.fromEntries(['.site-header','.hero-copy','.hero-art','.composer-demo','.value'].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return [s,{x:r.x,y:r.y,width:r.width,height:r.height}]})));evidence.capture.push({name,viewport:page.viewportSize(),layout,file:name+'-hero-review.png'});await writeFile('test-results/visual-evidence.json',JSON.stringify(evidence,null,2));
    assert.equal(await page.title(),'Elephant Gateway | AI Orchestration, Model Discovery & Automation');
    assert.equal(await page.locator('main > section').count(),12);
    assert.match(await page.getByRole('heading',{level:1}).innerText(),/See the whole picture\./); await page.locator('.hero-art img').evaluate(img=>img.decode()); assert.equal(await page.locator('.hero-art img').evaluate(img=>img.naturalWidth),360);
@@ -101,9 +103,9 @@ try{
    console.log('Launching '+engineName);
    const browser=await engine.launch({timeout:10000});
    try{
-     for(const width of [320,390,1280]){
+     for(const width of [320,390,1280,1672]){
        const name=engineName+'-'+width;
-       const context=await browser.newContext({viewport:{width,height:width===1280?900:844},isMobile:width!==1280,hasTouch:width!==1280});
+       const context=await browser.newContext({viewport:{width,height:width===1672?941:width===1280?900:844},isMobile:width<720,hasTouch:width<720});
        await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort('blockedbyclient'));
        const page=await context.newPage();page.setDefaultTimeout(7000);page.setDefaultNavigationTimeout(10000);
        try{
@@ -118,5 +120,5 @@ try{
    }finally{await browser.close();}
  }
 }finally{server.closeAllConnections();await new Promise(ok=>server.close(ok));}
-assert.equal(results.length,12,'Every browser/viewport/suite combination must run');
+assert.equal(results.length,16,'Every browser/viewport/suite combination must run');
 assert.equal(failed,false,'Browser checks failed; see results.json');
