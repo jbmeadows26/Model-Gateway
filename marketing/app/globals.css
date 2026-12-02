@@ -145,3 +145,60 @@ body{background:radial-gradient(ellipse at 50% 18%,#142951 0,transparent 42rem),
  .benefit-grid h3{font-size:14px;margin:0 0 4px}
  .benefit-grid p{font-size:12px;line-height:1.25}
 }
+
+/* Owner quality pass: one continuous reference composition, native-resolution parable,
+   compact live copy and a clearly identified illustration. */
+body{background:#090f20;color:#f5f8ff}
+.site-header{background:linear-gradient(90deg,#090f20,#0a142b 60%,#091326)}
+.hero{isolation:isolate;overflow:visible}
+.hero::before{inset:-5px -5.55vw -60px;border:0;border-bottom:2px solid #9d72f7;border-radius:0 0 50% 50%;background:radial-gradient(ellipse at 51% 71%,#1767c74d,transparent 48%),radial-gradient(ellipse at 5% 80%,#6445d05c,transparent 28%),linear-gradient(90deg,#090f20,#09162e 54%,#090f20);box-shadow:0 18px 42px -28px #8051e8;z-index:-1;pointer-events:none}
+.hero-art{align-self:stretch;display:flex;align-items:center;justify-content:center;overflow:visible}
+.hero-art img{object-fit:contain;filter:none;mask-image:radial-gradient(ellipse 78% 83% at 50% 48%,#000 52%,#000d 72%,transparent 99%);width:100%;margin:0}
+.hero h1{font-weight:780;letter-spacing:-.045em}
+.hero-philosophy{font-weight:400;color:#e1eaff}
+.hero .subhead{color:#d4dcef}
+.hero-qualification{color:#b6c8e7}
+.hero .actions a,.nav .nav-cta{min-height:44px}
+.composer-demo{background:linear-gradient(150deg,#080e20,#101a31);border:1px solid #40c9ff;box-shadow:0 0 0 2px #1785fa25,0 0 30px #117deb66,inset 0 1px 0 #3d90ed55;gap:8px}
+.composer-demo .demo-modes span{border-radius:7px;font-weight:550;white-space:normal;overflow-wrap:normal;min-width:0;padding:4px 2px}
+.demo-window-tools span{background:#18233b;border-color:#29394f}
+.demo-composer{background:linear-gradient(150deg,#111b33,#10182c);border-color:#364763}
+.demo-composer-bottom{color:#c5d2ee}
+.demo-brand,.demo-brand svg{flex:none}
+.composer-demo figcaption{color:#c3d1ea;font-size:11px;line-height:1.3}
+.value{position:relative;z-index:1;border-bottom:1px solid #29354e}
+.benefit-grid h3{font-weight:700;color:#f8f9ff}
+.benefit-icon{background:linear-gradient(145deg,#172541,#11192e);box-shadow:inset 0 1px 0 #ffffff10,0 0 18px #2c83d61b}
+.benefit-grid article+article{border-color:#3a4c6e}
+.qualification{color:#b8c9e5}
+.feature.panel,.steps .panel,.connection-preview,.transparency-preview,.model-preview{background:linear-gradient(145deg,#13203a,#0d172b);border-color:#304360}
+.feature-visual{background:radial-gradient(ellipse at 50% 70%,#11457b5c,transparent 70%),#101a2e;border-color:#304662}
+.node,.model-glyph{color:#d9f2ff;border-color:#365777}
+.connector,.feature-index,.step-number{color:#5bdbff}
+.panel:hover{border-color:#4c6a91}
+.section:not(.value){padding-block:clamp(2rem,3.7vw,4rem)}
+@media(min-width:1200px){
+ .nav{min-height:50px;gap:clamp(20px,3vw,50px)}
+ .nav nav{margin-right:auto;gap:clamp(18px,2.3vw,38px)}
+ .nav .nav-cta{padding:6px 16px}
+ .hero{grid-template-columns:minmax(0,27fr) minmax(0,43fr) minmax(0,32fr);padding:2px 0 12px;gap:10px;align-items:center}
+ .hero h1{font-size:clamp(29px,2.25vw,40px);margin:0 0 4px;line-height:1.02;white-space:nowrap}
+ .hero-philosophy{font-size:clamp(18px,1.3vw,23px);line-height:1.12;max-width:30ch;margin:0 0 7px}
+ .hero .subhead{font-size:clamp(13px,.84vw,15px);max-width:none;line-height:1.25;margin-bottom:9px}
+ .hero .actions{gap:10px}
+ .hero .actions a{min-height:40px;font-size:13px}
+ .hero-benefits{gap:10px;margin:8px 0 3px;font-size:11px}
+ .hero-qualification{font-size:10px;line-height:1.2;margin:0}
+ .hero-art img{width:calc(100% + 16px);margin-inline:-8px}
+ .composer-demo{padding:12px;gap:7px}
+ .composer-demo .demo-modes span{flex-direction:column;gap:2px;min-height:32px;font-size:10px;line-height:1.05}
+ .demo-composer{min-height:88px;padding:9px;font-size:12px}
+ .value{padding:5px 0 12px}
+ .benefit-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:0}
+ .benefit-grid article{padding-inline:clamp(15px,2vw,32px);align-items:center}
+ .benefit-grid h3{font-size:14px}
+ .benefit-grid p{font-size:12px;line-height:1.3}
+}
+@media(min-width:1200px) and (max-width:1450px){.hero h1{white-space:normal}}
+@media(max-width:1050px){.hero::before{inset:-8px -5.55vw -22px}.hero-art img{width:100%;margin:0}}
+@media(max-width:640px){.hero::before{inset:0 -16px -12px}.hero{gap:12px;padding:18px 0 16px}.hero h1{font-size:clamp(2.3rem,8.7vw,3.2rem);line-height:1.04;margin:8px 0}.hero-philosophy{font-size:1.15rem}.hero .subhead{font-size:.95rem;line-height:1.4}.hero-art img{width:100%;margin:0;mask-image:radial-gradient(ellipse 80% 87% at 50% 48%,#000 53%,#000d 70%,transparent 99%)}.hero-qualification{font-size:11px}.hero .actions a{min-height:44px}.composer-demo .demo-modes span{min-height:34px}.composer-demo figcaption{font-size:11px}.benefit-grid{gap:14px 10px}.benefit-grid article{gap:7px}.benefit-grid h3{font-size:14px}.benefit-grid p{font-size:12px}.benefit-grid article+article{border:0}.section:not(.value){padding-block:2rem}}

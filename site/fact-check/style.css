@@ -528,3 +528,78 @@ button.quiet,#composer-head #pick-models,.workflow-quick>label,.planned-stage.qu
 dialog{background:#0e1729;border-color:#405679}.dialog-head,.dialog-foot,article,.evidence-strip>div,.developer-pipeline>div,.selected-model,#models .catalog-model{background:#142036;border-color:#354965}
 @media(min-width:370px) and (max-width:720px) and (min-height:780px){.topbar .mark{width:27px;height:22px}.topbar h1{font-size:13px}.topbar .policy{padding:4px 3px}.topbar .policy:after{font-size:8px}}
 @media(max-width:369px),(max-height:500px){.topbar h1{font-size:13px}}
+
+/* Canonical workspace quality pass. Keep consent, status, and all seven modes.
+   Density comes from chrome and whitespace, not hiding functional controls. */
+.workspace[data-mode="workflow"] .composer,.workspace[data-mode="workflow"] .output{background:linear-gradient(145deg,#141b2d,#0c1221 72%);border-color:#303952;box-shadow:inset 0 1px 0 #9ab5ef09}
+.workspace[data-mode="workflow"] .section-head h2{letter-spacing:-.035em}
+.workspace[data-mode="workflow"] #composer-head #pick-models{margin-left:auto}
+.workspace[data-mode="workflow"] .stage-copy small{font-weight:400}
+.workspace[data-mode="workflow"] .stage-result .stage-excerpt{font-size:12px;line-height:1.25}
+.workspace[data-mode="workflow"] .run-state{max-width:none;flex:none}
+.workspace[data-mode="workflow"] .stage-result-icon{background:#252d43;border-color:#3b4764}
+.workspace[data-mode="workflow"] .stage-result[data-role="consolidate"] .stage-result-icon{background:#332b79}
+.workspace[data-mode="workflow"] .workflow-quick>label,.workspace[data-mode="workflow"] .planned-stage.quiet,.workspace[data-mode="workflow"] .stage-result,.workspace[data-mode="workflow"] .workflow-trace,.workspace[data-mode="workflow"] .run-metrics{background:linear-gradient(145deg,#192135,#131a2b);border-color:#343e58}
+@media(min-width:1100px) and (min-height:621px){
+ .workspace[data-mode="workflow"]{padding-inline:clamp(24px,2.7vw,42px);grid-template-columns:minmax(0,1fr) minmax(104px,165px);grid-template-rows:48px auto minmax(0,1fr)}
+ .workspace[data-mode="workflow"] .topbar{min-height:48px;gap:10px}
+ .workspace[data-mode="workflow"] .topbar h1{font-size:20px}
+ .workspace[data-mode="workflow"] .taskbar{padding:6px 14px 10px;gap:12px}
+ .workspace[data-mode="workflow"] .workarea{gap:15px;padding-bottom:16px;grid-template-columns:minmax(0,1.045fr) minmax(0,1fr)}
+ .workspace[data-mode="workflow"] .composer,.workspace[data-mode="workflow"] .output{border-radius:12px;padding:12px 15px;gap:4px}
+ .workspace[data-mode="workflow"] .composer:has(#inline-workflow:not([hidden])){padding:12px 15px;gap:4px}
+ .workspace[data-mode="workflow"] .section-head h2{font-size:21px}
+ .workspace[data-mode="workflow"] .workspace-subtitle{font-size:12px}
+ .workspace[data-mode="workflow"] .composer:has(#inline-workflow:not([hidden])) textarea{height:72px;min-height:72px;padding:9px;font-size:14px}
+ .workspace[data-mode="workflow"] .composer:has(#inline-workflow:not([hidden])) #hosted-consent{min-height:44px;line-height:1.2}
+ .workspace[data-mode="workflow"] .workflow-preview{gap:4px}
+ .workspace[data-mode="workflow"] .composer:has(#inline-workflow:not([hidden])) .workflow-preview .planned-stage{height:44px;min-height:44px;padding:4px 9px}
+ .workspace[data-mode="workflow"] .stage-copy strong{font-size:14px}
+ .workspace[data-mode="workflow"] .stage-copy small{font-size:11px}
+ .workspace[data-mode="workflow"] .stage-heading h3{font-size:16px}
+ .workspace[data-mode="workflow"] .output:has(.run-metrics) #results>.stage-result{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:6px;row-gap:2px;padding:6px 9px;margin:0}
+ .workspace[data-mode="workflow"] .stage-result-head{grid-column:1/-1;gap:9px}
+ .workspace[data-mode="workflow"] .stage-result-head h3{font-size:15px}
+ .workspace[data-mode="workflow"] .stage-result-icon{width:32px;height:32px}
+ .workspace[data-mode="workflow"] .output:has(.run-metrics) .stage-result .stage-excerpt{margin:0 0 0 41px}
+ .workspace[data-mode="workflow"] .output:has(.run-metrics) .stage-result details{margin:0;align-self:center}
+ .workspace[data-mode="workflow"] .stage-result details[open]{grid-column:1/-1;margin-left:41px}
+ .workspace[data-mode="workflow"] .output:has(.run-metrics) #results>.workflow-trace{padding:7px 9px}
+ .workspace[data-mode="workflow"] .output:has(.run-metrics) .workflow-trace>div{min-height:22px;padding:3px 0}
+ .workspace[data-mode="workflow"] .run-metrics{padding:8px;gap:6px}
+ .workspace[data-mode="workflow"] .run-metrics strong{font-size:20px}
+}
+@media(min-width:370px) and (max-width:720px) and (min-height:780px){
+ .workspace[data-mode="workflow"]{grid-template-columns:minmax(0,1fr) 66px;grid-template-rows:48px auto minmax(0,1fr);padding-inline:7px}
+ .workspace[data-mode="workflow"] .topbar,.workspace[data-mode="workflow"] .account-strip{min-height:48px}
+ .workspace[data-mode="workflow"] .topbar{gap:2px}
+ .workspace[data-mode="workflow"] .topbar .brand{flex:1;min-width:0;gap:3px}
+ .workspace[data-mode="workflow"] .topbar .mark{width:24px;height:21px}
+ .workspace[data-mode="workflow"] .topbar h1{font-size:12px;overflow:hidden;text-overflow:ellipsis}
+ .workspace[data-mode="workflow"] .topbar .policy{display:none}
+ .workspace[data-mode="workflow"] .topbar #bug-open,.workspace[data-mode="workflow"] .topbar #providers-open{min-width:44px;width:44px;margin:0}
+ .workspace[data-mode="workflow"] .account-strip{padding:0}
+ .workspace[data-mode="workflow"] .account-grid.unified-access .account-choice{font-size:10px;min-width:44px;padding:2px;line-height:1.05;border-radius:9px}
+ .workspace[data-mode="workflow"] .account-grid button[aria-pressed=true]:before{content:none}
+ .workspace[data-mode="workflow"] .taskbar{padding:2px 0 5px}
+ .workspace[data-mode="workflow"] .task-rail{gap:5px}
+ .workspace[data-mode="workflow"] .taskbar label{flex-basis:calc((100% - 15px)/4);max-inline-size:calc((100% - 15px)/4);border-radius:8px}
+ .workspace[data-mode="workflow"] .composer,.workspace[data-mode="workflow"] .output{padding:7px;gap:3px;border-radius:10px}
+ .workspace[data-mode="workflow"] #composer-head:has(#pick-models){grid-template-columns:minmax(0,1fr) auto auto;gap:3px}
+ .workspace[data-mode="workflow"] #composer-head:has(#pick-models) #setup{font-size:16px;white-space:nowrap}
+ .workspace[data-mode="workflow"] #composer-head #pick-models{font-size:10px!important;padding:3px 5px;min-height:44px;gap:3px}
+ .workspace[data-mode="workflow"] .composer:has(#inline-workflow:not([hidden])) textarea{height:56px;min-height:56px;font-size:13px;line-height:1.25}
+ .workspace[data-mode="workflow"] .composer:has(#inline-workflow:not([hidden])) .composer-scroll{gap:2px}
+ .workspace[data-mode="workflow"] .workflow-model-strip{gap:4px}
+ .workspace[data-mode="workflow"] .composer:has(#inline-workflow:not([hidden])) .workflow-preview{gap:3px;max-height:185px}
+ .workspace[data-mode="workflow"] .stage-copy strong{font-size:13px}
+ .workspace[data-mode="workflow"] .stage-copy small{font-size:9px;font-weight:400}
+ .workspace[data-mode="workflow"] .stage-heading>span{display:none}
+ .workspace[data-mode="workflow"] .output .section-head{flex-wrap:wrap;gap:4px}
+ .workspace[data-mode="workflow"] .output .section-head h2{font-size:16px;white-space:nowrap;flex:1}
+ .workspace[data-mode="workflow"] .run-state{font-size:9px;padding:3px;max-width:none}
+ .workspace[data-mode="workflow"] .output .section-head #export{font-size:10px;min-height:44px;padding:3px 6px}
+ .workspace[data-mode="workflow"] #results:has(.run-metrics)>.stage-result[data-role="consolidate"]{order:2}
+ .workspace[data-mode="workflow"] #results:has(.run-metrics)>.workflow-trace{order:3}
+ .workspace[data-mode="workflow"] #results:has(.run-metrics)>.run-metrics{grid-template-columns:repeat(3,minmax(0,1fr)) minmax(55px,1.5fr)}
+}

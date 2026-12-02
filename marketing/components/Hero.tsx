@@ -5,18 +5,18 @@ export default function Hero(){
  return <section className="hero wrap" aria-labelledby="hero-heading">
   <div className="hero-copy"><p className="eyebrow">The AI orchestration platform</p>
    <h1 id="hero-heading">See the <span>whole picture.</span></h1>
-   <p className="hero-philosophy">Multiple perspectives lead to better understanding.</p><p className="subhead">Access AI models, run multi-model comparisons, and tackle research, reasoning, coding, verification and more — in a single, streamlined interface.</p>
+   <p className="hero-philosophy">Multiple perspectives lead to better understanding.</p><p className="subhead">Ask multiple AI models, compare independent answers, and coordinate research, coding and review in one workspace.</p>
    <div className="actions"><a className="primary" href={APP_URL}>Get Started Free <span aria-hidden="true">→</span></a><a className="secondary" href="#models">Explore Models</a></div>
-   <ul className="hero-benefits"><li>Multiple models</li><li>Unified workspace</li><li>Built for real work</li></ul>
-   <p className="hero-qualification">Free availability varies. Listed models are not necessarily authorized for execution.</p>
+   <ul className="hero-benefits"><li>Multiple models</li><li>Independent review</li><li>One workspace</li></ul>
+   <p className="hero-qualification">Free access varies by provider. No paid fallback.</p>
   </div>
-  <figure className="hero-art"><img src={(process.env.GATEWAY_MARKETING_BASE_PATH || "") + "/brand/elephant-perspectives.webp"} width={360} height={146} alt="Observers examine illuminated fragments of a faceted blue elephant, revealing the whole animal."/><figcaption className="sr-only">Different perspectives reveal a more complete picture.</figcaption></figure>
+  <figure className="hero-art"><img src={(process.env.GATEWAY_MARKETING_BASE_PATH || "") + "/brand/elephant-perspectives.webp"} width={642} height={250} fetchPriority="high" decoding="async" alt="Observers examine illuminated fragments of a faceted blue elephant, revealing the whole animal."/><figcaption className="sr-only">Different perspectives reveal a more complete picture.</figcaption></figure>
   <figure className="hero-visual composer-demo">
    <div className="demo-header"><span className="demo-brand"><BrandMark/> Elephant Gateway</span><div className="demo-window-tools" aria-hidden="true"><span>▣</span><span>☾</span><span>◉</span></div></div>
    <div className="demo-modes">{["Answers","Fact check","Write code","Review code","Code handoff","Plan jobs","Workflow"].map((m,i)=><span className={i===0?"demo-active":""} key={m}><LineIcon kind={["answer","fact-check","develop","examine","deliver","automate","workflow"][i]}/>{m}</span>)}</div>
-   <div className="demo-picker"><span><LineIcon kind="workflow"/> Browse models ⌄</span><span>+ Add model</span></div>
-   <div className="demo-composer"><span>Ask anything…</span><div className="demo-composer-bottom"><span><span className="demo-add">+</span><LineIcon kind="workflow"/> Model selection</span><span className="demo-send">➤</span></div></div>
-   <figcaption>Workspace illustration · model access varies</figcaption>
+   <div className="demo-picker"><span><LineIcon kind="workflow"/> Browse models ⌄</span><span>Model selection</span></div>
+   <div className="demo-composer"><span>Ask multiple models the same question…</span><div className="demo-composer-bottom"><span><span className="demo-add">+</span><LineIcon kind="workflow"/> Model selection</span><span className="demo-send">➤</span></div></div>
+   <figcaption>Illustration of available workspace controls · access varies</figcaption>
   </figure>
  </section>
 }

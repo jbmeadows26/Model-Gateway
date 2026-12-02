@@ -42,7 +42,7 @@ async function marketing(page,name){
    const layout=await page.evaluate(()=>Object.fromEntries(['.site-header','.hero-copy','.hero-art','.composer-demo','.value'].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return [s,{x:r.x,y:r.y,width:r.width,height:r.height}]})));evidence.capture.push({name,viewport:page.viewportSize(),layout,file:name+'-hero-review.png'});await writeFile('test-results/visual-evidence.json',JSON.stringify(evidence,null,2));
    assert.equal(await page.title(),'Elephant Gateway | AI Orchestration, Model Discovery & Automation');
    assert.equal(await page.locator('main > section').count(),12);
-   assert.match(await page.getByRole('heading',{level:1}).innerText(),/See the whole picture\./); await page.locator('.hero-art img').evaluate(img=>img.decode()); assert.equal(await page.locator('.hero-art img').evaluate(img=>img.naturalWidth),360);
+   assert.match(await page.getByRole('heading',{level:1}).innerText(),/See the whole picture\./); await page.locator('.hero-art img').evaluate(img=>img.decode()); assert.equal(await page.locator('.hero-art img').evaluate(img=>img.naturalWidth),642); assert.equal(await page.locator('.hero-art img').evaluate(img=>img.naturalHeight),250);
    assert.equal(await page.locator('#capabilities article').count(),6);
    assert.equal(await page.getByRole('link',{name:'Get Started'}).getAttribute('href'),link);
    for(const title of ['Explore the Model Library','Explore Developer Tools','Open Elephant Gateway']){

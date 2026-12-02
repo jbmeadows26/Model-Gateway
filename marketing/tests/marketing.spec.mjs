@@ -18,6 +18,7 @@ test('marketing content, layout, links and keyboard navigation', async ({ page }
   await expect(page).toHaveTitle('Elephant Gateway | AI Orchestration, Model Discovery & Automation');
   await expect(page.locator('main > section')).toHaveCount(12);
   await expect(page.getByRole('heading', { level: 1 })).toContainText('See the whole picture.'); await page.locator('.hero-art img').evaluate(img=>img.decode());
+  expect(await page.locator('.hero-art img').evaluate(img=>[img.naturalWidth,img.naturalHeight])).toEqual([642,250]);
   await expect(page.locator('#capabilities article')).toHaveCount(6);
   await expect(page.getByRole('link', { name: 'Get Started' })).toHaveAttribute('href', 'https://model-gateway-two.vercel.app/');
   for (const name of ['Explore the Model Library','Explore Developer Tools','Open Elephant Gateway']) {
