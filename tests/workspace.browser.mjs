@@ -1,12 +1,13 @@
 import { chromium, webkit } from "playwright";
 import assert from "node:assert/strict";
 import {createServer} from "node:http";
-import {readFile} from "node:fs/promises";
+import {readFile,mkdir} from "node:fs/promises";
 const server=createServer(async(req,res)=>{
  try{const p=req.url.split("?")[0];const f=p==="/"?"index.html":p.slice(1);if(!["index.html","style.css","app.mjs","engine.mjs","orchestrator.mjs"].includes(f))throw Error("missing");
  res.setHeader("Content-Type",f.endsWith(".mjs")?"text/javascript":f.endsWith(".css")?"text/css":"text/html");
  res.end(await readFile(new URL("../site/fact-check/"+f,import.meta.url)));}catch{res.writeHead(404).end();}
 });
+await mkdir("design-qa",{recursive:true});
 await new Promise(r=>server.listen(0,"127.0.0.1",r));
 const url="http://127.0.0.1:"+server.address().port,origin="https://model-gateway-two.vercel.app";
 try{
@@ -131,6 +132,27 @@ try{
     await page.locator("#workflow-template-status").filter({hasText:"Template loaded."}).waitFor({state:"visible"});
     assert.equal(await page.locator("#workflow-budget").inputValue(),"1");assert.equal(await page.locator("#workflow-independent").isChecked(),true);assert.equal(await page.locator("#consent").isChecked(),false);
     await page.locator("#workflow-kind").selectOption("answer");await page.locator("#workflow-mode").selectOption("manual");await page.locator("#workflow-stages select[aria-label='Stage 1 model']").selectOption("native::openai::model-1");await page.locator("#task-settings [data-close]").click();await page.locator("#consent").check();await page.locator("#search").click();await page.getByText("workflow · review-required").waitFor();assert.match(await page.locator(".evidence-strip").textContent(),/Not executed/);assert.match(await page.locator(".evidence-strip").textContent(),/Not sent/);assert.ok((await page.locator("#results").textContent()).includes("Fixture answer"));assert.match(await page.locator("#results").textContent(),/1\/1 logical attempts/);assert.equal(exchangeCount,1);
+    if((viewport.width===390&&viewport.height===844)||viewport.width===1280){
+      const fixture={schema:"model-gateway.workflow-template.v1",workflow:{mode:"manual",kind:"engineering",strategy:"quality",maxAttempts:4,independentReview:true,steps:[{id:"s1",role:"develop",model:"native::openai::model-1",dependsOn:[]},{id:"s2",role:"review",model:"native::openai::model-2",dependsOn:["s1"]},{id:"s3",role:"test",model:"native::openai::model-3",dependsOn:["s1"]},{id:"s4",role:"consolidate",model:"native::openai::model-4",dependsOn:["s1","s2","s3"]}]}};
+      await page.locator("#settings-open").click();
+      await page.locator("#workflow-import").setInputFiles({name:"design-qa-fixture.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(fixture))});
+      await page.locator("#workflow-template-status").filter({hasText:"Template loaded."}).waitFor();
+      await page.locator("#task-settings [data-close]").click();
+      await page.locator("#prompt").fill("Design QA fixture: review authentication and routing. All responses are test data.");
+      assert.equal(await page.locator("#priority-quick").inputValue(),"quality");
+      await page.locator("#priority-quick").selectOption("efficiency");assert.equal(await page.locator("#workflow-strategy").inputValue(),"efficiency");
+      await page.locator("#priority-quick").selectOption("quality");
+      const bounds=await page.locator("#workflow-preview").evaluate(el=>({visible:el.clientHeight,total:el.scrollHeight,items:[...el.children].map(c=>{const b=c.getBoundingClientRect(),r=el.getBoundingClientRect();return b.top>=r.top-1&&b.bottom<=r.bottom+1;})}));
+      assert.ok(bounds.items.length===4&&bounds.items.every(Boolean),JSON.stringify({viewport,bounds}));
+      await page.locator("#share-quick").check();assert.ok(await page.locator("#workflow-share").isChecked());
+      await page.locator("#consent").check();await assertWorkspace();
+      await page.screenshot({path:"design-qa/"+engine.name()+"-"+viewport.width+"-planned-fixture.png",animations:"disabled"});
+      await page.locator("#search").click();await page.getByText("workflow · review-required").waitFor();
+      assert.equal(await page.locator(".stage-result").count(),4);
+      assert.match(await page.locator(".run-metrics").textContent(),/4\/4/);
+      assert.ok(!(await page.locator("#share-quick").isChecked()));
+      await page.screenshot({path:"design-qa/"+engine.name()+"-"+viewport.width+"-completed-fixture.png",animations:"disabled"});
+    }
     await page.getByRole("button",{name:"Sign out of Model Gateway",exact:true}).click();await page.getByRole("button",{name:"Sign in to Model Gateway",exact:true}).waitFor();
     await page.locator(".taskbar label").filter({hasText:"Code handoff"}).click();assert.equal(await page.locator("#pick-models").isVisible(),false);assert.equal(await page.locator("#search").textContent(),"Prepare JSON");await page.locator("#prompt").fill("const x = 1;");await page.locator("#search").click();await page.getByText("deliver · prepared-not-delivered").waitFor();assert.ok((await page.locator("#results").textContent()).includes("No external delivery"));
     await page.locator("#prompt").fill("");await page.locator("#search").click();assert.equal(await page.locator("#export").isDisabled(),true);assert.equal(await page.locator("#results").isVisible(),false);

@@ -36,7 +36,7 @@ async function marketing(page,name){
  try{
    await page.goto(origin+'/marketing/',{waitUntil:'domcontentloaded'});
    assert.equal(await page.title(),'Model Gateway | AI Orchestration, Model Discovery & Automation');
-   assert.equal(await page.locator('main > section').count(),11);
+   assert.equal(await page.locator('main > section').count(),12);
    assert.match(await page.getByRole('heading',{level:1}).innerText(),/One workspace\./);
    assert.equal(await page.locator('#capabilities article').count(),6);
    assert.equal(await page.getByRole('link',{name:'Get Started'}).getAttribute('href'),link);

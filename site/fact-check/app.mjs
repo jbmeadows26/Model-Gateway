@@ -124,7 +124,7 @@ function renderCollections(){
  }
 }
 function renderSelected(ids){
- const marks=$("model-marks"),tray=$("selected-tray");marks.replaceChildren();tray.replaceChildren();ids.slice(0,3).forEach(id=>marks.append(modelMark(id)));
+ const marks=$("model-marks"),tray=$("selected-tray");tray.replaceChildren();if(mode()!=="workflow"){marks.replaceChildren();ids.slice(0,3).forEach(id=>marks.append(modelMark(id)));}
  if(!ids.length){tray.append(text("p","Select free models below, or let Gateway choose automatically.","note"));return;}
  for(const id of ids){
   const row=document.createElement("div");row.className="selected-model";const m=inventory.find(x=>x.id===id);const name=text("span",m?.name||id);name.title=id;
@@ -132,7 +132,7 @@ function renderSelected(ids){
   row.append(modelMark(id),name,remove);tray.append(row);
  }
 }
-function updateCount(){const ids=selected(),count=ids.length;$("selection-count").textContent=count+" / "+MAX_MODELS+" selected";$("picker-count").textContent=count+" of "+MAX_MODELS+" selected";$("model-summary").textContent=mode()==="workflow"?"Catalog · assign in Stages":count?count+" selected":(["answer","develop"].includes(mode())?"Auto · or choose":"Choose up to 6");const names=ids.map(id=>available.find(m=>m.id===id)?.name||id);$("selected-names").textContent=names.join(" · ");$("pick-models").title=names.join(" · ");$("selected-names").hidden=!count||["deliver","automate","workflow"].includes(mode());renderSelected(ids);renderCollections();}
+function updateCount(){const ids=selected(),count=ids.length;$("selection-count").textContent=count+" / "+MAX_MODELS+" selected";$("picker-count").textContent=count+" of "+MAX_MODELS+" selected";$("browse-label").textContent=inventory.length?"Browse models ("+inventory.length+")":"Browse models";$("model-summary").textContent=mode()==="workflow"?"Assign in stages":count?count+" selected":(["answer","develop"].includes(mode())?"Auto · or choose":"Choose up to 6");const names=ids.map(id=>available.find(m=>m.id===id)?.name||id);$("selected-names").textContent=names.join(" · ");$("pick-models").title=names.join(" · ");$("selected-names").hidden=!count||["deliver","automate","workflow"].includes(mode());renderSelected(ids);renderCollections();}
 
 function filter(){
  const q=$("model-filter").value.toLowerCase().trim(),access=$("access-filter").value,spec=collectionSpecs.find(s=>s.id===activeCollection)||collectionSpecs[3],byId=new Map(inventory.map(m=>[m.id,m]));
@@ -157,7 +157,7 @@ function renderWorkflow(){
  $("workflow-failover").disabled=manual;
  $("workflow-note").textContent=auto?"Automatically chooses eligible models. Independent stages run concurrently. Uses reviewed capability evidence when available; otherwise heuristic ranking.":"Assign an exact model per stage; select prior outputs as dependencies.";
  const stages=auto?workflowDefaults($("workflow-kind").value):workflowSteps;
- $("routing-quick").value=mode;
+ $("routing-quick").value=mode;syncQuickWorkflow();
  updateWorkflowPreview(stages);
  stages.forEach((s,i)=>{
   const row=document.createElement("div");row.className="workflow-stage";
@@ -196,8 +196,30 @@ function applyWorkflowPreset(id){
 $("workflow-preset").onchange=()=>applyWorkflowPreset($("workflow-preset").value);
 $("workflow-mode").onchange=()=>{$("workflow-preset").value="";renderWorkflow();};$("workflow-kind").onchange=()=>{$("workflow-preset").value="";resetWorkflow();};
 $("add-stage").onclick=()=>{if(workflowSteps.length<6){$("workflow-preset").value="";workflowSteps.push({id:"s"+stageNumber++,role:"review",model:"auto",dependsOn:[]});renderWorkflow();}};
+function syncQuickWorkflow(){
+ $("priority-quick").value=$("workflow-strategy").value;
+ $("share-quick").checked=$("workflow-share").checked;
+ $("priority-quick").disabled=busy;$("share-quick").disabled=busy;
+}
+const roomyWorkflow=matchMedia("(min-width: 721px) and (min-height: 621px), (min-width: 370px) and (max-width: 720px) and (min-height: 780px)");
+function positionRouting(){
+ const parent=roomyWorkflow.matches?$("workflow-quick"):$("composer-head");
+ const routing=$("routing-inline");
+ if(routing.parentNode!==parent){if(roomyWorkflow.matches)parent.prepend(routing);else parent.insertBefore(routing,$("settings-open"));}
+}
+roomyWorkflow.addEventListener("change",positionRouting);
+$("priority-quick").onchange=()=>{if(!busy)$("workflow-strategy").value=$("priority-quick").value;};
+$("share-quick").onchange=()=>{if(!busy)$("workflow-share").checked=$("share-quick").checked;};
+$("workflow-strategy").addEventListener("change",syncQuickWorkflow);
+$("workflow-share").addEventListener("change",syncQuickWorkflow);
 function updateWorkflowPreview(stages){
  const root=$("workflow-preview");root.replaceChildren();
+ syncQuickWorkflow();
+ if(mode()==="workflow"){
+  const marks=$("model-marks");marks.replaceChildren();
+  const ids=[...new Set(stages.map(s=>s.model).filter(id=>id!=="auto"))];
+  for(const id of ids.slice(0,3)){const chip=text("span",available.find(m=>m.id===id)?.name||id,"workflow-model-chip");chip.title=id;marks.append(chip);}
+ }
  stages.forEach((s,i)=>{const item=document.createElement("button");item.type="button";item.className="planned-stage quiet";item.disabled=busy;const labels={develop:"Draft",review:"Review",test:"Test plan",consolidate:"Consolidate",answer:"Answer",research:"Research",verify:"Verify",analyze:"Analyze"};const label=labels[s.role]||s.role;const model=s.model==="auto"?"Auto":available.find(m=>m.id===s.model)?.name||s.model;const body=document.createElement("span");body.className="stage-copy";body.append(text("strong",label),text("small",s.dependsOn.length?"Depends on "+s.dependsOn.join(", ")+(s.when?" · conditional":""):"Independent stage"));item.append(text("b",String(i+1)),body,text("span",model,"stage-model"),text("span","›","stage-chevron"));item.setAttribute("aria-label","Configure stage "+(i+1)+": "+label);item.onclick=()=>{if(!busy)showDialog("task-settings");};root.append(item);});
 }
 $("routing-quick").onchange=()=>{$("workflow-preset").value="";$("workflow-mode").value=$("routing-quick").value;renderWorkflow();};
@@ -232,7 +254,7 @@ function setMode(){
  $("hosted-consent").hidden=local;
  $("prompt").maxLength=engineering?12000:3000;
  const copy={answer:["Compare answers","Your question","Ask multiple models the same question…","Compare answers","Enter a question and choose models."],"fact-check":["Fact-check a claim","Claim or question","What claim should be checked?","Check claims","Choose at least two models and a source query."],develop:["Generate code","Development requirements","Describe the desired code change…","Generate proposal","Model output is a proposal, not tested code."],examine:["Review code","Source code or defect","Paste code or describe a defect…","Review code","No model selection runs local pattern checks."],deliver:["Prepare code handoff","Code or task to package","Paste code or task for the handoff…","Prepare JSON","Download a handoff for manual transfer. Nothing is sent."],automate:["Plan an automation","Automation requirements","What should run, when, and with what output?","Create plan","Creates a plan, not a scheduled job."],workflow:["Build workflow","Workflow task","Describe the engineering or analysis task…","Run workflow","Choose routing and stages. Build, tests and delivery are not executed here."]}[m];
- $("setup").textContent=copy[0];$("output-title").textContent=m==="workflow"?"Execution overview":"Results";$("workspace-subtitle").textContent=m==="workflow"?"Coordinate model stages, review and consolidate results.":m==="answer"?"Compare perspectives across eligible models.":copy[4];$("prompt-label").textContent=copy[1];$("prompt").placeholder=copy[2];$("empty-instructions").textContent=copy[4];$("settings-open").hidden=m==="answer";$("settings-open").textContent=m==="workflow"?"Stages":m==="fact-check"?"Evidence options":local?"Handoff options":"Task options";$("pick-models").hidden=local;$("selected-names").hidden=local||m==="workflow"||!selected().length;$("consent-copy").textContent=m==="fact-check"?"Send task to models, search terms to Wikipedia, and answers/excerpts to the reviewer.":"Send my non-sensitive task to selected authorized models.";
+ positionRouting();$("setup").textContent=copy[0];$("output-title").textContent=m==="workflow"?"Execution overview":"Results";$("workspace-subtitle").textContent=m==="workflow"?"Coordinate model stages, review and consolidate results.":m==="answer"?"Compare perspectives across eligible models.":copy[4];$("prompt-label").textContent=copy[1];$("prompt").placeholder=copy[2];$("empty-instructions").textContent=copy[4];$("settings-open").hidden=m==="answer";$("settings-open").textContent=m==="workflow"?"Stages":m==="fact-check"?"Evidence options":local?"Handoff options":"Task options";$("pick-models").hidden=local;$("selected-names").hidden=local||m==="workflow"||!selected().length;$("consent-copy").textContent=m==="fact-check"?"Send task to models, search terms to Wikipedia, and answers/excerpts to the reviewer.":"Send my non-sensitive task to selected authorized models.";
  $("engineering-note").textContent=m==="develop"?"First selected model in library order develops; others independently examine. No build or merge is implied.":m==="examine"?"Select models for hosted review, or no models for local pattern checks.":m==="deliver"?"Packages the entered code or task into a JSON handoff. The destination is a label, not an integration. Nothing is uploaded, committed or deployed.":"Prepare an automation plan for installation. No scheduler is started.";
  $("search").textContent=copy[3];
  $("search").disabled=busy||authPending;
@@ -305,9 +327,26 @@ function renderTask(r){
  root.append(text("h2",r.mode+" · "+r.status),text("p","Target: "+r.target+(r.destination?" · "+r.destination:"")+" · No external delivery","note"));
  const evidence=document.createElement("div");evidence.className="evidence-strip";evidence.setAttribute("aria-label","Execution evidence");
  for(const [label,value] of [["Model responses",String(r.answers.filter(x=>x.status==="answered").length)+"/"+r.answers.length+" complete"],["Build / tests","Not executed"],["Delivery","Not sent"]]){const cell=document.createElement("div");cell.append(text("small",label),text("strong",value));evidence.append(cell);}root.append(evidence);
- const pipeline=document.createElement("div");pipeline.className="pipeline developer-pipeline";r.stages.forEach(s=>{const stage=document.createElement("div");stage.append(text("strong",s.name),text("span",s.status));pipeline.append(stage);});root.append(pipeline);
+ const pipeline=document.createElement("div");pipeline.className="pipeline developer-pipeline";
+ if(r.workflow?.execution){
+  const titles={develop:"Implementation notes",review:"Independent review findings",test:"Test plan",consolidate:"Consolidated response",answer:"Model response"};
+  const trace=document.createElement("section");trace.className="workflow-trace";trace.append(text("h3","Evidence / trace"));
+  for(const s of r.stages){
+   if(s.id){
+    const card=document.createElement("article");card.className="stage-result";
+    const head=document.createElement("div");head.className="stage-result-head";
+    const glyph=text("span",s.name==="review"?"⌕":s.name==="consolidate"?"◇":"‹/›","stage-result-icon");glyph.setAttribute("aria-hidden","true");
+    const labels=document.createElement("div");labels.append(text("h3",titles[s.name]||s.name),text("p","Stage "+s.id.replace(/^s/,"")+" · "+(s.attempts?.map(a=>a.model).join(", ")||s.requested||"No model dispatched"),"note"));
+    head.append(glyph,labels,text("span",s.status==="responses-received"?"Response received":s.status.replaceAll("-"," "),"stage-state"));
+    card.append(head);if(typeof s.answer==="string"&&s.answer){card.append(text("p",s.answer.slice(0,220)+(s.answer.length>220?"…":""),"stage-excerpt"));card.append(details("Read full response",s.answer));}
+    root.append(card);
+   }
+   const row=document.createElement("div");row.append(text("strong",s.id?"Stage "+s.id.replace(/^s/,"")+" · "+s.name:s.name),text("span",s.status.replaceAll("-"," ")));trace.append(row);
+  }
+  root.append(trace);
+ }else{r.stages.forEach(s=>{const stage=document.createElement("div");stage.append(text("strong",s.name),text("span",s.status));pipeline.append(stage);});root.append(pipeline);}
  if(r.local){root.append(text("h2","Local examination"),text("p",r.local.limitations,"note"));for(const f of r.local.findings)root.append(text("p",f.rule+" — "+f.detail));if(!r.local.findings.length)root.append(text("p","No configured patterns detected. This is not a security clearance.","note"));}
- if(r.answers.length){const cards=document.createElement("div");cards.className="answers";r.answers.forEach(a=>cards.append(answerCard(a)));root.append(cards);}
+ if(r.answers.length){const cards=document.createElement("div");cards.className="answers";r.answers.forEach(a=>cards.append(answerCard(a)));if(r.workflow?.execution){const expanded=document.createElement("details");expanded.append(text("summary","All model responses and metadata"),cards);root.append(expanded);}else root.append(cards);}
  if(r.workflow?.execution){const e=r.workflow.execution;const metrics=document.createElement("div");metrics.className="run-metrics";metrics.setAttribute("aria-label","Recorded workflow outcomes");for(const [label,value] of [["Stages answered",e.respondedStages+"/"+e.plannedStages],["Logical attempts",e.dispatchAttempts+"/"+e.attemptBudget],["Incomplete",String(e.incompleteStages)]]){const cell=document.createElement("div");cell.append(text("strong",value),text("small",label));metrics.append(cell);}const progress=document.createElement("progress");progress.max=Math.max(1,e.plannedStages);progress.value=e.respondedStages;progress.setAttribute("aria-label","Stages with responses");metrics.append(progress);root.insertBefore(metrics,evidence);root.append(text("p",e.respondedStages+"/"+e.plannedStages+" stages answered · "+e.skippedStages+" skipped · "+e.incompleteStages+" incomplete · "+e.dispatchAttempts+"/"+e.attemptBudget+" logical attempts","note"),text("p","Quality and actual billing not independently verified.","note"));}
  if(r.workflow)root.append(details("Workflow routing and limitations",JSON.stringify(r.workflow,null,2)));
  if(r.plan)root.append(text("h2","Automation plan"),text("pre",JSON.stringify(r.plan,null,2)));
@@ -380,7 +419,7 @@ $("search").addEventListener("click",async()=>{
    if(m==="answer"){const first=report.answers.find(a=>a.status==="answered");original=first?{prompt:p,model:first.requestedModel,answer:first.answer}:null;}
    render(report);$("export").textContent=report.schema==="model-gateway.task.v1"?"Download handoff":"Download results";$("progress").textContent=signal.aborted?"Cancelled · partial report retained":MODES.includes(m)?"Task recorded · "+report.status:report.status==="blocked-provider-policy"?"Provider policy blocked task":report.answers.every(a=>a.status==="answered")?"Responses complete · review limitations":"Incomplete responses · review errors";
  }catch(e){showTaskError(signal.aborted?"Task cancelled":e.message||"Task failed. Please retry.");}
- finally{busy=false;taskController=null;controls.forEach(([x,disabled])=>x.disabled=disabled);$("load").disabled=false;$("search").disabled=false;$("cancel").hidden=true;$("cancel").disabled=true;authUI();renderWorkflow();const local=["deliver","automate"].includes(m)||(m==="examine"&&!selected().length);if(!local){for(const id of ["consent","share-candidate","workflow-share"])$(id).checked=false;}$("export").disabled=!report;void refreshCatalog();}
+ finally{busy=false;taskController=null;controls.forEach(([x,disabled])=>x.disabled=disabled);$("load").disabled=false;$("search").disabled=false;$("cancel").hidden=true;$("cancel").disabled=true;authUI();renderWorkflow();const local=["deliver","automate"].includes(m)||(m==="examine"&&!selected().length);if(!local){for(const id of ["consent","share-candidate","workflow-share"])$(id).checked=false;}syncQuickWorkflow();$("export").disabled=!report;void refreshCatalog();}
 });
 $("cancel").onclick=()=>{if(taskController){taskController.abort();$("cancel").disabled=true;$("progress").textContent="Cancelling… already submitted requests may finish at the provider.";}};
 $("export").addEventListener("click",()=>{
@@ -517,7 +556,7 @@ $("durable-start").onclick=()=>{
  if(!durableEnabled||workflow.mode!=="manual"||!$("consent").checked||!$("durable-consent").checked||!$("prompt").value.trim()||workflow.steps.some(s=>s.dependsOn.length)&&!$("workflow-share").checked){$("durable-message").textContent="Select manual exact native models, enter a task and authorize hosted processing, sharing where needed, and encrypted retention.";return;}
  const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("");
  $("durable-id").value=id;$("durable-consent").checked=false;
- const consent=$("consent").checked,shareCandidate=$("workflow-share").checked;$("consent").checked=false;$("workflow-share").checked=false;
+ const consent=$("consent").checked,shareCandidate=$("workflow-share").checked;$("consent").checked=false;$("workflow-share").checked=false;syncQuickWorkflow();
  void durableAction("start",{id,task:$("prompt").value,workflow,consent,shareCandidate,persistConsent:true});
 };
 $("durable-status").onclick=()=>void durableAction("status",{id:$("durable-id").value});

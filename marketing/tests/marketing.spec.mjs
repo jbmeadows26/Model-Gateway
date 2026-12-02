@@ -16,7 +16,7 @@ test('marketing content, layout, links and keyboard navigation', async ({ page }
   page.on('pageerror', e => errors.push(e.message));
   await page.goto(process.env.GATEWAY_COMBINED_QA ? '/marketing/' : '/', {waitUntil:'domcontentloaded'});
   await expect(page).toHaveTitle('Model Gateway | AI Orchestration, Model Discovery & Automation');
-  await expect(page.locator('main > section')).toHaveCount(11);
+  await expect(page.locator('main > section')).toHaveCount(12);
   await expect(page.getByRole('heading', { level: 1 })).toContainText('One workspace.');
   await expect(page.locator('#capabilities article')).toHaveCount(6);
   await expect(page.getByRole('link', { name: 'Get Started' })).toHaveAttribute('href', 'https://model-gateway-two.vercel.app/');
