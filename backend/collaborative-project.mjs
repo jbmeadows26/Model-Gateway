@@ -68,7 +68,7 @@ function entry(raw){
  return {...raw,sha256:hash(raw.text)};
 }
 function view(id,m,row,state,expires){
- return {schema:"gateway.collaborative-project.v1",id,role:m.role,revision:row?.revision??0,expires:Math.min(expires,row?.expires??expires),deleted:state.deleted,entries:state.entries,provenance:"member-supplied-unverified",trust:"untrusted-reference-data",modelSharingAuthorized:false,providerRequests:0};
+ return {schema:"gateway.collaborative-project.v1",id,role:m.role,revision:row?.revision??0,expires:Math.min(expires,m.expires,row?.expires??expires),deleted:state.deleted,entries:state.entries,provenance:"member-supplied-unverified",trust:"untrusted-reference-data",modelSharingAuthorized:false,providerRequests:0};
 }
 export async function collaborativeProject(ctx,action,request){
  const c=context(ctx);

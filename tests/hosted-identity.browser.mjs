@@ -20,6 +20,12 @@ for(const engine of [chromium,webkit]){
     if(path==="/api/gateway/catalog")return r.fulfill({json:{schema:"model-gateway.independent-registry.v1",sources:[{provider:"hf-hub",status:"listed-not-inference-tested",models:[{id:"fixture/vision",executionAuthorized:false,tags:["image-text-to-text"]}]},{provider:"hf-router",status:"listed-not-inference-tested",models:[]}]}});
     if(path==="/api/gateway/native/account"){assert.equal(signed,true);return r.fulfill({json:{tier:"free",grant:"preview",billingEnabled:false,limitsEnabled:false,usage:null}});}
     if(path==="/api/gateway/native/models"){assert.equal(signed,true);return r.fulfill({json:{enabled:true,models:[{provider:"openai",model:"fixture-model",status:"approved-not-live-tested",expires:Date.now()+600000,maxOutputTokens:512},...(mediaEnabled?[{provider:"gemini",model:"media-fixture",status:"approved-not-live-tested",expires:Date.now()+600000,maxOutputTokens:512,attachmentMimeTypes:["image/png"]}]:[])]}});}
+    if(path.startsWith("/api/gateway/native/project/")){
+     assert.equal(signed,true);const id="a".repeat(32),action=path.split("/").at(-1);
+     if(action==="list")return r.fulfill({json:{enabled:true,projects:[{id,role:"viewer",expires:Date.now()+60000}]}});
+     assert.equal(action,"read");assert.equal(r.request().postDataJSON().id,id);
+     return r.fulfill({json:{schema:"gateway.collaborative-project.v1",id,role:"viewer",revision:1,entries:[{id:"ref",kind:"reference",sourceRef:"fixture",text:"Shared project fixture note"}],deleted:false,modelSharingAuthorized:false}});
+    }
     if(path.startsWith("/api/gateway/native/workflow/")){
      assert.equal(signed,true);const action=path.split("/").at(-1);
      if(action==="capabilities")return r.fulfill({json:{enabled:true,manualOnly:true,retentionHours:24}});
@@ -47,6 +53,12 @@ for(const engine of [chromium,webkit]){
    await page.locator("#pick-models").click();await page.locator('#models input[value="'+model+'"]').waitFor();await page.locator("#done-models").click();
    await page.locator("#prompt").fill("Second request");await page.locator("#consent").check();await page.locator("#search").click();await page.getByText("Native fixture answer",{exact:true}).first().waitFor();
    assert.equal(loginCount,1);assert.equal(inferences,2);
+   await page.locator("#providers-open").click();await page.locator("#project-list").click();
+   await page.locator("#project-select option[value='"+ "a".repeat(32) +"']").waitFor({state:"attached"});
+   await page.locator("#project-select").selectOption("a".repeat(32));await page.locator("#project-read").click();
+   await page.locator("#project-result").filter({hasText:"Shared project fixture note"}).waitFor({state:"visible"});
+   assert.equal(await page.locator("#project-editor").isVisible(),false);assert.equal(await page.locator("#project-delete").isVisible(),false);
+   await page.locator("#provider-picker [data-close]").click();assert.equal(await page.locator("#project-result").textContent(),"");assert.equal(inferences,2);
    await page.locator(".taskbar label").filter({hasText:"Workflow"}).click();
    await page.locator("#prompt").fill("Saved workflow fixture");await page.locator("#consent").check();
    await page.locator("#settings-open").click();await page.locator("#workflow-mode").selectOption("manual");
