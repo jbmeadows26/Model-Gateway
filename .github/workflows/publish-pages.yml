@@ -45,6 +45,10 @@ jobs:
           node --check scripts/hosted-schedule.mjs
           node --test tests/scheduled-execution.test.mjs
           node --test tests/agent-interoperability.test.mjs tests/project-context.test.mjs
+          node --check backend/operational-metrics.mjs
+          node --check scripts/inspect-hosted-security.mjs
+          node --check scripts/read-operational-metrics.mjs
+          node --test tests/operational-evidence.test.mjs
           node --check backend/collaborative-project.mjs
           node --test tests/collaborative-project.test.mjs
           node --check backend/hosted-workflow.mjs

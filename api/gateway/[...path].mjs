@@ -1,3 +1,4 @@
+import {recordOutcome} from "../../backend/operational-metrics.mjs";
 import {configurationStatus} from "../../backend/account-policy.mjs";
 import {neon} from "@neondatabase/serverless";
 import {makeHandler} from "../../backend/gateway.mjs";
@@ -22,6 +23,8 @@ export default {async fetch(req){
    if(!allowed)return Response.json({error:"gateway_rate_limit"},{status:429,headers:{"Cache-Control":"no-store"}});
    await store.cleanup();
   }
-  return await makeHandler({store,env:process.env})(req);
+  const response=await makeHandler({store,env:process.env})(req);
+  await recordOutcome({env:process.env,store,path:url.pathname.slice("/api/gateway/".length),status:response.status});
+  return response;
  }catch{return fail();}
 }};
