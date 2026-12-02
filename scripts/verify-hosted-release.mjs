@@ -20,7 +20,7 @@ export async function inspectHosted({manifest,commit,fetcher=fetch,securityCheck
  let health=null;
  try{const r=await fetcher(origin+"/api/gateway/health",{redirect:"error",cache:"no-store",signal:AbortSignal.timeout(15000)}),h=JSON.parse((await bounded(r,16384)).toString("utf8"));
  health={http:r.status,status:h.status==="available"?"available":"unavailable",storage:h.storage==="available"?"available":"unavailable",identityConfigured:h.identityConfigured===true,nativeTextEnabled:h.nativeTextEnabled===true,nativeMediaEnabled:h.nativeMediaEnabled===true,accountLimitsEnabled:h.accountLimitsEnabled===true,billingEnabled:h.billingEnabled===true,releaseMatch:h.release===commit};}catch{}
- const security=securityChecks&&health?.http===200?await inspectSecurity({identityConfigured:health.identityConfigured,fetcher}):null;
+ const security=securityChecks&&assets.every(x=>x.match)&&health?.http===200&&health?.releaseMatch===true?await inspectSecurity({identityConfigured:health.identityConfigured,fetcher}):null;
  return {security,schema:"gateway.hosted-observation.v1",commit,checkedAt:new Date().toISOString(),assets,health,releaseVerified:assets.every(x=>x.match)&&health?.releaseMatch===true&&health?.status==="available"&&health?.storage==="available"&&health?.http===200&&(!securityChecks||security?.safe===true),liveInferenceVerified:false,commercialLaunchApproved:false};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
