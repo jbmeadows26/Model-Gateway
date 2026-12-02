@@ -261,7 +261,7 @@
     },
     {
       "id": "team-authorization",
-      "status": "blocked",
+      "status": "implemented-unverified",
       "required": [
         "independent-verification",
         "production-release"
@@ -297,6 +297,15 @@
     },
     {
       "id": "hosted-scheduled-execution",
+      "status": "implemented-unverified",
+      "required": [
+        "independent-verification",
+        "production-release"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "collaborative-projects",
       "status": "implemented-unverified",
       "required": [
         "independent-verification",

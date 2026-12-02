@@ -45,6 +45,8 @@ jobs:
           node --check scripts/hosted-schedule.mjs
           node --test tests/scheduled-execution.test.mjs
           node --test tests/agent-interoperability.test.mjs tests/project-context.test.mjs
+          node --check backend/collaborative-project.mjs
+          node --test tests/collaborative-project.test.mjs
           node --check backend/hosted-workflow.mjs
           node --test tests/hosted-workflow.test.mjs tests/performance.test.mjs
           node --check backend/gateway.mjs
