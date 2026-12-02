@@ -44,7 +44,8 @@ try{
     // Check the actual primary screen before scrolling or opening any menu.
     const assertWorkspace=async()=>{
      const state=await page.evaluate(()=>{
-      const controls=[...document.querySelectorAll(".account-grid .account-choice,.taskbar label,#bug-open,#providers-open,#prompt,#pick-models,#settings-open,#hosted-consent,#search,#output-title,#export")].filter(el=>!el.hidden&&el.getClientRects().length);
+      const rail=document.querySelector(".taskbar"),rr=rail.getBoundingClientRect(),horizontalRail=rail.scrollWidth>rail.clientWidth+1;
+      const controls=[...document.querySelectorAll(".account-grid .account-choice,.taskbar label,#bug-open,#providers-open,#prompt,#pick-models,#settings-open,#hosted-consent,#search,#output-title,#export")].filter(el=>!el.hidden&&el.getClientRects().length).filter(el=>{if(!horizontalRail||!el.matches(".taskbar label"))return true;const b=el.getBoundingClientRect();return el.querySelector("input").checked||b.left>=rr.left-1&&b.right<=rr.right+1;});
       const inaccessible=controls.filter(el=>{const b=el.getBoundingClientRect(),hit=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2);return b.x<0||b.y<0||b.right>innerWidth+1||b.bottom>innerHeight+1||!(hit===el||el.contains(hit));}).map(el=>({id:el.id||el.textContent,rect:el.getBoundingClientRect().toJSON()}));
       const composer=document.querySelector(".composer");
       return {inaccessible,vertical:document.documentElement.scrollHeight-innerHeight,horizontal:document.documentElement.scrollWidth-innerWidth,composerOverflow:composer.scrollHeight-composer.clientHeight,scrollY};
@@ -62,7 +63,7 @@ try{
       note:document.querySelector("#account-note").textContent
     }));
     assert.equal(layout.grid,"grid");
-    assert.ok([...layout.accountRows,...layout.modeRows].every(h=>h>=44&&h<=48),JSON.stringify(layout));
+    assert.ok([...layout.accountRows,...layout.modeRows].every(h=>h>=44&&h<=48),JSON.stringify(layout));assert.equal(layout.modeRows.length,7);
     assert.ok(layout.css.includes("?v=")&&layout.js.includes("?v="),"Release assets must be versioned");
     assert.match(layout.note,/One account/);
     const accounts=page.locator(".account-grid .account-choice");

@@ -1,20 +1,20 @@
 export const APP_URL = "https://model-gateway-two.vercel.app/";
-export function BrandMark(){return <svg viewBox="0 0 36 36" aria-hidden="true" fill="none"><path d="M5 10 18 3l13 7v16l-13 7L5 26Z" fill="#5140ae"/><path d="M5 10 18 17v16L5 26Z" fill="#7762ed"/><path d="M18 3 31 10 18 17 5 10Z" fill="#b29aff"/><path d="M12 14 18 10l6 4v10l-6 4v-7l-6-3Z" fill="#151422"/></svg>}
+export function BrandMark(){return <svg viewBox="0 0 40 36" aria-hidden="true" fill="none"><path d="M3 6 20 16 37 6M3 16 20 26 37 16M3 16v6l17 10 17-10v-6" stroke="#aa81ff" strokeWidth="3.8" strokeLinecap="round" strokeLinejoin="round"/></svg>}
 export function LineIcon({kind}:{kind:string}){return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{kind==="answer"?<path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4v-4H3V6a2 2 0 0 1 2-2Z"/>:kind==="fact-check"?<><path d="m12 3 8 3v6c0 5-4 8-8 10-4-2-8-5-8-10V6Z"/><path d="m8 12 3 3 5-6"/></>:kind==="develop"?<path d="m8 6-6 6 6 6m8-12 6 6-6 6m-3-15-2 18"/>:kind==="examine"?<><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></>:kind==="deliver"?<path d="M3 7h17m-5-5 5 5-5 5M21 17H4m5-5-5 5 5 5"/>:kind==="automate"?<><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></>:<path d="m12 3 10 5-10 5L2 8Zm-10 9 10 5 10-5M2 16l10 5 10-5"/>}</svg>}
 export default function Hero(){
  return <section className="hero wrap" aria-labelledby="hero-heading">
   <div className="hero-copy"><p className="eyebrow">The AI orchestration platform</p>
    <h1 id="hero-heading">Different minds.<br/>One workspace.</h1>
    <p className="subhead">Access AI models, run multi-model comparisons, and tackle research, reasoning, coding, verification and more — in a single, streamlined interface.</p>
-   <div className="actions"><a className="primary" href={APP_URL}>Get Started <span aria-hidden="true">↗</span></a><a className="secondary" href="#models">Explore Models</a></div>
-   <ul className="hero-benefits"><li>Multiple models</li><li>Unified workspace</li><li>No paid fallback</li></ul>
+   <div className="actions"><a className="primary" href={APP_URL}>Get Started Free <span aria-hidden="true">→</span></a><a className="secondary" href="#models">Explore Models</a></div>
+   <ul className="hero-benefits"><li>Multiple models</li><li>Unified workspace</li><li>Built for real work</li></ul>
    <p className="hero-qualification">Free availability varies. Listed models are not necessarily authorized for execution.</p>
   </div>
   <figure className="hero-visual composer-demo">
-   <div className="demo-header"><span className="demo-brand"><BrandMark/> model gateway</span><span className="demo-policy">Free routes only</span></div>
+   <div className="demo-header"><span className="demo-brand"><BrandMark/> model gateway</span><div className="demo-window-tools" aria-hidden="true"><span>▣</span><span>☾</span><span>◉</span></div></div>
    <div className="demo-modes">{["Answers","Fact check","Write code","Review code","Code handoff","Plan jobs","Workflow"].map((m,i)=><span className={i===0?"demo-active":""} key={m}><LineIcon kind={["answer","fact-check","develop","examine","deliver","automate","workflow"][i]}/>{m}</span>)}</div>
-   <div className="demo-picker"><span><LineIcon kind="workflow"/> Browse models ⌄</span><span>+ Choose models</span></div>
-   <div className="demo-composer"><span>Ask multiple models the same question…</span><div className="demo-composer-bottom"><span><LineIcon kind="workflow"/> Model selection</span><span className="demo-send">↗</span></div></div>
+   <div className="demo-picker"><span><LineIcon kind="workflow"/> Browse models ⌄</span><span>+ Add model</span></div>
+   <div className="demo-composer"><span>Ask anything…</span><div className="demo-composer-bottom"><span><span className="demo-add">+</span><LineIcon kind="workflow"/> Model selection</span><span className="demo-send">➤</span></div></div>
    <figcaption>Workspace illustration · model access varies</figcaption>
   </figure>
  </section>
