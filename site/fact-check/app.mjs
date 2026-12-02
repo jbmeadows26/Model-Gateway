@@ -402,7 +402,7 @@ function render(r){
 }
 function showTaskError(message,action){
  const root=$("results");root.replaceChildren();const panel=document.createElement("article");panel.className="task-error";panel.setAttribute("role","alert");panel.append(text("h3","Task not completed"),text("p",message));
- if(action){const button=text("button",action==="provider"?(hostedRuntime?"Sign in to Gateway":"Open Model Gateway"):action==="models"?"Choose models":"Review task options","quiet");button.type="button";button.onclick=()=>{if(action==="provider")void signIn();else if(action==="models")openModelLibrary();else showDialog("task-settings");};panel.append(button);}
+ if(action){const button=text("button",action==="provider"?(hostedRuntime?"Sign in to Gateway":"Open Model Gateway"):action==="models"?"Choose models":action==="local"?"Enable on-device AI":"Review task options","quiet");button.type="button";button.onclick=()=>{if(action==="provider")void signIn();else if(action==="models")openModelLibrary();else if(action==="local"){$("specialist-prompt").value=$("prompt").value;$("providers-open").click();}else showDialog("task-settings");};panel.append(button);}
  root.append(panel);root.hidden=false;$("empty-state").hidden=true;$("progress").textContent=message;
 }
 $("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();$("search").click();}});
@@ -411,7 +411,18 @@ $("search").addEventListener("click",async()=>{
  const p=$("prompt").value,m=mode(),active=session();let models=selected();
  report=null;$("export").disabled=true;
  if(!p.trim()){$("results").replaceChildren();$("results").hidden=true;$("empty-state").hidden=false;$("progress").textContent="Enter a task before submitting.";return;}
- const local=["deliver","automate"].includes(m)||(m==="examine"&&!models.length);
+ // Auto answer may use an already installed browser model, with no login,
+ // provider request or download. Never replace an explicit model selection.
+ let deviceStatus="unavailable";
+ if(m==="answer"&&!models.length&&(!$("consent").checked||!gatewaySignedIn||!nativeRows.length)){
+  busy=true;$("search").disabled=true;
+  try{deviceStatus=await localAvailability();}finally{busy=false;$("search").disabled=false;}
+ }
+ const useBrowserLocal=deviceStatus==="available";
+ if(!useBrowserLocal&&["downloadable","downloading"].includes(deviceStatus)&&(!gatewaySignedIn||!nativeRows.length||!$("consent").checked)){
+  showTaskError("On-device AI needs a browser-managed model download. Your task has not been sent anywhere.","local");return;
+ }
+ const local=useBrowserLocal||["deliver","automate"].includes(m)||(m==="examine"&&!models.length);
  const authorized=id=>Boolean(route(id)?.native&&active.native&&nativeRows.some(m=>m.id===id));
  if(!local){
   if(hostedRuntime&&!gatewaySignedIn){showTaskError("Sign in to Model Gateway to run approved models.","provider");return;}
@@ -429,6 +440,15 @@ $("search").addEventListener("click",async()=>{
  const controls=[...document.querySelectorAll("input,textarea,select,button")].map(x=>[x,x.disabled]);controls.forEach(([x])=>x.disabled=true);$("cancel").hidden=false;$("cancel").disabled=false;
  $("progress").textContent="Preparing task…";
  try{
+   if(useBrowserLocal){
+    $("progress").textContent="Running privately on this device…";
+    const answer=await runLocalPrompt(p,{signal,allowDownload:false});
+    if(signal.aborted)throw Error("Task cancelled");
+    report={schema:"ea.fact-check.v1",mode:"answer",prompt:p,models:[answer.requestedModel],answers:[answer],sourceStatus:"not-requested",createdAt:new Date().toISOString(),completedAt:new Date().toISOString()};
+    original={prompt:p,model:answer.requestedModel,answer:answer.answer};
+    render(report);$("export").textContent="Download results";$("progress").textContent="On-device response complete · no hosted inference";
+    return;
+   }
    // Refresh prices immediately before hosted dispatch.
    if(!local){
     if(inspect(p).findings.some(f=>f.rule==="possible-secret"))throw Error("Possible embedded credential. Remove it before hosted processing.");
