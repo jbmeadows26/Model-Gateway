@@ -8,7 +8,7 @@ const server=createServer(async(req,res)=>{
  res.end(await readFile(new URL("../site/fact-check/"+f,import.meta.url)));}catch{res.writeHead(404).end();}
 });
 await new Promise(r=>server.listen(0,"127.0.0.1",r));
-const url="http://127.0.0.1:"+server.address().port,origin="https://model-gateway-two.vercel.app";
+const url="http://127.0.0.1:"+server.address().port,origin="https://elephantgateway.com";
 try{
  for(const engine of [chromium,webkit]){
   const browser=await engine.launch();

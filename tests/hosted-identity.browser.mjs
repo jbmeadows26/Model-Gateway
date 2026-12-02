@@ -1,9 +1,9 @@
 import {chromium,webkit} from "playwright";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-const origin="https://model-gateway-two.vercel.app";
+const origins=["https://elephantgateway.com","https://model-gateway-two.vercel.app"];
 const model="native::openai::fixture-model";
-for(const engine of [chromium,webkit]){
+for(const origin of origins)for(const engine of [chromium,webkit]){
  const browser=await engine.launch();
  try{
   for(const viewport of [{width:390,height:844},{width:1280,height:800}]){

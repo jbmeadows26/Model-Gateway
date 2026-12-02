@@ -19,10 +19,10 @@ test('marketing content, layout, links and keyboard navigation', async ({ page }
   await expect(page.locator('main > section')).toHaveCount(11);
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Limitless intelligence.');
   await expect(page.locator('#capabilities article')).toHaveCount(6);
-  await expect(page.getByRole('link', { name: 'Get Started' })).toHaveAttribute('href', 'https://model-gateway-two.vercel.app/');
+  await expect(page.getByRole('link', { name: 'Get Started' })).toHaveAttribute('href', 'https://elephantgateway.com/');
   for (const name of ['Explore the Model Library','Explore Developer Tools','Open Model Gateway']) {
     for (const link of await page.getByRole('link', { name, exact: true }).all()) {
-      await expect(link).toHaveAttribute('href','https://model-gateway-two.vercel.app/');
+      await expect(link).toHaveAttribute('href','https://elephantgateway.com/');
     }
   }
   await page.getByRole('link', { name: 'Explore Models', exact: true }).click();
