@@ -13,7 +13,7 @@
     {
       "id": "openrouter",
       "status": "implemented-unverified",
-      "blocker": "Legacy Pages/CLI integration only; held outside hosted first-party route. Commercial permission and real authorization/inference remain unverified.",
+      "blocker": "Hosted public all-modality catalog restored; legacy Pages/CLI inference only. Hosted delegated authorization, commercial permission and real authorization/inference remain unverified.",
       "source": "https://openrouter.ai/docs/guides/overview/auth/oauth",
       "evidence": []
     },

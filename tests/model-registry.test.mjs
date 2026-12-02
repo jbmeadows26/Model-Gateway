@@ -57,5 +57,15 @@ test("page limit and unavailable source are explicit",async()=>{
 test("all defined task families have measurable acceptance and no automatic authorization",()=>{
  assert.equal(Object.keys(TASKS).length,15);
  assert.ok(Object.values(TASKS).every(t=>t.evaluation));
- assert.equal(Object.keys(PROVIDERS).length,12);
+ assert.equal(Object.keys(PROVIDERS).length,13);
+});
+
+test("OpenRouter all-modality discovery is credential-free and never grants execution",async()=>{
+ const r=await discoverProvider("openrouter",{fetcher:async(url,opts)=>{
+  assert.equal(url,"https://openrouter.ai/api/v1/models?output_modalities=all");assert.equal(opts.headers.Authorization,undefined);
+  return reply({data:[{id:"example/free:free",pricing:{prompt:"0",completion:"0"},architecture:{input_modalities:["text"],output_modalities:["text"]}},{id:"example/image",pricing:{prompt:"0",completion:"0",image:"0.01"},architecture:{input_modalities:["text"],output_modalities:["image"]}},{id:"example/video",architecture:{input_modalities:["text"],output_modalities:["video"]}},{id:"example/.."}]});
+ }});
+ assert.equal(r.status,"listed-not-inference-tested");assert.equal(r.models.length,3);
+ assert.equal(r.models[0].listedPrice,"zero-reported");assert.equal(r.models[1].listedPrice,"nonzero-reported");assert.equal(r.models[2].listedPrice,"unknown");
+ assert.ok(r.models[1].tags.includes("text-to-image"));assert.ok(r.models[2].tags.includes("text-to-video"));assert.ok(r.models.every(m=>m.executionAuthorized===false));
 });

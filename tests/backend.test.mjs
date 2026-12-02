@@ -14,6 +14,7 @@ function fixture(){
   calls.push({url,opts});
   if(url.endsWith("/access_token")){assert.equal(createHash("sha256").update(opts.body.get("code_verifier")).digest("base64url"),expectedChallenge);return Response.json({access_token:"mock-github-token"});}
   if(url==="https://api.github.com/user")return Response.json({id:123,email:"ignored@example.com"});
+  if(url==="https://openrouter.ai/api/v1/models?output_modalities=all")return Response.json({data:[{id:"example/free:free",pricing:{prompt:"0",completion:"0"},architecture:{input_modalities:["text"],output_modalities:["text"]}}]});
   if(url.includes("huggingface.co/api/models"))return Response.json([{id:"example/speech",pipeline_tag:"automatic-speech-recognition"}]);
   if(url.includes("router.huggingface.co"))return Response.json({data:[{id:"example/text",architecture:{input_modalities:["text"],output_modalities:["text"]}}]});
   if(url==="https://api.openai.com/v1/responses")return Response.json({model:"openai/gpt-oss-20b",status:"completed",output:[{type:"message",role:"assistant",content:[{type:"output_text",text:"Native fixture"}]}]});
@@ -56,10 +57,11 @@ test("public independent catalog is bounded, credential-free, cached and never e
  const report=await a.json();
  assert.equal(report.policy.inference,false);
  assert.ok(report.sources.find(s=>s.provider==="hf-hub").models.some(m=>m.id==="example/speech"));
- assert.ok(report.sources.filter(s=>!s.provider.startsWith("hf-")).every(s=>s.status==="authorization-required"));
+ assert.ok(report.sources.find(s=>s.provider==="openrouter").models.some(m=>m.id==="example/free:free"&&m.listedPrice==="zero-reported"&&m.executionAuthorized===false));
+ assert.ok(report.sources.filter(s=>!s.provider.startsWith("hf-")&&s.provider!=="openrouter").every(s=>s.status==="authorization-required"));
  assert.ok(report.sources.flatMap(s=>s.models).every(m=>m.executionAuthorized===false));
- assert.equal(f.calls.length,2);assert.ok(f.calls.every(c=>c.opts.method==="GET"&&!c.opts.headers.Authorization));
- assert.equal((await f.req("catalog")).status,200);assert.equal(f.calls.length,2);
+ assert.equal(f.calls.length,3);assert.ok(f.calls.every(c=>c.opts.method==="GET"&&!c.opts.headers.Authorization));
+ assert.equal((await f.req("catalog")).status,200);assert.equal(f.calls.length,3);
  assert.equal((await f.req("catalog",{source:"https://evil.example"})).status,403);
  assert.equal((await f.req("catalog",{method:"POST",data:{}})).status,405);
 });

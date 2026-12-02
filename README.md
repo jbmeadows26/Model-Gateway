@@ -63,3 +63,6 @@ See [scheduler-ready local execution](governance/SCHEDULED-EXECUTION.md) for pin
 
 ## Collaborative project pilot
 See [collaborative project governance](governance/COLLABORATIVE-PROJECTS.md). Operator-provisioned project memberships, encrypted shared references, revision checks and explicit sharing consent; disabled by default. No automatic provider sharing or team billing.
+
+## Hosted catalog coverage correction
+Hosted Gateway reads the OpenRouter public all-output-modality listing via its existing same-origin catalog service (up to 2,000 OpenRouter records, explicit truncation; Hugging Face sources retain existing caps). OpenRouter listings in hosted mode are discovery-only, even if reported price is zero; links open the external model page and no prompt or credential is sent. Legacy Pages OpenRouter PKCE is unchanged. Native account-approved routes remain the only hosted dispatch choices. Official reference: https://openrouter.ai/docs/api/api-reference/models/get-models. No live inference or new paid access authorized.

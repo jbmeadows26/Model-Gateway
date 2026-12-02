@@ -1,5 +1,6 @@
 // Read-only discovery. Catalog visibility never authorizes inference or spend.
 export const PROVIDERS = Object.freeze({
+  openrouter: {url:"https://openrouter.ai/api/v1/models?output_modalities=all",docs:"https://openrouter.ai/docs/api/api-reference/models/get-models"},
   openai: {url:"https://api.openai.com/v1/models",env:"OPENAI_API_KEY",docs:"https://developers.openai.com/api/reference/resources/models/methods/list"},
   anthropic: {url:"https://api.anthropic.com/v1/models",env:"ANTHROPIC_API_KEY",docs:"https://platform.claude.com/docs/en/api/models/list",pagination:"anthropic"},
   gemini: {url:"https://generativelanguage.googleapis.com/v1beta/models?pageSize=100",env:"GEMINI_API_KEY",docs:"https://ai.google.dev/api/models",pagination:"gemini"},
@@ -38,7 +39,7 @@ const money=x=>typeof x==="number"&&Number.isFinite(x)&&x>=0?x:null;
 function normalize(provider,row){
   if(!row||typeof row!=="object")return null;
   const id=provider==="gemini"?row.name?.replace(/^models\//,""):provider==="fireworks"?row.name:row.id;
-  if(!validId(id))return null;
+  if(!validId(id)||id.split("/").some(s=>s==="."||s==="..")||provider==="openrouter"&&!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.:-]+$/.test(id))return null;
   const tags=validTags([row.pipeline_tag]);
   if(provider==="together"&&row.type==="chat")tags.push("text-generation");
   if(provider==="together"&&row.type==="image")tags.push("text-to-image");
@@ -47,15 +48,21 @@ function normalize(provider,row){
   const input=validTags(row.architecture?.input_modalities),output=validTags(row.architecture?.output_modalities);
   if(output.includes("text")&&input.includes("text"))tags.push("text-generation");
   if(output.includes("text")&&input.includes("image"))tags.push("image-text-to-text");
+  if(input.includes("text")&&output.includes("image"))tags.push("text-to-image");
+  if(input.includes("text")&&output.includes("video"))tags.push("text-to-video");
+  if(input.includes("text")&&output.includes("audio"))tags.push("text-to-speech");
+  if(input.includes("audio")&&output.includes("text"))tags.push("automatic-speech-recognition");
+  const p=row.pricing,price=v=>(typeof v==="number"||typeof v==="string"&&v.trim()!=="")&&Number.isFinite(Number(v))&&Number(v)>=0;
+  const listedPrice=provider!=="openrouter"?"unknown":!p||!["prompt","completion"].every(k=>price(p[k]))?"unknown":Object.values(p).some(v=>price(v)&&Number(v)>0)?"nonzero-reported":Object.values(p).every(v=>v==null||price(v)&&Number(v)===0)?"zero-reported":"unknown";
   const routes=provider==="hf-router"&&Array.isArray(row.providers)?row.providers.filter(x=>validId(x?.provider)).map(x=>({provider:x.provider,status:x.status==="live"?"listed-live":"unknown",contextLength:positive(x.context_length),reportedPricing:{input:money(x.pricing?.input),output:money(x.pricing?.output)},supportsTools:x.supports_tools===true,supportsStructuredOutput:x.supports_structured_output===true,executionAuthorized:false})):[];
-  return {key:provider+":"+id,provider,id,tags:[...new Set(tags)],inputModalities:input,outputModalities:output,reportedMethods:methods,contextLength:positive(row.inputTokenLimit),routes,discoveryStatus:"listed-not-inference-tested",billingStatus:"unknown",commercialStatus:"unreviewed",executionAuthorized:false};
+  return {key:provider+":"+id,provider,id,listedPrice,tags:[...new Set(tags)],inputModalities:input,outputModalities:output,reportedMethods:methods,contextLength:positive(row.inputTokenLimit),routes,discoveryStatus:"listed-not-inference-tested",billingStatus:"unknown",commercialStatus:"unreviewed",executionAuthorized:false};
 }
-async function readJSON(response){
+async function readJSON(response,limit=8_000_000){
   if(!response.ok)throw Error("http-"+response.status);
   if(!response.body)throw Error("missing-body");
   const reader=response.body.getReader(),decoder=new TextDecoder();
   let size=0,raw="";
-  try{for(;;){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>8_000_000)throw Error("response-limit");raw+=decoder.decode(value,{stream:true});}return JSON.parse(raw+decoder.decode());}
+  try{for(;;){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>limit)throw Error("response-limit");raw+=decoder.decode(value,{stream:true});}return JSON.parse(raw+decoder.decode());}
   finally{await reader.cancel().catch(()=>{});}
 }
 export async function discoverProvider(provider,{credentials={},fetcher=fetch,maxPages=10}={}){
@@ -73,7 +80,7 @@ export async function discoverProvider(provider,{credentials={},fetcher=fetch,ma
       if(url.origin!==origin.origin||url.pathname!==origin.pathname||url.username||url.password||seen.has(url.href))throw Error("invalid-pagination");
       seen.add(url.href);
       const res=await fetcher(url.href,{method:"GET",headers,redirect:"error",signal:AbortSignal.timeout(15000)});
-      const data=await readJSON(res);
+      const data=await readJSON(res,provider==="openrouter"?16_000_000:8_000_000);
       const rows=provider==="hf-hub"?data:provider==="gemini"||provider==="fireworks"?data.models:provider==="together"&&Array.isArray(data)?data:data.data;
       if(!Array.isArray(rows))throw Error("invalid-catalog");
       for(const row of rows){const model=normalize(provider,row);if(model)models.set(model.key,model);}
