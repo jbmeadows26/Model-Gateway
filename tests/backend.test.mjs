@@ -139,3 +139,42 @@ test("custom production domain and legacy alias are explicitly allowed, not arbi
  assert.equal(allowedGatewayOrigin("https://gateway.example.com",next),false);
  assert.equal(allowedGatewayOrigin(undefined,next),false);
 });
+
+
+test("unified access uses one Gateway session, no provider network, and no invented connections",async()=>{
+ const f=fixture();
+ assert.equal((await f.req("native/access")).status,401);
+ const {cookie}=await f.login();
+ const before=f.calls.length;
+ assert.equal((await f.req("native/access",{cookie,source:"https://evil.example"})).status,403);
+ assert.equal((await f.req("native/access",{method:"POST",cookie,data:{}})).status,405);
+ const response=await f.req("native/access",{cookie});assert.equal(response.status,200);
+ const empty=await response.json();
+ assert.equal(empty.schema,"gateway.unified-access.v1");
+ assert.equal(empty.identity.signedIn,true);
+ assert.equal(empty.policy.additionalAccountTarget,2);
+ assert.equal(empty.policy.paidFallback,false);
+ assert.equal(empty.hosted.approvedCount,0);
+ assert.equal(empty.hosted.liveVerifiedCount,0);
+ assert.equal(empty.local.additionalSignInRequired,false);
+ assert.deepEqual(empty.connections.active,[]);
+ assert.equal(f.calls.length,before);
+ const now=Date.now();
+ f.env.GATEWAY_NATIVE_TEXT_ENABLED="true";
+ f.env.GATEWAY_NATIVE_OPENAI_API_KEY=key;
+ f.env.GATEWAY_NATIVE_TEXT_GLOBAL_HOURLY_LIMIT="2";
+ const approval={subject:"github:123",provider:"openai",model:"openai/gpt-oss-20b",modality:"text",additionalSpendLimit:0,providerEnforcedNonBillable:true,commercialUseApproved:true,billingEvidenceRef:"fixture/billing",termsEvidenceRef:"fixture/terms",expires:now+3600000,keySha256:sha(key),maxOutputTokens:1024,maxCallsPerHour:2};
+ f.env.GATEWAY_NATIVE_TEXT_APPROVALS=JSON.stringify([approval,{...approval,subject:"github:999",model:"private-other-user"}]);
+ const approved=await (await f.req("native/access",{cookie})).json();
+ assert.equal(approved.hosted.approvedCount,1);
+ assert.equal(approved.hosted.eligibleToAttemptCount,1);
+ assert.equal(approved.hosted.routes[0].additionalSignInRequired,false);
+ assert.equal(approved.hosted.routes[0].liveInferenceVerified,false);
+ assert.ok(!JSON.stringify(approved).includes(key));
+ assert.ok(!JSON.stringify(approved).includes("private-other-user"));
+ assert.equal(f.calls.length,before);
+ f.env.GATEWAY_NATIVE_TEXT_APPROVALS="invalid-json";
+ assert.equal((await f.req("native/access",{cookie})).status,503);
+ f.advance(3600001);
+ assert.equal((await f.req("native/access",{cookie})).status,401);
+});
