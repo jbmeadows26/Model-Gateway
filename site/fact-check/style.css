@@ -603,3 +603,45 @@ dialog{background:#0e1729;border-color:#405679}.dialog-head,.dialog-foot,article
  .workspace[data-mode="workflow"] #results:has(.run-metrics)>.workflow-trace{order:3}
  .workspace[data-mode="workflow"] #results:has(.run-metrics)>.run-metrics{grid-template-columns:repeat(3,minmax(0,1fr)) minmax(55px,1.5fr)}
 }
+
+/* Keep the workflow rail fully visible at normal desktop sizes and preserve a
+   dedicated scrollport for additional results. At shorter heights, scroll the
+   composer itself rather than clipping any stage or control. */
+@media(min-width:1100px) and (min-height:621px){
+ .workspace[data-mode="workflow"] .composer:has(#inline-workflow:not([hidden])){overflow-y:auto;overscroll-behavior:contain;scroll-padding:8px}
+ .workspace[data-mode="workflow"] .composer:has(#inline-workflow:not([hidden])) .composer-scroll{flex:none;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:4px 8px;align-items:center;overflow:visible}
+ .workspace[data-mode="workflow"] .composer-scroll>textarea{grid-column:1/-1}
+ .workspace[data-mode="workflow"] .composer-scroll>#workflow-model-strip{grid-column:1;min-width:0}
+ .workspace[data-mode="workflow"] .composer-scroll>#hosted-consent{grid-column:2;min-width:0;margin:0}
+ .workspace[data-mode="workflow"] .composer:has(#inline-workflow:not([hidden])) .inline-workflow{flex:0 0 auto;min-height:min-content;max-height:none}
+ .workspace[data-mode="workflow"] .composer:has(#inline-workflow:not([hidden])) .workflow-preview{flex:none;min-height:min-content;max-height:none;overflow:visible}
+ .workspace[data-mode="workflow"] .composer .action-row{margin-top:auto;flex-shrink:0}
+ .workspace[data-mode="workflow"] .workflow-trace{overflow-wrap:anywhere}
+}
+@media(min-width:1100px) and (min-height:621px) and (max-height:740px){
+ .workspace[data-mode="workflow"] .taskbar{padding-block:3px 5px}
+ .workspace[data-mode="workflow"] .composer:has(#inline-workflow:not([hidden])),.workspace[data-mode="workflow"] .output{padding:8px 10px;gap:3px}
+ .workspace[data-mode="workflow"] .composer:has(#inline-workflow:not([hidden])) textarea{height:60px;min-height:60px}
+ .workspace[data-mode="workflow"] .composer:has(#inline-workflow:not([hidden])) .workflow-preview .planned-stage{min-height:44px;height:44px}
+ .workspace[data-mode="workflow"] .stage-heading{padding:1px 0}
+ .workspace[data-mode="workflow"] .composer .action-row{gap:2px;padding:0}
+ .workspace[data-mode="workflow"] .composer .action-row #progress{font-size:10px}
+ .workspace[data-mode="workflow"] .output:has(.run-metrics) #results>.stage-result{padding:5px 8px}
+ .workspace[data-mode="workflow"] .output:has(.run-metrics) .stage-result .stage-excerpt{margin-left:0}
+}
+@media(min-width:370px) and (max-width:720px) and (min-height:780px){
+ .workspace[data-mode="workflow"] .composer:has(#inline-workflow:not([hidden])) .workflow-preview{flex:none;max-height:none;overflow:visible}
+ .workspace[data-mode="workflow"] .composer:has(#inline-workflow:not([hidden])) .inline-workflow{flex:none;max-height:none;min-height:min-content}
+ .workspace[data-mode="workflow"] .output .output-body{overflow-y:auto;overscroll-behavior:contain;scroll-padding:6px}
+}
+@media(min-width:1100px) and (min-height:741px){
+ .workspace[data-mode="workflow"] .composer:has(#inline-workflow:not([hidden])) .workflow-preview .planned-stage{height:clamp(44px,calc((100dvh - 560px)/4),62px);min-height:44px}
+}
+@media(min-width:1100px) and (min-height:621px) and (max-height:660px){
+ .workspace[data-mode="workflow"] .composer .action-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);align-items:center;gap:6px}
+ .workspace[data-mode="workflow"] .composer .action-row #progress{min-width:0;overflow-wrap:anywhere}
+}
+@media(min-width:1100px) and (min-height:621px) and (max-height:660px){
+ .workspace[data-mode="workflow"] .composer .action-row #search{padding-block:5px;line-height:1.12;min-height:44px}
+ .workspace[data-mode="workflow"] .composer:has(#inline-workflow:not([hidden])){padding-block:6px}
+}

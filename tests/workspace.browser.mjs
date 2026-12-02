@@ -179,6 +179,12 @@ try{
       assert.ok(!(await page.locator("#share-quick").isChecked()));
       if(viewport.width===390){const summary=await page.locator(".run-metrics").evaluate(el=>{const b=el.getBoundingClientRect(),p=el.closest(".output-body").getBoundingClientRect();return {visible:b.top>=p.top-1&&b.bottom<=p.bottom+1,metric:b.toJSON(),scrollport:p.toJSON()};});assert.ok(summary.visible,JSON.stringify({viewport,summary}));}
       await page.screenshot({path:"design-qa/"+engine.name()+"-"+viewport.width+"-completed-fixture.png",animations:"disabled"});
+      // Record scrollable execution content separately; never crop the viewport screenshot.
+      const evidence=await page.locator(".output-body").evaluate(el=>({clientHeight:el.clientHeight,scrollHeight:el.scrollHeight,scrollWidth:el.scrollWidth,clientWidth:el.clientWidth}));
+      assert.ok(evidence.scrollWidth<=evidence.clientWidth+1,JSON.stringify({viewport,evidence}));
+      await page.locator(".output-body").evaluate(el=>el.scrollTop=el.scrollHeight);
+      await page.screenshot({path:"design-qa/"+engine.name()+"-"+viewport.width+"-completed-results-bottom.png",animations:"disabled"});
+      await page.locator(".output-body").evaluate(el=>el.scrollTop=0);
     }
     await page.getByRole("button",{name:"Sign out of Elephant Gateway",exact:true}).click();await page.getByRole("button",{name:"Sign in to Elephant Gateway",exact:true}).waitFor();
     await page.locator(".taskbar label").filter({hasText:"Code handoff"}).click();assert.equal(await page.locator("#pick-models").isVisible(),false);assert.equal(await page.locator("#search").textContent(),"Prepare JSON");await page.locator("#prompt").fill("const x = 1;");await page.locator("#search").click();await page.getByText("deliver · prepared-not-delivered").waitFor();assert.ok((await page.locator("#results").textContent()).includes("No external delivery"));
