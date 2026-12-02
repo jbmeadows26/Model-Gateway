@@ -49,6 +49,10 @@
       "destination": "/api/gateway/dispatch?__gw_native=infer"
     },
     {
+      "source": "/api/gateway/native/access",
+      "destination": "/api/gateway/dispatch?__gw_native=access"
+    },
+    {
       "source": "/api/gateway/native/account",
       "destination": "/api/gateway/dispatch?__gw_native=account"
     },
