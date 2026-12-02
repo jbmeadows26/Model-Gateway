@@ -57,7 +57,7 @@ test("page limit and unavailable source are explicit",async()=>{
 test("all defined task families have measurable acceptance and no automatic authorization",()=>{
  assert.equal(Object.keys(TASKS).length,15);
  assert.ok(Object.values(TASKS).every(t=>t.evaluation));
- assert.equal(Object.keys(PROVIDERS).length,12);
+ assert.equal(Object.keys(PROVIDERS).length,13);
 });
 
 test("restricted competitor is excluded from independent discovery, even if explicitly requested",async()=>{
@@ -67,3 +67,5 @@ test("restricted competitor is excluded from independent discovery, even if expl
  await assert.rejects(discoverRegistry({providers:["openrouter"],fetcher}),/Unknown provider/);
  assert.equal(calls,0);
 });
+
+test("Alibaba workspace discovery is authenticated, bounded and region-specific",async()=>{let calls=0;const credentials={alibaba:"fixture-secret"},workspaces={alibaba:"llm-fixture"};const r=await discoverProvider("alibaba",{credentials,workspaces,fetcher:async(url,o)=>{calls++;const u=new URL(url);assert.equal(u.origin,"https://llm-fixture.ap-southeast-1.maas.aliyuncs.com");assert.equal(u.pathname,"/api/v1/models");assert.equal(o.headers.Authorization,"Bearer fixture-secret");const page=Number(u.searchParams.get("page_no"));return reply({success:true,output:{total:21,page_no:page,page_size:20,models:Array.from({length:page===1?20:1},(_,i)=>({model:"qwen-"+page+"-"+i,inference_metadata:{request_modality:["Text"],response_modality:["Text"]},model_info:{context_window:4096}}))}});}});assert.equal(calls,2);assert.equal(r.models.length,21);assert.equal(r.models[0].contextLength,4096);assert.ok(r.models[0].tags.includes("text-generation"));assert.ok(!r.models[0].executionAuthorized);for(const workspace of ["https://evil.example","a.b","a/b","-bad"]){assert.equal((await discoverProvider("alibaba",{credentials,workspaces:{alibaba:workspace},fetcher:()=>assert.fail("network")})).status,"authorization-required");}});

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
-import {executeDirectText,DIRECT_TEXT} from "../backend/direct-execution.mjs";
+import {executeDirectText,DIRECT_TEXT,ALIBABA_FIXTURE,describeApprovedRoute} from "../backend/direct-execution.mjs";
 import {runApprovedText} from "../backend/direct-service.mjs";
 const now=1700000000000,key="fixture-not-a-real-secret",subject="github:123",model="fixture-model";
 const hash=createHash("sha256").update(key).digest("hex");
@@ -23,7 +23,7 @@ function mock(provider,mutate=x=>x){
   return Response.json(mutate(result));
  }};
 }
-for(const provider of Object.keys(DIRECT_TEXT))test("direct "+provider+" protocol, exact model and bounded output",async()=>{
+for(const provider of Object.keys(DIRECT_TEXT).filter(p=>p!=="alibaba"))test("direct "+provider+" protocol, exact model and bounded output",async()=>{
  const f=mock(provider),out=await executeDirectText({...base(provider),fetcher:f.fetcher});
  assert.equal(out.answer,"ok");assert.equal(out.status,"answered");assert.equal(out.accountCostVerified,false);assert.equal(f.calls.length,2);assert.ok(!JSON.stringify(out).includes(key));
 });
@@ -56,3 +56,6 @@ test("trusted service ignores no client approval, enforces identity and shared q
  await assert.rejects(runApprovedText(options),/gateway_quota_exhausted/);
  assert.equal(f.calls.length,2);assert.ok(!JSON.stringify([...map]).includes(key));
 });
+
+test("Alibaba exact workspace and fixture only, reviewed free quota, no generic browser route",async()=>{const workspace="fixture",b={...base("alibaba"),workspace,prompt:ALIBABA_FIXTURE,approval:{...approval("alibaba"),workspace,region:"ap-southeast-1",freeQuotaOnlyReviewed:true,dataScope:"public-fixture-only",quotaOnlyEvidenceRef:"fixture/quota-only",dataRegionEvidenceRef:"fixture/region",maxCallsPerHour:1}};let calls=0;const fetcher=async(url,o)=>{calls++;assert.equal(new URL(url).origin,"https://fixture.ap-southeast-1.maas.aliyuncs.com");assert.equal(o.headers.Authorization,"Bearer "+key);if(o.method==="GET")return Response.json({success:true,output:{total:1,page_no:1,page_size:20,models:[{model,inference_metadata:{request_modality:["Text"],response_modality:["Text"]}}]}});assert.equal(new URL(url).pathname,"/compatible-mode/v1/chat/completions");assert.deepEqual(JSON.parse(o.body),{model,messages:[{role:"user",content:ALIBABA_FIXTURE}],stream:false,max_tokens:512});return Response.json({model,choices:[{finish_reason:"stop",message:{content:"323"}}]});};assert.equal((await executeDirectText({...b,fetcher})).answer,"323");assert.equal(calls,2);assert.equal(describeApprovedRoute({...b,now}),null);for(const patch of [{workspace:"other"},{prompt:"customer data"},{approval:{...b.approval,freeQuotaOnlyReviewed:false}},{approval:{...b.approval,region:"other"}},{maxOutputTokens:513},{subject:"automation:fixture"},{attachment:{mimeType:"image/png",data:"fake"}}])await assert.rejects(executeDirectText({...b,...patch,fetcher:()=>assert.fail("network"),reserve:()=>assert.fail("quota")}));});
+test("Alibaba service uses server-owned workspace, refuses caller workspace override and unapproved routes",async()=>{const workspace="fixture",a={...approval("alibaba"),workspace,region:"ap-southeast-1",freeQuotaOnlyReviewed:true,dataScope:"public-fixture-only",quotaOnlyEvidenceRef:"fixture/quota-only",dataRegionEvidenceRef:"fixture/region",maxCallsPerHour:1};const env={GATEWAY_NATIVE_TEXT_ENABLED:"true",GATEWAY_NATIVE_TEXT_APPROVALS:JSON.stringify([a]),GATEWAY_NATIVE_DASHSCOPE_API_KEY:key,GATEWAY_NATIVE_ALIBABA_WORKSPACE:workspace,GATEWAY_NATIVE_TEXT_GLOBAL_HOURLY_LIMIT:"1"};const request={provider:"alibaba",model,prompt:ALIBABA_FIXTURE,consent:true};const x={session:{subject,expires:now+100000},request,env,store:{create:async()=>true},clock:()=>now,fetcher:()=>assert.fail("network")};await assert.rejects(runApprovedText({...x,request:{...request,workspace:"evil"}}),/invalid_request/);await assert.rejects(runApprovedText({...x,env:{...env,GATEWAY_NATIVE_ALIBABA_WORKSPACE:"other"}}),/reviewed_nonbillable_route_required/);await assert.rejects(runApprovedText({...x,env:{...env,GATEWAY_NATIVE_TEXT_APPROVALS:"[]"}}),/reviewed_nonbillable_route_required/);});

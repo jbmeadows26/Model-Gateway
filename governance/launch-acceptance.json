@@ -118,6 +118,17 @@
       "evidence": []
     },
     {
+      "id": "native-text-alibaba",
+      "status": "implemented-unverified",
+      "required": [
+        "commercial-permission",
+        "nonbillable-enforcement",
+        "live-inference",
+        "revocation"
+      ],
+      "evidence": []
+    },
+    {
       "id": "media-image-openai",
       "status": "implemented-unverified",
       "required": [
