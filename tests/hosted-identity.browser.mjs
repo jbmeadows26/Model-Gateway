@@ -53,12 +53,13 @@ for(const engine of [chromium,webkit]){
    await page.locator("#pick-models").click();await page.locator('#models input[value="'+model+'"]').waitFor();await page.locator("#done-models").click();
    await page.locator("#prompt").fill("Second request");await page.locator("#consent").check();await page.locator("#search").click();await page.getByText("Native fixture answer",{exact:true}).first().waitFor();
    assert.equal(loginCount,1);assert.equal(inferences,2);
-   await page.locator("#providers-open").click();await page.locator("#project-list").click();
+   await page.locator("#providers-open").click();assert.equal(await page.locator("#project-list").isEnabled(),true);assert.equal(await page.locator("#project-read").isEnabled(),false);await page.locator("#project-list").click();
    await page.locator("#project-select option[value='"+ "a".repeat(32) +"']").waitFor({state:"attached"});
    await page.locator("#project-select").selectOption("a".repeat(32));await page.locator("#project-read").click();
    await page.locator("#project-result").filter({hasText:"Shared project fixture note"}).waitFor({state:"visible"});
    assert.equal(await page.locator("#project-editor").isVisible(),false);assert.equal(await page.locator("#project-delete").isVisible(),false);
    await page.locator("#provider-picker [data-close]").click();assert.equal(await page.locator("#project-result").textContent(),"");assert.equal(inferences,2);
+   await page.locator("#providers-open").click();assert.equal(await page.locator("#project-list").isEnabled(),true);assert.equal(await page.locator("#project-read").isEnabled(),false);await page.locator("#provider-picker [data-close]").click();
    await page.locator(".taskbar label").filter({hasText:"Workflow"}).click();
    await page.locator("#prompt").fill("Saved workflow fixture");await page.locator("#consent").check();
    await page.locator("#settings-open").click();await page.locator("#workflow-mode").selectOption("manual");

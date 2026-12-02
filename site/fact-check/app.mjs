@@ -12,7 +12,7 @@ function authUI(){
  if(hostedRuntime){
   const connected=gatewaySignedIn;
   $("project-collaboration").hidden=!connected;
-  if(!connected)clearProjects();
+  if(!connected)clearProjects();else projectControls();
   const login=$("openrouter-login");
   login.textContent=authPending?"Connecting…":connected?"Sign out":"Sign in to Gateway";
   login.setAttribute("aria-label",connected?"Sign out of Model Gateway":"Sign in to Model Gateway");
@@ -442,7 +442,7 @@ function clearProjects(){
  projectEpoch++;projectBusy=false;clearProjectMaterial();$("project-select").replaceChildren(option("","Choose project"));$("project-status").textContent="";projectControls();
 }
 function projectControls(){
- const locked=projectBusy||!gatewaySignedIn;
+ const locked=projectBusy||!gatewaySignedIn||!hostedRuntime;
  for(const id of ["project-list","project-select","project-entry-id","project-kind","project-source","project-text","project-consent","project-put","project-remove","project-delete"])$(id).disabled=locked;
  $("project-read").disabled=locked||!$("project-select").value;
 }
@@ -480,7 +480,7 @@ $("project-put").onclick=()=>{
 };
 $("project-remove").onclick=()=>{const p=activeProject;if(p&&p.role!=="viewer"&&window.confirm("Remove this reference from the shared project?"))void projectRequest("remove",{id:p.id,revision:p.revision,entryId:$("project-entry-id").value});};
 $("project-delete").onclick=()=>{const p=activeProject;if(p?.role==="owner"&&window.confirm("Delete all shared project references? Prior copies cannot be recalled."))void projectRequest("delete",{id:p.id,revision:p.revision,confirmDelete:true});};
-$("provider-picker").addEventListener("close",clearProjects);
+$("provider-picker").addEventListener("close",()=>{if(!$("provider-picker").open)clearProjects();});
 
 
 // Saved workflow pilot is intentionally separate from the normal in-tab run action.
@@ -650,13 +650,13 @@ async function runSpecialist(kind){
 $("local-run").onclick=()=>runSpecialist("local");
 $("attachment-run").onclick=()=>runSpecialist("attachment");
 $("providers-open").onclick=async()=>{
- showDialog("provider-picker");refreshSpecialistControls();void refreshMedia();void refreshAccount();
+ showDialog("provider-picker");projectControls();refreshSpecialistControls();void refreshMedia();void refreshAccount();
  const status=await localAvailability();
  $("local-state").textContent=status==="available"?"Local model available":status==="unavailable"?"Local model unavailable on this browser/device":"Browser model download required";
  $("local-run").disabled=status==="unavailable"||busy;
 };
 $("settings-open").onclick=()=>{showDialog("task-settings");if(mode()==="workflow")void durableCapabilities();};
-document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>$(b.dataset.close).close());
+document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>{if(b.dataset.close==="provider-picker")clearProjects();$(b.dataset.close).close();});
 
 // Bug reports are local drafts. Only explicitly entered text and opt-in coarse diagnostics are included.
 const bugIssueBase="https://github.com/jbmeadows26/Model-Gateway/issues/new";
