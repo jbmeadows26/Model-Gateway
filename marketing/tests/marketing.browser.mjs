@@ -79,6 +79,19 @@ async function workspace(page,width,name){
  await page.locator('#prompt').fill('Retired static hosted task');await page.locator('#search').click();
  await visible(page.getByRole('alert').filter({hasText:'Open Model Gateway to run approved models.'}));
  await page.screenshot({path:'test-results/'+name+'-workspace.png',animations:'disabled',timeout:10000});
+ await page.locator('.taskbar label').filter({hasText:'Workflow'}).click();
+ await visible(page.getByRole('heading',{name:'Build workflow'}));
+ await visible(page.getByRole('heading',{name:'Execution overview'}));
+ await visible(page.locator('#search'));
+ await visible(page.locator('#routing-quick'));
+ await page.locator('#settings-open').click();
+ await page.locator('#workflow-preset').selectOption('implementation');
+ await page.locator('#task-settings [data-close]').click();
+ assert.equal(await page.locator('#workflow-preview .planned-stage').count(),4);
+ assert.equal(await page.locator('.taskbar label').count(),7);
+ assert.equal(await page.locator('#workflow-preview .planned-stage').first().getAttribute('aria-label'),'Configure stage 1: Draft');
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=1),'Workflow horizontal overflow');
+ await page.screenshot({path:'test-results/'+name+'-workflow.png',animations:'disabled',timeout:10000});
 }
 try{
  for(const [engineName,engine] of [['chromium',chromium],['webkit',webkit]]){
