@@ -1,0 +1,128 @@
+name: Half-hour Gateway readiness monitor
+on:
+  schedule:
+    - cron: '0,30 * * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/gateway-half-hour-monitor.yml'
+      - 'scripts/half-hour-recovery.mjs'
+      - 'tests/half-hour-recovery.test.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: half-hour-gateway-readiness-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: false
+jobs:
+  policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/half-hour-recovery.test.mjs
+  observe:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Observe open PR and main check states
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          {
+            echo '## Model Gateway readiness'
+            echo "Observed main commit: `$GITHUB_SHA`"
+            echo '### Main checks'
+            gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" --jq '.check_runs[] | [.name,.status,(.conclusion // "pending")] | @tsv' | while IFS=$'\t' read -r name status conclusion; do
+              printf -- '- %s: %s / %s\n' "$name" "$status" "$conclusion"
+            done
+            echo '### Open pull requests (up to 20)'
+            gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=20" --jq '.[] | [.number,.head.sha,(.draft|tostring)] | @tsv' | while IFS=$'\t' read -r number sha draft; do
+              [[ "$number" =~ ^[0-9]+$ && "$sha" =~ ^[a-f0-9]{40}$ ]]
+              printf -- '- PR #%s, head `%s`, draft: %s\n' "$number" "$sha" "$draft"
+              gh api "repos/$GITHUB_REPOSITORY/commits/$sha/check-runs?per_page=100" --jq '.check_runs[] | [.name,.status,(.conclusion // "pending")] | @tsv' | while IFS=$'\t' read -r name status conclusion; do
+                printf '  - %s: %s / %s\n' "$name" "$status" "$conclusion"
+              done
+            done
+            echo 'Check snapshots are observations, not merge approval. No PR code executed.'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify hosted release and rejection paths
+        run: |
+          set -euo pipefail
+          status=0
+          node scripts/verify-hosted-release.mjs "$GITHUB_SHA" > hosted-release.json || status=$?
+          cat hosted-release.json
+          node --input-type=module <<'JS' >> "$GITHUB_STEP_SUMMARY"
+          import {readFileSync} from "node:fs";
+          const r=JSON.parse(readFileSync("hosted-release.json","utf8"));
+          console.log("\n### Hosted release");
+          console.log("Exact release verified: "+r.releaseVerified);
+          console.log("Identity configured: "+(r.health?.identityConfigured===true));
+          console.log("Native text enabled: "+(r.health?.nativeTextEnabled===true));
+          console.log("Native media enabled: "+(r.health?.nativeMediaEnabled===true));
+          console.log("Unauthenticated security checks passed: "+(r.security?.passed===true));
+          console.log("Live provider inference: not tested. Personal consent still required.");
+          JS
+          exit "$status"
+      - name: Retain bounded observation
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: half-hour-hosted-observation
+          path: hosted-release.json
+          if-no-files-found: ignore
+          retention-days: 1
+  recover:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: observe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          name: half-hour-hosted-observation
+      - name: Recover previously failed exact-main hosted verification once
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [[ "$current" != "$GITHUB_SHA" ]]; then
+            echo 'Main advanced; no recovery action.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/hosted-release-qa.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA&per_page=20" > runs.json
+          id=$(node scripts/half-hour-recovery.mjs runs.json hosted-release.json)
+          if [[ -z "$id" ]]; then
+            echo 'No eligible recovery action.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          [[ "$id" =~ ^[0-9]+$ ]]
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/rerun-failed-jobs"
+          echo "Requested one re-run of failed exact-main hosted verification run $id following a clean independent observation." >> "$GITHUB_STEP_SUMMARY"

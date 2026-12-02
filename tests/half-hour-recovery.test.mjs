@@ -1,0 +1,8 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {recoveryRun} from "../scripts/half-hour-recovery.mjs";
+const sha="a".repeat(40),run={id:123,run_number:2,head_sha:sha,head_branch:"main",event:"push",path:".github/workflows/hosted-release-qa.yml",status:"completed",conclusion:"failure",run_attempt:1},report={schema:"gateway.hosted-observation.v1",commit:sha,releaseVerified:true,security:{passed:true},health:{releaseMatch:true}},base={runs:[run],report,sha,event:"schedule",repository:"jbmeadows26/Model-Gateway",ref:"refs/heads/main"};
+test("only a fresh verified production recovery authorizes one rerun of exact-main evidence",()=>{assert.equal(recoveryRun(base),123);assert.equal(recoveryRun({...base,event:"workflow_dispatch"}),123);});
+test("reject failed or incomplete observation, wrong SHA, fork, non-main, PR event",()=>{for(const patch of [{report:{...report,releaseVerified:false}},{report:{...report,security:{passed:false}}},{report:{...report,health:{releaseMatch:false}}},{sha:"b".repeat(40)},{repository:"other/Model-Gateway"},{ref:"refs/heads/feature"},{event:"pull_request"}])assert.equal(recoveryRun({...base,...patch}),null);});
+test("never rerun unrelated, pending, cancelled, successful, or previously retried release",()=>{for(const patch of [{path:".github/workflows/publish-pages.yml"},{head_branch:"feature"},{head_sha:"b".repeat(40)},{event:"pull_request"},{status:"in_progress"},{conclusion:"cancelled"},{conclusion:"success"},{run_attempt:2}])assert.equal(recoveryRun({...base,runs:[{...run,...patch}]}),null);});
+test("newer matching run supersedes old failure",()=>{assert.equal(recoveryRun({...base,runs:[run,{...run,id:124,run_number:3,conclusion:"success"}]}),null);});
