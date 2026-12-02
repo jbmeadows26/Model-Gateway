@@ -1,3 +1,7 @@
+# SUPERSEDED VISUAL TARGET
+
+The binding design is now [Elephant Gateway — canonical visual source of truth](./ELEPHANT-GATEWAY-DESIGN.md). Earlier visual decisions below are retained only as historical QA context; they must not override the approved Elephant Gateway reference.
+
 # Approved design — December 2, 2026
 The user approved desktop and mobile workspace concepts and a separate marketing concept. Graphite surfaces, violet accents, compact navigation, a two-panel desktop workflow and stacked mobile workflow are the intended visual direction. Preserve the existing app route and marketing route, seven modes, sign-in, complete model discovery, consent and no-paid-fallback policy.
 

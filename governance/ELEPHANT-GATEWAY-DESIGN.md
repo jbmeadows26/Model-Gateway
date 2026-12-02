@@ -1,0 +1,26 @@
+# Elephant Gateway — canonical visual source of truth
+
+**Approved by the product owner on December 2, 2026.** The owner explicitly designated the final Elephant Gateway composite artwork as the source of truth. It supersedes the earlier Model Gateway graphite/violet mockups wherever they differ. This is a binding visual acceptance target, not a mood board.
+
+## Immutable reference
+- Original generated artwork: `elephant_gateway_see_the_whole_picture.png`
+- Dimensions: 1672 × 941 pixels
+- SHA-256: `beeb388d4f8e367b4ffb3189a82b654074a7e2ab3c63d4480529c7316216fd3e`
+- Original approval conversation attachment: `file_00000000fb1c81fb8bf4b946909c322d`
+- Brand discussion: https://chatgpt.com/share/6b0feb48-7220-83e9-bc03-967aa4d339ab
+- The original image is held in the approval conversation; the repository currently records its identity, not the binary image. Do not claim the artwork is bundled until the exact asset has been imported and verified.
+
+## Binding design
+Use the final composite's three compositions: public marketing hero, desktop workflow workspace, mobile workflow workspace. Match the actual artwork, layouts, hierarchy, proportions, typography, and color relationships. Do not independently redesign any of these.
+
+Brand: Elephant Gateway. Domain: elephantgateway.com. Primary headline: “See the whole picture.” Supporting line: “Multiple perspectives lead to better understanding.” Use the approved faceted blue elephant mark, without the registration symbol unless legal registration is confirmed. The hero illustrates the blind men and the elephant parable: distinct observers and floating fragments reveal different perspectives of one coherent low-poly elephant, connected by illuminated paths. Preserve that composition, deep navy environment, cyan highlights and violet accents. Use the final artwork itself or a faithful production asset derived from it, not a generic replacement. Animation may progressively reveal the fragments, with the approved complete composition as the final/static state and reduced-motion alternative. Keep text and real links as accessible HTML.
+
+Desktop: compact identity header and seven task tabs; two balanced work panels, inline model selection and workflow controls, connected stage cards, full-width violet run action; execution metrics, principal results, evidence trace. Mobile: same identity, four prominent tabs with direct access to remaining modes, stacked compact work panels and immediately visible execution summary. Match the reference rather than shrinking all typography to fit its literal pixel dimensions.
+
+Marketing: preserve the approved hero's headline and supporting text, real CTA links, central elephant artwork with surrounding perspectives, right-hand product preview, cyan action styling, and four-feature strip. Retain useful lower-page sections without changing the approved first-screen composition. Use only real supported links and functionality; illustrative preview must be labeled.
+
+## Non-negotiable functional safeguards
+No fabricated accounts, model counts, provider eligibility, stage approvals, elapsed times, verified builds, or sample data presented as real. No paid fallback. Preserve explicit consent, seven accessible task modes, existing authentication contracts, authorized inference, and keyboard/touch access. Public brand copy can change without altering internal API identifiers. Actual data and labels replace illustration-only values. No additional paid services or separate PRs.
+
+## Release decision
+Keep PR #57 in draft until exact-head CI passes and the actual desktop, mobile and marketing screenshots are compared to this exact canonical image. Include planned and completed workflow test fixtures; distinguish fixture data from live execution. Verify the original artwork or faithful derived production assets are incorporated. Record visual differences and evidence; failed or unavailable comparison is not acceptance. Do not merge or deploy without the owner's normal merge approval.
