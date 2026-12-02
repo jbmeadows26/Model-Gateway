@@ -25,6 +25,8 @@ on:
       - 'tests/backend.test.mjs'
       - 'backend/gateway.mjs'
       - 'backend/vercel-native-route.mjs'
+      - 'backend/gemini-development.mjs'
+      - 'tests/gemini-development.test.mjs'
       - 'api/gateway/**'
       - 'vercel.json'
       - 'tests/vercel-native-route.test.mjs'
@@ -67,6 +69,8 @@ on:
       - 'tests/backend.test.mjs'
       - 'backend/gateway.mjs'
       - 'backend/vercel-native-route.mjs'
+      - 'backend/gemini-development.mjs'
+      - 'tests/gemini-development.test.mjs'
       - 'api/gateway/**'
       - 'vercel.json'
       - 'tests/vercel-native-route.test.mjs'
@@ -100,6 +104,7 @@ jobs:
       - name: Check native adapters and service syntax
         run: |
           node --check backend/vercel-native-route.mjs
+          node --check backend/gemini-development.mjs
           node --check api/gateway/dispatch.mjs
           node --check backend/operational-metrics.mjs
           node --check scripts/inspect-hosted-security.mjs
@@ -117,4 +122,4 @@ jobs:
           node --check scripts/workflow-checkpoint.mjs
           node --check scripts/apply-reviewed-patch.mjs
       - name: Verify registry and native execution using fixtures only
-        run: node --test tests/model-registry.test.mjs tests/direct-execution.test.mjs tests/native-browser-engine.test.mjs tests/backend.test.mjs tests/specialist-capabilities.test.mjs tests/consolidated-execution.test.mjs tests/workflow-checkpoint.test.mjs tests/hosted-workflow.test.mjs tests/neon-store.test.mjs tests/performance.test.mjs tests/scheduled-execution.test.mjs tests/collaborative-project.test.mjs tests/operational-evidence.test.mjs tests/vercel-native-route.test.mjs
+        run: node --test tests/model-registry.test.mjs tests/direct-execution.test.mjs tests/native-browser-engine.test.mjs tests/backend.test.mjs tests/specialist-capabilities.test.mjs tests/consolidated-execution.test.mjs tests/workflow-checkpoint.test.mjs tests/hosted-workflow.test.mjs tests/neon-store.test.mjs tests/performance.test.mjs tests/scheduled-execution.test.mjs tests/collaborative-project.test.mjs tests/operational-evidence.test.mjs tests/vercel-native-route.test.mjs tests/gemini-development.test.mjs

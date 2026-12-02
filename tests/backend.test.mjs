@@ -129,3 +129,5 @@ test("collaborative project routes enforce first-party session and origin",async
  assert.equal(r.status,200);assert.equal((await r.json()).revision,1);
  await f.req("logout",{method:"POST",cookie:s.cookie});assert.equal((await post("read",{id})).status,401);
 });
+
+test("Gemini internal development endpoint requires same-origin authenticated owner and exact grant",async()=>{const f=fixture();assert.equal((await f.req("native/development/gemini")).status,401);assert.equal((await f.req("native/development/gemini",{method:"POST",source:"https://evil.example",data:{}})).status,403);const s=await f.login();assert.deepEqual(await (await f.req("native/development/gemini",{cookie:s.cookie})).json(),{enabled:false});assert.equal((await f.req("native/development/gemini",{cookie:s.cookie,method:"POST",data:{adultUSDeveloper:true,confirmFreeProject:true,consent:true}})).status,403);});

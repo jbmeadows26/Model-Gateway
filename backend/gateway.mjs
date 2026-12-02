@@ -1,3 +1,4 @@
+import {geminiDevelopment} from "./gemini-development.mjs";
 import {hostedWorkflow} from "./hosted-workflow.mjs";
 import {collaborativeProject} from "./collaborative-project.mjs";
 import {accountSummary,configurationStatus} from "./account-policy.mjs";
@@ -119,6 +120,12 @@ export function makeHandler({store,env,fetcher=fetch,now=Date.now}){
    if(path==="session"&&req.method==="GET")return json({signedIn:true,issuer:"github",expires:session.expires,providerAuthorization:false});
    const credentialRef=p=>"credential/"+hash(sid)+"/"+p;
    if(path==="logout"&&req.method==="POST"){await store.remove(sessionRef);for(const p of Object.keys(providers))await store.remove(credentialRef(p));return json({signedIn:false},200,{"Set-Cookie":cookie("__Host-gw_session","",0)});}
+   if(path==="native/development/gemini"){
+    if(req.headers.get("origin")&&req.headers.get("origin")!==origin)fail(403,"origin_rejected");
+    if(!["GET","POST"].includes(req.method))fail(405,"method_not_allowed");
+    const checkedFetch=async(u,o)=>{const current=await store.read(sessionRef);if(!current||current.subject!==session.subject||current.expires<=now())fail(401,"session_expired");return fetcher(u,o);};
+    return json(await geminiDevelopment({session,env,store,clock:now,fetcher:checkedFetch},req.method,req.method==="POST"?await body(req,1024):null));
+   }
    if(path.startsWith("native/project/")){
     if(req.headers.get("origin")&&req.headers.get("origin")!==origin)fail(403,"origin_rejected");
     const action=path.slice("native/project/".length);
