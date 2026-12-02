@@ -59,3 +59,11 @@ test("all defined task families have measurable acceptance and no automatic auth
  assert.ok(Object.values(TASKS).every(t=>t.evaluation));
  assert.equal(Object.keys(PROVIDERS).length,12);
 });
+
+test("restricted competitor is excluded from independent discovery, even if explicitly requested",async()=>{
+ assert.equal(Object.hasOwn(PROVIDERS,"openrouter"),false);
+ let calls=0;const fetcher=async()=>{calls++;throw Error("unexpected network");};
+ await assert.rejects(discoverProvider("openrouter",{credentials:{openrouter:"fixture"},fetcher}),/Unknown provider/);
+ await assert.rejects(discoverRegistry({providers:["openrouter"],fetcher}),/Unknown provider/);
+ assert.equal(calls,0);
+});

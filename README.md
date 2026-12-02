@@ -63,3 +63,6 @@ See [scheduler-ready local execution](governance/SCHEDULED-EXECUTION.md) for pin
 
 ## Collaborative project pilot
 See [collaborative project governance](governance/COLLABORATIVE-PROJECTS.md). Operator-provisioned project memberships, encrypted shared references, revision checks and explicit sharing consent; disabled by default. No automatic provider sharing or team billing.
+
+## Governing commercial launch constraint
+OpenRouter is a competitive reference only. Do not add its catalogs, inference, OAuth, proxying or fallback to the commercial product without explicit written commercial authorization and separate owner approval. Older descriptions above refer to legacy prototypes, not permission to operate them commercially. Independent model discovery and exact native provider approvals remain the launch path. Existing published legacy Pages and local CLI paths still require retirement or verified isolation before commercial launch; retaining historical code is not authorization to execute it. Do not use a different aggregator as a workaround for another provider's restrictions. No additional spend or paid infrastructure without separate approval.
