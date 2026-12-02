@@ -84,7 +84,7 @@ $("openrouter-login").addEventListener("click",signIn);
 
 const text=(tag,value,cls)=>{const el=document.createElement(tag);el.textContent=String(value??"Unavailable");if(cls)el.className=cls;return el;};
 const mode=()=>document.querySelector("input[name=mode]:checked").value;
-const tabRail=document.querySelector(".taskbar");const mobileRail=matchMedia("(min-width:370px) and (max-width:720px) and (min-height:780px)");function revealTab(input){if(mobileRail.matches&&input)input.closest("label").scrollIntoView({block:"nearest",inline:"nearest",behavior:"instant"});}tabRail.addEventListener("focusin",e=>{if(e.target.matches("input[name=mode]"))revealTab(e.target);});
+const tabRail=document.querySelector(".task-rail");const mobileRail=matchMedia("(min-width:370px) and (max-width:720px) and (min-height:780px)");function revealTab(input){if(!mobileRail.matches||!input)return;const tab=input.closest("label"),r=tabRail.getBoundingClientRect(),b=tab.getBoundingClientRect();if(b.left<r.left)tabRail.scrollLeft+=b.left-r.left;else if(b.right>r.right)tabRail.scrollLeft+=b.right-r.right;}tabRail.addEventListener("focusin",e=>{if(e.target.matches("input[name=mode]"))revealTab(e.target);});
 const selected=()=>Array.from($("models").querySelectorAll("input:checked"),x=>x.value);
 const session=()=>({allowTraining:false,native:nativeAccount,nativeOnly:true,nativeLimits:Object.fromEntries(nativeRows.map(m=>[m.id,m.maxOutputTokens]))});
 const providerSummary=states=>Object.entries(states).map(([p,s])=>p+": "+s).join(" · ");

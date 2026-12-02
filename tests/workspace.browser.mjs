@@ -44,12 +44,13 @@ try{
     // Check the actual primary screen before scrolling or opening any menu.
     const assertWorkspace=async()=>{
      const state=await page.evaluate(()=>{
-      const rail=document.querySelector(".taskbar"),rr=rail.getBoundingClientRect(),horizontalRail=rail.scrollWidth>rail.clientWidth+1;
+      const rail=document.querySelector(".task-rail"),rr=rail.getBoundingClientRect(),horizontalRail=rail.clientWidth>0&&rail.scrollWidth>rail.clientWidth+1;
       const controls=[...document.querySelectorAll(".account-grid .account-choice,.taskbar label,#bug-open,#providers-open,#prompt,#pick-models,#settings-open,#hosted-consent,#search,#output-title,#export")].filter(el=>!el.hidden&&el.getClientRects().length).filter(el=>{if(!horizontalRail||!el.matches(".taskbar label"))return true;const b=el.getBoundingClientRect();return el.querySelector("input").checked||b.left>=rr.left-1&&b.right<=rr.right+1;});
       const inaccessible=controls.filter(el=>{const b=el.getBoundingClientRect(),hit=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2);return b.x<0||b.y<0||b.right>innerWidth+1||b.bottom>innerHeight+1||!(hit===el||el.contains(hit));}).map(el=>({id:el.id||el.textContent,rect:el.getBoundingClientRect().toJSON()}));
       const composer=document.querySelector(".composer");
       return {inaccessible,vertical:document.documentElement.scrollHeight-innerHeight,horizontal:document.documentElement.scrollWidth-innerWidth,composerOverflow:composer.scrollHeight-composer.clientHeight,scrollY};
      });
+     if(state.inaccessible.length||state.horizontal>1||state.vertical>1||state.composerOverflow>1){await page.screenshot({path:"design-qa/"+engine.name()+"-"+viewport.width+"-workspace-failure.png",animations:"disabled"});}
      assert.deepEqual(state.inaccessible,[],JSON.stringify({viewport,state}));
      assert.ok(state.vertical<=1&&state.horizontal<=1&&state.composerOverflow<=1&&state.scrollY===0,JSON.stringify({viewport,state}));
     };
@@ -75,7 +76,7 @@ try{
     assert.equal(await page.locator("input[type=password],#gateway-login,#api-open,#api-picker,#chatgpt-login,#openrouter-manual").count(),0);
     await page.locator("#pick-models").click();assert.ok(await page.locator("#model-picker").isVisible());assert.equal(await page.locator("#model-filter").inputValue(),"");await page.locator("#done-models").click();
     assert.equal(await page.locator("input[type=password]").count(),0);
-    for(const name of ["Fact check","Write code","Review code","Code handoff","Plan jobs","Workflow","Answers"]){await page.locator(".taskbar label").filter({hasText:name}).click();await assertWorkspace();}
+    for(const name of ["Fact check","Write code","Review code","Code handoff","Plan jobs","Workflow","Answers"]){const tab=page.locator(".taskbar label").filter({hasText:name});await tab.click();assert.ok(await tab.locator("input").isChecked());await assertWorkspace();}
     const bug=page.locator("#bug-open");const bb=await bug.boundingBox();assert.ok(bb&&bb.width>=44&&bb.height>=44&&bb.x+bb.width<=viewport.width);
     await page.locator("#prompt").fill("PRIVATE-PROMPT-FIXTURE");
     await bug.click();assert.equal(await page.locator("#bug-diagnostics").isChecked(),false);assert.ok(await page.locator("#bug-download").isDisabled());

@@ -495,3 +495,20 @@ html,body{background:radial-gradient(ellipse at 60% -10%,#242333 0,transparent 6
  .stage-result{padding:8px;margin:0;border-radius:10px}.stage-result-head h3{font-size:13px}.stage-result-icon{width:30px;height:30px}.stage-result .stage-excerpt{font-size:11px;margin:4px 0 0 40px}.stage-result details{margin:2px 0 0 40px}
 }
 @media(max-width:369px),(max-height:779px) and (max-width:720px),(max-height:620px) and (min-width:721px){.workflow-model-strip{display:none}.topbar .policy:after{font-size:10px}.taskbar{padding:3px 0;gap:3px}.taskbar label{font-size:10px}.topbar #providers-open:after{font-size:19px}.topbar #providers-open{min-width:44px}.run-state{display:none}}
+
+/* A fieldset has special intrinsic sizing and an anonymous content box in both browser engines.
+   The scrollport is a normal, width-constrained div instead; radios are anchored to their own labels. */
+.task-rail{display:contents}
+.taskbar label{position:relative}
+@media(min-width:370px) and (max-width:720px) and (min-height:780px){
+ .taskbar{display:block;position:relative;min-inline-size:0;inline-size:100%;max-inline-size:100%;overflow:hidden;padding:4px 0 8px;scroll-snap-type:none}
+ .task-rail{display:flex;position:relative;inline-size:100%;min-inline-size:0;max-inline-size:100%;gap:6px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:none;scroll-snap-type:none}
+ .task-rail::-webkit-scrollbar{display:none}
+ .taskbar label{flex:0 0 calc((100% - 18px)/4);min-inline-size:0;max-inline-size:calc((100% - 18px)/4)}
+ .taskbar input{top:50%;left:50%;transform:translate(-50%,-50%);}
+ .workspace{min-inline-size:0;max-inline-size:100%;width:100%}
+ .workarea,.topbar,.account-strip{min-inline-size:0;max-inline-size:100%}
+ .topbar .brand{min-inline-size:0;flex-shrink:1}.topbar h1{overflow:hidden;text-overflow:ellipsis}
+ .topbar .policy{flex-shrink:1;min-inline-size:0;overflow:hidden}.topbar .policy:after{white-space:nowrap}
+ .topbar #bug-open,.topbar #providers-open{flex:none}
+}

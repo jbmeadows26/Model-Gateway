@@ -17,7 +17,7 @@ for(const engine of [chromium,webkit]){
     if(visit)await page.reload({waitUntil:"domcontentloaded"});
     await page.getByRole("button",{name:"Open Model Gateway",exact:true}).waitFor();
     const layout=await page.evaluate(()=>{
-     const rail=document.querySelector(".taskbar"),rr=rail.getBoundingClientRect(),scrollRail=rail.scrollWidth>rail.clientWidth+1;const targets=[...document.querySelectorAll(".account-grid button,.taskbar label,#prompt,#search,#output-title")].filter(e=>e.getClientRects().length).filter(e=>{if(!scrollRail||!e.matches(".taskbar label"))return true;const b=e.getBoundingClientRect();return e.querySelector("input").checked||b.left>=rr.left-1&&b.right<=rr.right+1;});
+     const rail=document.querySelector(".task-rail"),rr=rail.getBoundingClientRect(),scrollRail=rail.clientWidth>0&&rail.scrollWidth>rail.clientWidth+1;const targets=[...document.querySelectorAll(".account-grid button,.taskbar label,#prompt,#search,#output-title")].filter(e=>e.getClientRects().length).filter(e=>{if(!scrollRail||!e.matches(".taskbar label"))return true;const b=e.getBoundingClientRect();return e.querySelector("input").checked||b.left>=rr.left-1&&b.right<=rr.right+1;});
      return {overflow:document.documentElement.scrollHeight-innerHeight,wide:document.documentElement.scrollWidth-innerWidth,clipped:targets.filter(e=>{const r=e.getBoundingClientRect();return r.top<0||r.bottom>innerHeight+1||r.left<0||r.right>innerWidth+1;}).length};
     });
     assert.ok(layout.overflow<=1&&layout.wide<=1&&!layout.clipped,JSON.stringify(layout));
