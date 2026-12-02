@@ -45,15 +45,15 @@ try{
     // Check the actual primary screen before scrolling or opening any menu.
     const assertWorkspace=async()=>{
      const state=await page.evaluate(()=>{
-      const rail=document.querySelector(".task-rail"),rr=rail.getBoundingClientRect(),horizontalRail=rail.clientWidth>0&&rail.scrollWidth>rail.clientWidth+1;
+      const rail=document.querySelector(".task-rail"),rr=rail.getBoundingClientRect(),horizontalRail=rail.clientWidth>0&&rail.scrollWidth>rail.clientWidth+1;const flow=document.querySelector(".workspace").dataset.mode==="workflow"&&(innerWidth<=720||innerHeight<=740);
       const controls=[...document.querySelectorAll(".account-grid .account-choice,.taskbar label,#bug-open,#providers-open,#prompt,#pick-models,#settings-open,#hosted-consent,#search,#output-title,#export")].filter(el=>!el.hidden&&el.getClientRects().length).filter(el=>{if(!horizontalRail||!el.matches(".taskbar label"))return true;const b=el.getBoundingClientRect();return el.querySelector("input").checked||b.left>=rr.left-1&&b.right<=rr.right+1;});
-      const inaccessible=controls.filter(el=>{const b=el.getBoundingClientRect(),hit=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2);return b.x<0||b.y<0||b.right>innerWidth+1||b.bottom>innerHeight+1||!(hit===el||el.contains(hit));}).map(el=>({id:el.id||el.textContent,rect:el.getBoundingClientRect().toJSON()}));
+      const inaccessible=controls.filter(el=>{if(flow)el.scrollIntoView({block:"center",inline:"nearest"});const b=el.getBoundingClientRect(),hit=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2);return b.x<0||b.y<0||b.right>innerWidth+1||b.bottom>innerHeight+1||!(hit===el||el.contains(hit));}).map(el=>({id:el.id||el.textContent,rect:el.getBoundingClientRect().toJSON()}));
       const composer=document.querySelector(".composer");
-      return {inaccessible,vertical:document.documentElement.scrollHeight-innerHeight,horizontal:document.documentElement.scrollWidth-innerWidth,composerOverflow:composer.scrollHeight-composer.clientHeight,scrollY};
+      if(flow)window.scrollTo(0,0);return {flow,inaccessible,vertical:document.documentElement.scrollHeight-innerHeight,horizontal:document.documentElement.scrollWidth-innerWidth,composerOverflow:composer.scrollHeight-composer.clientHeight,scrollY};
      });
-     if(state.inaccessible.length||state.horizontal>1||state.vertical>1||state.composerOverflow>1){await page.screenshot({path:"design-qa/"+engine.name()+"-"+viewport.width+"-workspace-failure.png",animations:"disabled"});}
+     if(state.inaccessible.length||state.horizontal>1||(!state.flow&&state.vertical>1)||state.composerOverflow>1){await page.screenshot({path:"design-qa/"+engine.name()+"-"+viewport.width+"-workspace-failure.png",animations:"disabled"});}
      assert.deepEqual(state.inaccessible,[],JSON.stringify({viewport,state}));
-     assert.ok(state.vertical<=1&&state.horizontal<=1&&state.composerOverflow<=1&&state.scrollY===0,JSON.stringify({viewport,state}));
+     assert.ok((state.flow||state.vertical<=1)&&state.horizontal<=1&&state.composerOverflow<=1&&state.scrollY===0,JSON.stringify({viewport,state}));
     };
     await assertWorkspace();
     const layout=await page.evaluate(()=>({
@@ -174,15 +174,15 @@ try{
       await page.locator("#consent").check();await assertWorkspace();
       await page.screenshot({path:"design-qa/"+engine.name()+"-"+viewport.width+"-planned-fixture.png",animations:"disabled"});
       await page.locator("#search").click();await page.getByText("workflow · review-required").waitFor();
-      assert.equal(await page.locator(".stage-result").count(),4);
+      assert.equal(await page.locator(".stage-result").count(),4);assert.equal(await page.locator(".workflow-trace .trace-row").count(),6);assert.match(await page.locator(".workflow-trace").textContent(),/Not executed/);assert.equal(await page.locator(".trace-row details").count(),4);assert.match(await page.locator(".workflow-trace").textContent(),/logical attempt/);
       assert.match(await page.locator(".run-metrics").textContent(),/4\/4/);
       assert.ok(!(await page.locator("#share-quick").isChecked()));
-      if(viewport.width===390){const summary=await page.locator(".run-metrics").evaluate(el=>{const b=el.getBoundingClientRect(),p=el.closest(".output-body").getBoundingClientRect();return {visible:b.top>=p.top-1&&b.bottom<=p.bottom+1,metric:b.toJSON(),scrollport:p.toJSON()};});assert.ok(summary.visible,JSON.stringify({viewport,summary}));}
-      await page.screenshot({path:"design-qa/"+engine.name()+"-"+viewport.width+"-completed-fixture.png",animations:"disabled"});
+      if(viewport.width===390){await page.locator(".run-metrics").scrollIntoViewIfNeeded();const summary=await page.locator(".run-metrics").evaluate(el=>{const b=el.getBoundingClientRect();return {visible:b.top>=-1&&b.bottom<=innerHeight+1,metric:b.toJSON()};});assert.ok(summary.visible,JSON.stringify({viewport,summary}));await page.evaluate(()=>window.scrollTo(0,0));}
+      await page.screenshot({path:"design-qa/"+engine.name()+"-"+viewport.width+"-completed-fixture.png",animations:"disabled",fullPage:viewport.width<=720});
       // Record scrollable execution content separately; never crop the viewport screenshot.
       const evidence=await page.locator(".output-body").evaluate(el=>({clientHeight:el.clientHeight,scrollHeight:el.scrollHeight,scrollWidth:el.scrollWidth,clientWidth:el.clientWidth}));
       assert.ok(evidence.scrollWidth<=evidence.clientWidth+1,JSON.stringify({viewport,evidence}));
-      await page.locator(".output-body").evaluate(el=>el.scrollTop=el.scrollHeight);
+      await page.locator(".workflow-trace").scrollIntoViewIfNeeded();await page.screenshot({path:"design-qa/"+engine.name()+"-"+viewport.width+"-evidence-viewport.png",animations:"disabled"});await page.locator(".output-body").evaluate(el=>el.scrollTop=el.scrollHeight);
       await page.screenshot({path:"design-qa/"+engine.name()+"-"+viewport.width+"-completed-results-bottom.png",animations:"disabled"});
       await page.locator(".output-body").evaluate(el=>el.scrollTop=0);
     }

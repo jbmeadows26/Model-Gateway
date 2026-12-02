@@ -84,7 +84,7 @@ $("openrouter-login").addEventListener("click",signIn);
 
 const text=(tag,value,cls)=>{const el=document.createElement(tag);el.textContent=String(value??"Unavailable");if(cls)el.className=cls;return el;};
 const mode=()=>document.querySelector("input[name=mode]:checked").value;
-const tabRail=document.querySelector(".task-rail");const mobileRail=matchMedia("(min-width:370px) and (max-width:720px) and (min-height:780px)");function revealTab(input){if(!mobileRail.matches||!input)return;const tab=input.closest("label"),r=tabRail.getBoundingClientRect(),b=tab.getBoundingClientRect();if(b.left<r.left)tabRail.scrollLeft+=b.left-r.left;else if(b.right>r.right)tabRail.scrollLeft+=b.right-r.right;}tabRail.addEventListener("focusin",e=>{if(e.target.matches("input[name=mode]"))revealTab(e.target);});
+const tabRail=document.querySelector(".task-rail");const mobileRail=matchMedia("(min-width:370px) and (max-width:720px) and (min-height:780px)");function revealTab(input){if(!input||!tabRail.clientWidth||tabRail.scrollWidth<=tabRail.clientWidth+1)return;const tab=input.closest("label"),r=tabRail.getBoundingClientRect(),b=tab.getBoundingClientRect();if(b.left<r.left)tabRail.scrollLeft+=b.left-r.left;else if(b.right>r.right)tabRail.scrollLeft+=b.right-r.right;}tabRail.addEventListener("focusin",e=>{if(e.target.matches("input[name=mode]"))revealTab(e.target);});
 const selected=()=>Array.from($("models").querySelectorAll("input:checked"),x=>x.value);
 const session=()=>({allowTraining:false,native:nativeAccount,nativeOnly:true,nativeLimits:Object.fromEntries(nativeRows.map(m=>[m.id,m.maxOutputTokens]))});
 const providerSummary=states=>Object.entries(states).map(([p,s])=>p+": "+s).join(" · ");
@@ -202,7 +202,7 @@ function syncQuickWorkflow(){
  $("share-quick").checked=$("workflow-share").checked;$("quick-share-state").textContent=$("workflow-share").checked?"On":"Off";
  $("priority-quick").disabled=busy;$("share-quick").disabled=busy;
 }
-const roomyWorkflow=matchMedia("(min-width: 721px) and (min-height: 621px), (min-width: 370px) and (max-width: 720px) and (min-height: 780px)");
+const roomyWorkflow=matchMedia("(min-width: 1px)");
 function positionRouting(){
  const parent=roomyWorkflow.matches?$("workflow-quick"):$("composer-head");
  const routing=$("routing-inline");
@@ -237,10 +237,10 @@ function updateWorkflowPreview(stages){
   const item=document.createElement("button");item.type="button";item.className="planned-stage quiet";item.disabled=busy;
   const label=labels[s.role]||s.role,body=document.createElement("span");body.className="stage-copy";
   const dependency=s.dependsOn.length?"Depends on "+s.dependsOn.join(", ")+(s.when?" · conditional":""):"Independent stage";
-  body.append(text("strong",label),text("small",descriptions[s.role]||dependency));
+  body.append(text("strong",label),text("small",descriptions[s.role]||dependency),text("small",dependency,"stage-dependency"));
   item.title=dependency+" · "+(s.model==="auto"?"Automatic model selection":s.model);
   item.append(text("b",String(i+1)),body,text("span",modelDisplay(s.model),"stage-model"),text("span","⌄","stage-chevron"));
-  item.setAttribute("aria-label","Configure stage "+(i+1)+": "+label);item.onclick=()=>{if(!busy)showDialog("task-settings");};root.append(item);
+  item.setAttribute("aria-label","Configure stage "+(i+1)+": "+label);item.onclick=()=>{if(!busy){showDialog("task-settings");const role=document.querySelector('#workflow-stages select[aria-label="Stage '+(i+1)+' responsibility"]');if(role&&!role.disabled)role.focus();}};root.append(item);
  });
 }
 $("routing-quick").onchange=()=>{$("workflow-preset").value="";$("workflow-mode").value=$("routing-quick").value;renderWorkflow();};
@@ -343,27 +343,54 @@ function answerCard(a){
  const box=document.createElement("article");box.append(text("h3",a.requestedModel),text("p",a.status+(a.reason?" — "+a.reason:""),"note"),text("pre",a.answer??"No response returned."));
  box.append(details("Response metadata and model-provided citations",JSON.stringify({...a,answer:undefined},null,2)));return box;
 }
+function workflowStageStatus(status){
+ const labels={"responses-received":"Response received","skipped-condition":"Skipped by condition","not-executed":"Not executed","blocked-dependency-or-policy":"Blocked · dependency or policy","blocked-condition-input":"Blocked · condition input","blocked-context-or-credential":"Blocked · input safety","blocked-no-eligible-model":"Blocked · no eligible model","blocked-attempt-budget":"Blocked · attempt budget",incomplete:"Incomplete",cancelled:"Cancelled",pending:"Pending"};
+ return labels[status]||String(status||"Unknown").replaceAll("-"," ");
+}
+function workflowTrace(report){
+ const trace=document.createElement("section");trace.className="workflow-trace";trace.setAttribute("aria-label","Execution evidence and trace");
+ const heading=document.createElement("div");heading.className="trace-heading";heading.append(text("h3","Evidence / trace"),text("span","Recorded outcomes · not independent verification","note"));trace.append(heading);
+ const add=(title,description,status,state,attempts)=>{
+  const row=document.createElement("div");row.className="trace-row";row.dataset.state=state;
+  const mark=text("span",state==="responses-received"?"✓":state==="incomplete"||state.startsWith("blocked")?"!":"ⓘ","trace-indicator");mark.setAttribute("aria-hidden","true");
+  const copy=document.createElement("div");copy.className="trace-copy";copy.append(text("strong",title),text("small",description));
+  row.append(mark,copy,text("span",status,"trace-status"));
+  if(attempts?.length){const recorded=attempts.map((a,i)=>`Attempt ${i+1}: ${a.model} · ${a.status}${a.reason?" · "+a.reason:""}`).join("\n");row.append(details("Attempt record",recorded));}
+  trace.append(row);
+ };
+ const names={develop:"Draft",review:"Review",test:"Test plan",consolidate:"Consolidate",answer:"Answer",research:"Research",verify:"Verify",analyze:"Analyze"};
+ for(const s of report.stages){
+  if(!s.id)continue;
+  const attempts=s.attempts||[],models=[...new Set(attempts.map(a=>modelDisplay(a.model)))];
+  const dependency=s.dependsOn?.length?"After "+s.dependsOn.map(id=>"stage "+id.replace(/^s/,"")).join(", "):"Independent stage";
+  const desc=[models.length?models.join(", "):"No recorded model attempt",attempts.length+" logical attempt"+(attempts.length===1?"":"s"),dependency,s.condition?"Local condition "+(s.condition.matched?"matched":"not matched"):null].filter(Boolean).join(" · ");
+  add("Stage "+s.id.replace(/^s/,"")+" · "+(names[s.name]||s.name),desc,workflowStageStatus(s.status),s.status,attempts);
+ }
+ add("Route policy","Only eligible free routes are authorized; actual billing is not independently verified.","No paid fallback","policy");
+ add("Validation / delivery","Model responses are not tested builds, approvals or proof. Nothing was sent externally.","Not executed","not-executed");
+ return trace;
+}
+
 function renderTask(r){
  const root=$("results");root.replaceChildren();root.hidden=false;$("empty-state").hidden=true;
- const state=$("run-state");state.hidden=!r.workflow?.execution;state.textContent=r.status==="review-required"?"Responses received":r.status.replaceAll("-"," ");state.dataset.status=r.status;
+ const state=$("run-state");state.hidden=!r.workflow?.execution;state.textContent=r.status==="review-required"?"Review required":r.status.replaceAll("-"," ");state.dataset.status=r.status;
  root.append(text("h2",r.mode+" · "+r.status,"run-status"),text("p","Target: "+r.target+(r.destination?" · "+r.destination:"")+" · No external delivery","note run-target"));
  const evidence=document.createElement("div");evidence.className="evidence-strip";evidence.setAttribute("aria-label","Execution evidence");
  for(const [label,value] of [["Model responses",String(r.answers.filter(x=>x.status==="answered").length)+"/"+r.answers.length+" complete"],["Build / tests","Not executed"],["Delivery","Not sent"]]){const cell=document.createElement("div");cell.append(text("small",label),text("strong",value));evidence.append(cell);}root.append(evidence);
  const pipeline=document.createElement("div");pipeline.className="pipeline developer-pipeline";
  if(r.workflow?.execution){
   const titles={develop:"Implementation notes",review:"Independent review findings",test:"Test plan",consolidate:"Consolidated response",answer:"Model response"};
-  const trace=document.createElement("section");trace.className="workflow-trace";trace.append(text("h3","Evidence / trace"));const policy=document.createElement("div");policy.className="trace-policy";policy.append(text("strong","No paid fallback"),text("span","Free routes only"));trace.append(policy);const supplementary=document.createElement("details");supplementary.className="supplementary-stage";supplementary.append(text("summary","Other stage responses"));
+  const trace=workflowTrace(r);const supplementary=document.createElement("details");supplementary.className="supplementary-stage";supplementary.append(text("summary","Test and verification proposals"));
   for(const s of r.stages){
    if(s.id){
     const card=document.createElement("article");card.className="stage-result";card.dataset.role=s.name;card.dataset.state=s.status;
     const head=document.createElement("div");head.className="stage-result-head";
     const glyph=text("span",s.name==="review"?"⌕":s.name==="consolidate"?"◇":"‹/›","stage-result-icon");glyph.setAttribute("aria-hidden","true");
     const labels=document.createElement("div");labels.append(text("h3",titles[s.name]||s.name),text("p","Stage "+s.id.replace(/^s/,"")+" · "+s.name+" · "+(s.attempts?.map(a=>modelDisplay(a.model)).join(", ")||s.requested||"No model dispatched"),"note"));
-    head.append(glyph,labels,text("span",s.status==="responses-received"?"Response received":s.status.replaceAll("-"," "),"stage-state"));
+    head.append(glyph,labels,text("span",workflowStageStatus(s.status),"stage-state"));
     card.append(head);if(typeof s.answer==="string"&&s.answer){card.append(text("p",s.answer.slice(0,220)+(s.answer.length>220?"…":""),"stage-excerpt"));card.append(details("Read full response",s.answer));}
     if(["test","verify"].includes(s.name))supplementary.append(card);else root.append(card);
    }
-   const row=document.createElement("div");row.dataset.state=s.status;row.append(text("strong",s.id?"Stage "+s.id.replace(/^s/,"")+" · "+s.name:s.name),text("span",s.status.replaceAll("-"," ")));trace.append(row);
   }
   root.append(trace);if(supplementary.children.length>1)root.append(supplementary);
  }else{r.stages.forEach(s=>{const stage=document.createElement("div");stage.append(text("strong",s.name),text("span",s.status));pipeline.append(stage);});root.append(pipeline);}
