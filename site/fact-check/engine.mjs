@@ -42,7 +42,11 @@ async function request(url, options={}, fetcher=fetch, byteLimit=2_000_000) {
     if(!res.ok){
       if(parsed?.error==="unexpected_reported_cost")throw Error("Unexpected reported cost");
       if(parsed?.error==="model_identity_mismatch")throw Error("Returned model identity differs from requested model");
-      throw Error("Native request blocked (HTTP "+res.status+")");
+      const error=Error("Native request blocked (HTTP "+res.status+")");
+      // Only a provider quota rejection is eligible for alternate-provider routing.
+      // Global/account limits and unknown transport outcomes must not be bypassed.
+      if(res.status===429&&parsed?.error==="quota_exhausted")error.retryEligible=true;
+      throw error;
     }
     return parsed;
   } finally {clearTimeout(timer);}
@@ -139,7 +143,7 @@ export async function ask(model,messages,key,fetcher=fetch,tokens=1200,session={
       if(raw.provider!==r.provider||raw.model!==r.model)throw Error("Returned model identity differs from requested model");
       if(!["answered","incomplete"].includes(raw.status)||typeof raw.answer!=="string"||!raw.answer.trim())throw Error("Invalid native output");
       result.model=model;result.answer=raw.answer;result.status=raw.status;result.usage=raw.usage;result.finishReason=raw.finishReason;result.accountCostVerified=false;
-    }catch(e){result.reason=/^(HTTP \d+|Native request blocked \(HTTP \d+\)|Unexpected reported cost|Native context limit exceeded|Returned model identity differs from requested model|No native session|Invalid native output)$/.test(e.message)?e.message:"Network, timeout, or invalid response";}
+    }catch(e){result.reason=/^(HTTP \d+|Native request blocked \(HTTP \d+\)|Unexpected reported cost|Native context limit exceeded|Returned model identity differs from requested model|No native session|Invalid native output)$/.test(e.message)?e.message:"Network, timeout, or invalid response";if(e.retryEligible===true&&e.message==="Native request blocked (HTTP 429)")result.retryEligible=true;}
     result.finishedAt=new Date().toISOString();return result;
   }
   if(r?.provider==="chatgpt"){

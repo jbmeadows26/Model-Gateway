@@ -48,7 +48,14 @@ test("manual invalid or unavailable route never substitutes",async()=>{
 test("hybrid failover uses only authorized alternate provider on quota failure",async()=>{
  const pool=available;
  const calls=[];const r=await orchestrate({...cfg,mode:"workflow",available:pool,workflow:automatic()},async(url,opt)=>{const b=body(opt);calls.push(b.model);if(calls.length===1)return Response.json({error:"quota_exhausted"},{status:429});return reply(b.model,"done");});
- assert.equal(calls.length,2);assert.equal(r.status,"review-required");
+ assert.equal(calls.length,2);assert.notEqual(calls[0].split("::")[1],calls[1].split("::")[1]);assert.equal(r.status,"review-required");
+});
+
+test("shared quota and ambiguous native outcomes do not trigger alternate dispatch",async()=>{
+ for(const failure of [{status:429,error:"gateway_quota_exhausted"},{status:429,error:"account_daily_limit"},{status:429,error:"unknown"},{status:502,error:"provider_unavailable"},{status:503,error:"account_meter_unavailable"},null]){
+  let calls=0;const r=await orchestrate({...cfg,mode:"workflow",workflow:automatic()},async()=>{calls++;if(!failure)throw Error("lost response");return Response.json({error:failure.error},{status:failure.status});});
+  assert.equal(calls,1);assert.equal(r.status,"incomplete-workflow");
+ }
 });
 
 const conditional=(check="local-findings",maxAttempts=3)=>({mode:"manual",kind:"engineering",strategy:"balanced",maxAttempts,steps:[{id:"s1",role:"develop",model:ids[0],dependsOn:[]},{id:"s2",role:"review",model:ids[1],dependsOn:["s1"],when:{stage:"s1",check}}]});

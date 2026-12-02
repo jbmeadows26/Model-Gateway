@@ -137,3 +137,10 @@ test("AIHubMix quota notice is not treated as a factual answer",async()=>{
  const r=await ask("aihubmix::coding-glm-5.4-free",[{role:"user",content:"x"}],"",async()=>reply("coding-glm-5.4-free","Your trial calls are used up. Please top up to continue."),1200,{aihubmix:{key:"test",confirmed:true}});
  assert.equal(r.status,"unavailable");assert.equal(r.reason,"Possible provider quota notice");
 });
+
+test("native retry eligibility requires explicit provider quota code and matching HTTP status",async()=>{
+ for(const [status,code,eligible] of [[429,"quota_exhausted",true],[429,"gateway_quota_exhausted",false],[429,"account_daily_limit",false],[429,"other",false],[502,"quota_exhausted",false]]){
+  const r=await ask(models[0],[{role:"user",content:"x"}],"",async()=>Response.json({error:code},{status}),1200,config.session);
+  assert.equal(r.retryEligible===true,eligible);assert.equal(r.status,"unavailable");
+ }
+});

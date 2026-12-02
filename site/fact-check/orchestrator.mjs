@@ -118,7 +118,8 @@ function ranked(config,prompt,role,used){
  });
  return rankModels(pool,{role,strategy:config.workflow.strategy,used});
 }
-const retryable=a=>a.status==="unavailable"&&(/^(HTTP (429|502|503|504)|Network, timeout, or invalid response|Possible provider quota notice)$/.test(a.reason||""));
+// Do not re-dispatch on an ambiguous outcome or a shared account/global quota.
+const retryable=a=>a.status==="unavailable"&&(route(a.requestedModel)?.native?a.retryEligible===true&&a.reason==="Native request blocked (HTTP 429)":a.reason==="HTTP 429");
 async function executeWorkflow(config,out,fetcher,progress){
  const workflow=normalizeWorkflow(config.workflow);
  if(!config.consent)throw Error("Explicit hosted consent is required");
