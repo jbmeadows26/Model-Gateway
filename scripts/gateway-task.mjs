@@ -1,7 +1,7 @@
 import {readFile,writeFile,realpath,stat} from "node:fs/promises";
 import {resolve,relative,isAbsolute} from "node:path";
 import {pathToFileURL} from "node:url";
-import {discoverProviders,run} from "../site/fact-check/engine.mjs";
+import {route} from "../site/fact-check/engine.mjs";
 import {orchestrate,MODES,handoff,inspect,normalizeWorkflow} from "../site/fact-check/orchestrator.mjs";
 export function configuration(raw,env={}){
  if(!raw||typeof raw!=="object"||!["answer","fact-check",...MODES].includes(raw.mode)||typeof raw.prompt!=="string"||!raw.prompt.trim()||raw.prompt.length>12000)throw Error("Invalid task configuration");
@@ -12,16 +12,14 @@ export function configuration(raw,env={}){
  if(!local&&raw.allowHosted!==true)throw Error("Hosted processing requires allowHosted: true");
  if(!local&&inspect(raw.prompt).findings.some(f=>f.rule==="possible-secret"))throw Error("Possible credential in task; remove before hosted execution");
  if(env.GATEWAY_PUBLIC_ARTIFACT==="1"&&raw.allowArtifactPublication!==true)throw Error("Public artifact publication requires explicit approval");
- const direct=(p)=>({key:env["GATEWAY_"+p+"_KEY"]||"",confirmed:env["GATEWAY_"+p+"_FREE"]==="1"});
- return {local,config:{mode:raw.mode,prompt:raw.prompt,models,workflow,consent:raw.allowHosted===true,shareCandidate:raw.shareCandidate===true,query:raw.query,reviewer:raw.reviewer,target:raw.target,destination:raw.destination,key:env.GATEWAY_OPENROUTER_KEY||"",session:{groq:direct("GROQ"),gemini:direct("GEMINI"),aihubmix:direct("AIHUBMIX"),allowTraining:false}}};
+ if(!local&&models.some(id=>!route(id)?.native))throw Error("Hosted tasks require approved exact native model IDs");
+ if(!local&&workflow?.steps.some(s=>s.model!=="auto"&&!route(s.model)?.native))throw Error("Hosted workflows require approved exact native model IDs");
+ return {local,config:{mode:raw.mode,prompt:raw.prompt,models,workflow,consent:raw.allowHosted===true,shareCandidate:raw.shareCandidate===true,query:raw.query,reviewer:raw.reviewer,target:raw.target,destination:raw.destination,key:"",session:{nativeOnly:true,allowTraining:false}}};
 }
 export async function execute(raw,env={},fetcher=fetch){
  const {local,config}=configuration(raw,env);
- if(!local){
-  const found=await discoverProviders(config.session,fetcher);
-  config.available=found.models;
- }
- const report=await (MODES.includes(config.mode)?orchestrate:run)(config,fetcher);
+ if(!local)throw Error("Hosted CLI execution requires scripts/native-automation.mjs and scoped native approvals");
+ const report=await orchestrate(config,fetcher);
  return report.schema==="model-gateway.task.v1"?handoff(report):report;
 }
 async function main(){

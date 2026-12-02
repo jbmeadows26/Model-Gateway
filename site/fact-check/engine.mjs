@@ -1,5 +1,4 @@
 // Free-model comparison pilot. No persistence or automatic paid fallback.
-export const API = "https://openrouter.ai/api/v1";
 export const WIKI = "https://en.wikipedia.org/w/api.php";
 export const MAX_MODELS = 6;
 export const LOCAL_ACCOUNT_API = "http://127.0.0.1:43117/local";
@@ -16,20 +15,10 @@ export function route(id) {
   if(/^chatgpt::[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(id))return {provider:"chatgpt",model:id.slice(9)};
   for(const p of ["groq","gemini"]) if(id.startsWith(p+"::") && DIRECT_MODELS[p].includes(id.slice(p.length+2))) return {provider:p,model:id.slice(p.length+2)};
   if(/^aihubmix::[a-zA-Z0-9][a-zA-Z0-9_.-]*-free$/.test(id)) return {provider:"aihubmix",model:id.slice("aihubmix::".length)};
-  if(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+:free$/.test(id)) return {provider:"openrouter",model:id};
   return null;
 }
 const confirmed=(session,p)=>session?.[p]?.confirmed===true && typeof session[p].key==="string" && !!session[p].key.trim();
-const maxPrice = {prompt:0,completion:0,request:0,image:0};
 const isZero = x => (typeof x==="number" || (typeof x==="string" && x.trim()!=="")) && Number.isFinite(Number(x)) && Number(x)===0;
-export function eligible(row) {
-  const p=row?.pricing;
-  return typeof row?.id==="string" && row.id.endsWith(":free") &&
-    p && isZero(p.prompt) && isZero(p.completion) &&
-    Object.values(p).every(v=>v==null || isZero(v)) &&
-    row.architecture?.input_modalities?.includes("text") &&
-    row.architecture?.output_modalities?.includes("text");
-}
 async function request(url, options={}, fetcher=fetch, byteLimit=2_000_000) {
   const ctl=new AbortController();
   const timer=setTimeout(()=>ctl.abort(),45000);
@@ -53,28 +42,19 @@ async function request(url, options={}, fetcher=fetch, byteLimit=2_000_000) {
     if(!res.ok){
       if(parsed?.error==="unexpected_reported_cost")throw Error("Unexpected reported cost");
       if(parsed?.error==="model_identity_mismatch")throw Error("Returned model identity differs from requested model");
-      throw Error("Native request blocked (HTTP "+res.status+")");
+      const error=Error("Native request blocked (HTTP "+res.status+")");
+      // Only a provider quota rejection is eligible for alternate-provider routing.
+      // Global/account limits and unknown transport outcomes must not be bypassed.
+      if(res.status===429&&parsed?.error==="quota_exhausted")error.retryEligible=true;
+      throw error;
     }
     return parsed;
   } finally {clearTimeout(timer);}
 }
-export async function catalog(fetcher=fetch) {
-  const raw=await request(API+"/models",{},fetcher);
-  if(!Array.isArray(raw.data)) throw new Error("Invalid model catalog");
-  return raw.data.filter(r=>eligible(r)&&route(r.id)?.provider==="openrouter").map(r=>({id:r.id,name:r.name||r.id,provider:"openrouter",context:r.context_length||null,pricing:r.pricing}));
-}
-// Discovery is intentionally broader than inference authorization. No paid model enters catalog().
-export async function catalogInventory(fetcher=fetch){
- const raw=await request(API+"/models?output_modalities=all",{},fetcher,16_000_000);
- if(!Array.isArray(raw.data))throw Error("Invalid model inventory");
- const rows=raw.data.filter(r=>typeof r?.id==="string"&&/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.:-]+$/.test(r.id)).map(r=>{
-  const text=Array.isArray(r.architecture?.input_modalities)&&r.architecture.input_modalities.includes("text")&&Array.isArray(r.architecture?.output_modalities)&&r.architecture.output_modalities.includes("text");
-  const p=r.pricing,known=p&&["prompt","completion"].every(k=>p[k]!=null&&String(p[k]).trim()!==""&&Number.isFinite(Number(p[k]))&&Number(p[k])>=0);
-  const runnable=eligible(r)&&route(r.id)?.provider==="openrouter";
-  return {id:r.id,name:typeof r.name==="string"?r.name:r.id,provider:"openrouter",context:r.context_length||null,pricing:p||null,freeRunnable:!!runnable,access:runnable?"free":!text?"unsupported-modality":!known?"pricing-unknown":Object.values(p).some(v=>v!=null&&!isZero(v))?"paid":"not-approved",outputModalities:Array.isArray(r.architecture?.output_modalities)?r.architecture.output_modalities.filter(x=>typeof x==="string"):[]};
- });
- return [...new Map(rows.map(r=>[r.id,r])).values()].sort((x,y)=>x.id.localeCompare(y.id));
-}
+// Compatibility entry points are intentionally non-operational. No credential,
+ // environment variable, model ID or custom transport can enable them.
+export async function catalog(){throw Error("Restricted provider retired");}
+export async function catalogInventory(){throw Error("Restricted provider retired");}
 // Require an active exact free text model and explicit zero prices.
 export function eligibleAIHubMix(row){
   const p=row?.pricing,lines=row?.pricing_lines;
@@ -96,7 +76,7 @@ export async function nativeInventory(fetcher=fetch){
 }
 export async function discoverProviders(session={},fetcher=fetch) {
   const rows=[], states={};
-  const jobs=session.nativeOnly===true?[]:[["openrouter",async()=>catalog(fetcher)]];
+  const jobs=[];
   if(session.native===true)jobs.push(["native",async()=>(await nativeInventory(fetcher)).models]);
   if(planAuthorized(session))jobs.push(["chatgpt",async()=>{const raw=await request(LOCAL_ACCOUNT_API+"/models",{},fetcher);if(!Array.isArray(raw.models))throw Error("Invalid account catalog");return raw.models.filter(x=>route("chatgpt::"+x.id)?.provider==="chatgpt").map(x=>({id:"chatgpt::"+x.id,name:x.name||x.id,provider:"chatgpt",model:x.id,costBasis:"existing ChatGPT plan or credits; user-confirmed no additional purchases"}));}]);else states.chatgpt="not-configured";
   if(confirmed(session,"aihubmix"))jobs.push(["aihubmix",()=>aihubmixCatalog(fetcher)]);else states.aihubmix="not-configured";
@@ -119,12 +99,12 @@ export function validateSelection(prompt,models,available,mode,session={}) {
   if(!["answer","fact-check"].includes(mode)) throw new Error("Invalid mode");
   if(typeof prompt!=="string"||!prompt.trim()||prompt.length>3000) throw new Error("Enter a prompt of 1–3000 characters");
   if(!Array.isArray(models)||new Set(models).size!==models.length||models.length<(mode==="fact-check"?2:1)||models.length>MAX_MODELS) throw new Error("Select "+(mode==="fact-check"?"2–6 distinct models":"1–6 distinct models"));
-  if(models.some(m=>{const r=route(m);return !r||!available.some(a=>a.id===m&&(r.native?session.native===true&&a.native===true&&a.provider===r.provider&&a.model===r.model&&a.expires>Date.now():r.provider==="chatgpt"?a.provider==="chatgpt"&&a.model===r.model&&planAuthorized(session):r.provider==="openrouter"?isZero(a.pricing?.prompt)&&isZero(a.pricing?.completion)&&Object.values(a.pricing).every(v=>v==null||isZero(v)):a.provider===r.provider&&confirmed(session,r.provider)&&(r.provider!=="aihubmix"||(a.model===r.model&&isZero(a.pricing?.input)&&isZero(a.pricing?.output)&&Object.values(a.pricing).every(isZero)&&Array.isArray(a.pricingLines)&&a.pricingLines.every(l=>isZero(l?.cost_usd))))));}))throw new Error("Selection is not in the current eligible catalog or account is not confirmed free-only");
+  if(models.some(m=>{const r=route(m);return !r||!available.some(a=>a.id===m&&(r.native?session.native===true&&a.native===true&&a.provider===r.provider&&a.model===r.model&&a.expires>Date.now():r.provider==="chatgpt"?a.provider==="chatgpt"&&a.model===r.model&&planAuthorized(session):a.provider===r.provider&&confirmed(session,r.provider)&&(r.provider!=="aihubmix"||(a.model===r.model&&isZero(a.pricing?.input)&&isZero(a.pricing?.output)&&Object.values(a.pricing).every(isZero)&&Array.isArray(a.pricingLines)&&a.pricingLines.every(l=>isZero(l?.cost_usd))))));}))throw new Error("Selection is not in the current eligible catalog or account is not confirmed free-only");
 }
 async function directAsk(id,messages,session,fetcher,tokens){
   const r=route(id),result={requestedModel:id,provider:r?.provider||null,startedAt:new Date().toISOString(),status:"unavailable",answer:null,costBasis:"user-confirmed free account; billed cost unavailable"};
   try {
-    if(!r||r.provider==="openrouter"||!confirmed(session,r.provider))throw Error("Free account confirmation required");
+    if(!r||!confirmed(session,r.provider))throw Error("Free account confirmation required");
     const key=session[r.provider].key;
     let raw;
     if(r.provider==="groq"||r.provider==="aihubmix"){
@@ -163,7 +143,7 @@ export async function ask(model,messages,key,fetcher=fetch,tokens=1200,session={
       if(raw.provider!==r.provider||raw.model!==r.model)throw Error("Returned model identity differs from requested model");
       if(!["answered","incomplete"].includes(raw.status)||typeof raw.answer!=="string"||!raw.answer.trim())throw Error("Invalid native output");
       result.model=model;result.answer=raw.answer;result.status=raw.status;result.usage=raw.usage;result.finishReason=raw.finishReason;result.accountCostVerified=false;
-    }catch(e){result.reason=/^(HTTP \d+|Native request blocked \(HTTP \d+\)|Unexpected reported cost|Native context limit exceeded|Returned model identity differs from requested model|No native session|Invalid native output)$/.test(e.message)?e.message:"Network, timeout, or invalid response";}
+    }catch(e){result.reason=/^(HTTP \d+|Native request blocked \(HTTP \d+\)|Unexpected reported cost|Native context limit exceeded|Returned model identity differs from requested model|No native session|Invalid native output)$/.test(e.message)?e.message:"Network, timeout, or invalid response";if(e.retryEligible===true&&e.message==="Native request blocked (HTTP 429)")result.retryEligible=true;}
     result.finishedAt=new Date().toISOString();return result;
   }
   if(r?.provider==="chatgpt"){
@@ -178,30 +158,8 @@ export async function ask(model,messages,key,fetcher=fetch,tokens=1200,session={
     }catch(e){result.answer=null;result.reason=/^(HTTP \d+|Account plan authorization required|Returned model identity differs from requested model|Incomplete subscription response)$/.test(e.message)?e.message:"Network, timeout, or invalid response";}
     result.finishedAt=new Date().toISOString();return result;
   }
-  if(r&&r.provider!=="openrouter")return directAsk(model,messages,session,fetcher,tokens);
-  if(!r||!model.endsWith(":free")||typeof key!=="string"||!key.trim())return {requestedModel:model,status:"unavailable",answer:null,reason:"No authorized exact free route"};
-  const startedAt=new Date().toISOString();
-  const body={model,messages,stream:false,max_tokens:tokens,provider:{max_price:maxPrice,allow_fallbacks:false,data_collection:session.allowTraining===true?"allow":"deny"}};
-  const result={requestedModel:model,provider:"openrouter",startedAt,status:"unavailable",answer:null};
-  try {
-    const raw=await request(API+"/chat/completions",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+key},body:JSON.stringify(body)},fetcher);
-    result.model=raw.model||null;
-    result.generationId=raw.id||null;
-    result.usage=raw.usage||null;
-    result.finishReason=raw.choices?.[0]?.finish_reason||null;
-    const choice=raw.choices?.[0]?.message;
-    result.answer=typeof choice?.content==="string"?choice.content:null;
-    result.citations=Array.isArray(choice?.annotations)?choice.annotations:[];
-    if(raw.usage?.cost!=null&&!isZero(raw.usage.cost)) throw new Error("Unexpected reported cost");
-    if(result.model!==model) throw new Error("Returned model identity differs from requested model");
-    if(!result.answer?.trim()) throw new Error("Empty answer");
-    result.status=result.finishReason==="length"?"truncated":result.finishReason==="stop"?"answered":"incomplete";
-  } catch(e) {
-    result.answer=null;result.citations=[];
-    result.reason=e instanceof Error&&/^(HTTP \d+|Unexpected reported cost|Returned model identity differs from requested model|Empty answer|Response exceeds limit)$/.test(e.message)?e.message:"Network, timeout, or invalid response";
-  }
-  result.finishedAt=new Date().toISOString();
-  return result;
+  if(r)return directAsk(model,messages,session,fetcher,tokens);
+  return {requestedModel:model,status:"unavailable",answer:null,reason:"No authorized exact route"};
 }
 export async function searchEvidence(query,fetcher=fetch) {
   if(typeof query!=="string"||!query.trim()||query.length>250) throw new Error("Enter an independent source search query (1–250 characters)");
@@ -234,7 +192,7 @@ export function validateReview(raw,sources,answers,original=null) {
 }
 export async function run({prompt,models,mode,available,key,consent,query,reviewer,original=null,session={},signal},fetcher=fetch,onProgress=()=>{}) {
   validateSelection(prompt,models,available,mode,session);
-  if(!consent||models.some(m=>route(m)?.provider==="openrouter"&&(typeof key!=="string"||!key.trim())))throw new Error("Explicit hosted consent and appropriate session credentials are required");
+  if(!consent)throw new Error("Explicit hosted consent is required");
   if(mode==="fact-check"&&(!models.includes(reviewer)||typeof query!=="string"||!query.trim()||query.length>250))throw new Error("Choose a comparison model and a source search query");
   const report={schema:"ea.fact-check.v1",mode,prompt,models:[...models],reviewer:mode==="fact-check"?reviewer:null,original,createdAt:new Date().toISOString(),answers:[],sources:[],sourceStatus:"not-requested",review:null,comparison:null};
   const policyFailure=a=>/Unexpected reported cost|Returned model identity differs/.test(a.reason||"");

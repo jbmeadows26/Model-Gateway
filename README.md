@@ -1,4 +1,6 @@
-# Free Model Gateway — standalone fact-check workspace
+# Model Gateway — independent provider workspace
+
+**Current launch policy:** The commercial product uses independent, approved native model routes. OpenRouter is a competitive reference only. The historical catalog, OAuth and inference descriptions below are archival and superseded: the static Pages workspace offers local tools and independent public discovery only, with an explicit link to the hosted Gateway. Legacy hosted CLI tasks must use the scoped native automation runner; the old CLI supports local operations only. No OpenRouter keys, catalog calls, OAuth exchange or model dispatch are enabled. No new costs or provider permissions are implied.
 
 This is a seed for the separate public repository jbmeadows26/Model-Gateway. The source is maintained in Power-Atlas, and each package pins an upstream Git commit and hashes the four public assets. The only source transformation is the navigation link to Eastern Axis.
 

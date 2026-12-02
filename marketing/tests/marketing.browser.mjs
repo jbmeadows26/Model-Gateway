@@ -65,7 +65,9 @@ async function workspace(page,width,name){
  const policy=page.locator('.topbar .policy');
  assert.equal(await policy.textContent(),'No paid fallback');
  if(width>720)await visible(policy);
- await visible(page.getByRole('button',{name:'Sign in to OpenRouter'}));
+ await visible(page.getByRole('button',{name:'Open Model Gateway',exact:true}));
+ assert.equal(await page.locator('#account-status').textContent(),'Local only');
+ assert.equal(await page.getByRole('button',{name:/OpenRouter/}).count(),0);
  await visible(page.getByRole('heading',{name:'Results',exact:true}));
  await visible(page.locator('.workspace'));
  await page.getByRole('button',{name:'Account and privacy settings'}).click();
@@ -74,6 +76,8 @@ async function workspace(page,width,name){
  await visible(settings.getByText(/Only exact free model routes are allowed\. No paid fallback\./));
  await settings.getByRole('button',{name:'Done',exact:true}).click();
  await settings.waitFor({state:'hidden',timeout:5000});
+ await page.locator('#prompt').fill('Retired static hosted task');await page.locator('#search').click();
+ await visible(page.getByRole('alert').filter({hasText:'Open Model Gateway to run approved models.'}));
  await page.screenshot({path:'test-results/'+name+'-workspace.png',animations:'disabled',timeout:10000});
 }
 try{
