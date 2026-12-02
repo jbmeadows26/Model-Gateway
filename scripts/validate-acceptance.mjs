@@ -13,6 +13,7 @@ export function validate(reg){
   assert.ok(["blocked","partial","implemented-unverified","verified"].includes(p.status),p.id);
   assert.ok(/^https:\/\//.test(p.source),p.id);
   assert.ok(Array.isArray(p.evidence),p.id);
+  if(p.id==="openrouter"){assert.equal(p.status,"blocked","Restricted competitor must remain blocked");assert.equal(p.evidence.length,0,"No operational authorization for restricted competitor");}
   if(p.status!=="verified"){assert.ok(p.blocker?.trim(),p.id);continue;}
   assert.ok(!p.blocker,p.id);
   const types=new Set();

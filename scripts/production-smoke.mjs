@@ -10,12 +10,12 @@ for(const engine of [chromium,webkit]){
    const page=await browser.newPage({viewport});
    let errors=0;
    page.on("pageerror",()=>errors++);
-   // Public catalog only: no provider authorization, inference, or credentials.
+   // Retired static origin: public independent discovery and local tools only.
    const response=await page.goto(base,{waitUntil:"domcontentloaded"});
    assert.equal(response.status(),200);
    for(let visit=0;visit<2;visit++){
     if(visit)await page.reload({waitUntil:"domcontentloaded"});
-    await page.locator("#openrouter-login").waitFor();
+    await page.getByRole("button",{name:"Open Model Gateway",exact:true}).waitFor();
     const layout=await page.evaluate(()=>{
      const targets=[...document.querySelectorAll(".account-grid button,.taskbar label,#prompt,#search,#output-title")].filter(e=>e.getClientRects().length);
      return {overflow:document.documentElement.scrollHeight-innerHeight,wide:document.documentElement.scrollWidth-innerWidth,clipped:targets.filter(e=>{const r=e.getBoundingClientRect();return r.top<0||r.bottom>innerHeight+1||r.left<0||r.right>innerWidth+1;}).length};
@@ -30,7 +30,7 @@ for(const engine of [chromium,webkit]){
     await page.screenshot({path:"production-smoke/"+engine.name()+"-"+viewport.width+"-"+visit+"-accounts.png"});
     await page.locator("#provider-picker [data-close]").click();
     await page.locator("#bug-open").click();await page.locator("#bug-description").fill("Production UI smoke — not submitted");const submit=page.locator("#bug-submit");assert.ok(await submit.isEnabled());const sb=await submit.boundingBox();assert.ok(sb&&sb.y>=0&&sb.y+sb.height<=viewport.height+1);await page.locator("#bug-picker [data-close]").click();
-    await page.locator("#prompt").fill("Production preflight — not sent");await page.locator("#search").click();await page.getByRole("alert").filter({hasText:"Sign in with OpenRouter once"}).waitFor();
+    await page.locator("#prompt").fill("Production preflight — not sent");await page.locator("#search").click();await page.getByRole("alert").filter({hasText:"Open Model Gateway to run approved models."}).waitFor();
     assert.equal(errors,0);
     records.push({engine:engine.name(),viewport,visit:visit?"returning":"fresh",layout,pageErrors:errors,passed:true});
    }

@@ -12,8 +12,8 @@
   "providers": [
     {
       "id": "openrouter",
-      "status": "implemented-unverified",
-      "blocker": "Competitive reference only for the commercial launch. No hosted catalog, authentication, inference, credential forwarding or fallback without explicit written commercial permission and separate owner approval. Historical Pages/CLI adapter is legacy code, not commercial authorization; retirement of any published legacy runtime remains a launch gate.",
+      "status": "blocked",
+      "blocker": "Competitive reference only. Runtime catalog, authorization and inference paths retired; deployment of the retired static workspace and current hosted release must be verified. No reactivation without written commercial permission and separate owner approval.",
       "source": "https://openrouter.ai/docs/guides/overview/auth/oauth",
       "evidence": []
     },

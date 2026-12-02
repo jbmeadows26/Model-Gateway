@@ -114,7 +114,7 @@ export function importWorkflowTemplate(raw){
 }
 function ranked(config,prompt,role,used){
  const pool=(config.available||[]).filter(a=>{
-  try{validateSelection(prompt,[a.id],config.available,"answer",config.session);return route(a.id).provider!=="openrouter"||!!config.key?.trim();}catch{return false;}
+  try{validateSelection(prompt,[a.id],config.available,"answer",config.session);return true;}catch{return false;}
  });
  return rankModels(pool,{role,strategy:config.workflow.strategy,used});
 }
