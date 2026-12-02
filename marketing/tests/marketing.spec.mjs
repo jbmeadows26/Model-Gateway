@@ -17,7 +17,7 @@ test('marketing content, layout, links and keyboard navigation', async ({ page }
   await page.goto(process.env.GATEWAY_COMBINED_QA ? '/marketing/' : '/', {waitUntil:'domcontentloaded'});
   await expect(page).toHaveTitle('Model Gateway | AI Orchestration, Model Discovery & Automation');
   await expect(page.locator('main > section')).toHaveCount(11);
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('Limitless intelligence.');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('One workspace.');
   await expect(page.locator('#capabilities article')).toHaveCount(6);
   await expect(page.getByRole('link', { name: 'Get Started' })).toHaveAttribute('href', 'https://model-gateway-two.vercel.app/');
   for (const name of ['Explore the Model Library','Explore Developer Tools','Open Model Gateway']) {
@@ -51,7 +51,7 @@ test('existing workspace remains at root', async ({ page }) => {
   const policy = page.locator('.topbar .policy');
   await expect(policy).toHaveText('No paid fallback');
   if (page.viewportSize().width > 720) await expect(policy).toBeVisible();
-  await expect(page.getByRole('button',{name:'Sign in to OpenRouter'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Open Model Gateway'})).toBeVisible();
   await expect(page.getByRole('heading',{name:'Results',exact:true})).toBeVisible();
   await expect(page.locator('.workspace')).toBeVisible();
   await page.getByRole('button', {name:'Account and privacy settings'}).click();
