@@ -512,3 +512,19 @@ html,body{background:radial-gradient(ellipse at 60% -10%,#242333 0,transparent 6
  .topbar .policy{flex-shrink:1;min-inline-size:0;overflow:hidden}.topbar .policy:after{white-space:nowrap}
  .topbar #bug-open,.topbar #providers-open{flex:none}
 }
+
+/* Approved Elephant Gateway identity */
+:root{--bg:#090f20;--panel:#141d31;--text:#f4f7ff;--muted:#bbc8e1;--line:#354361;--focus:#8abfff;--accent:#9b87ff;--green:#64dfb5}
+html,body{background:radial-gradient(ellipse at 42% 0,#142242 0,transparent 65%),#090f20}
+.topbar,.account-strip{border-color:#29354f}.topbar .mark{width:42px;height:30px;flex:none}.topbar h1{font-weight:740;letter-spacing:-.035em}
+.topbar .policy{background:#182d32;border-color:#2f4b4d;color:#c6f3e5}.account-grid button.native-account,.account-grid button[aria-pressed=true]{background:#171f34;border-color:#35425e}
+.taskbar label{background:linear-gradient(155deg,#172238,#131c2d);border-color:#2b3954;color:#e6edfb}.taskbar label:has(input:checked){background:linear-gradient(140deg,#7760f8,#4f34e5);border-color:#9b86ff;box-shadow:0 0 14px #7b58ff35}
+.composer,.output{background:linear-gradient(145deg,#131c30,#0e1728 65%,#0b1424);border-color:#2d3b56}
+.composer textarea{background:linear-gradient(140deg,#18263f,#152238);border-color:#48617f;color:#f1f6ff}
+button.quiet,#composer-head #pick-models,.workflow-quick>label,.planned-stage.quiet,.stage-result,.workflow-trace,.run-metrics{background:linear-gradient(145deg,#19263e,#141e32);border-color:#394b6a;color:#eff4ff}
+.workflow-model-strip button.assigned-chip,.workflow-model-strip button.assigned-add,.assigned-auto,.stage-model{background:#1a2a43;border-color:#354b6b;color:#e7efff}.planned-stage b{background:#3e3983;border-color:#6159b5}
+.stage-copy small,.stage-result-head p,.workspace-subtitle,.run-metrics small{color:#b9c7e0}#search{background:linear-gradient(170deg,#8066fd,#5538ed 70%,#593ce7)!important;border-color:#9278ff!important}
+.run-state[data-status="review-required"],.stage-result[data-state="responses-received"] .stage-state{background:#113930;border-color:#266955;color:#8cf7ce}.stage-result-icon{background:#23314c;border-color:#3d5073;color:#d1daff}
+dialog{background:#0e1729;border-color:#405679}.dialog-head,.dialog-foot,article,.evidence-strip>div,.developer-pipeline>div,.selected-model,#models .catalog-model{background:#142036;border-color:#354965}
+@media(min-width:370px) and (max-width:720px) and (min-height:780px){.topbar .mark{width:27px;height:22px}.topbar h1{font-size:13px}.topbar .policy{padding:4px 3px}.topbar .policy:after{font-size:8px}}
+@media(max-width:369px),(max-height:500px){.topbar h1{font-size:13px}}

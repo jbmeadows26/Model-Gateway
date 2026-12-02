@@ -13,23 +13,23 @@ function authUI(){
   if(!connected)clearProjects();else projectControls();
   const login=$("openrouter-login");
   login.textContent=authPending?"Connecting…":connected?"Sign out":"Sign in to Gateway";
-  login.setAttribute("aria-label",connected?"Sign out of Model Gateway":"Sign in to Model Gateway");
+  login.setAttribute("aria-label",connected?"Sign out of Elephant Gateway":"Sign in to Elephant Gateway");
   login.setAttribute("aria-pressed",String(connected));login.disabled=authPending||busy;
   $("account-status").textContent=connected?"Signed in":gatewayIdentityState==="unavailable"?"Unavailable":"Signed out";
   $("account-connection-state").textContent=connected?"Connected":"Not connected";
   $("account-note").textContent=connected?"One account · approved direct models":"One account. Direct AI access.";
-  $("account-provider-name").textContent="Model Gateway";
+  $("account-provider-name").textContent="Elephant Gateway";
   $("account-provider-description").textContent="Sign in through GitHub to your Gateway account. Provider credentials are managed server-side; no model API key is entered here.";
   $("account-provider-privacy").textContent="The server session expires after one hour. Sign-out revokes the session. Provider access requires separate operator approval; a Gateway login alone does not grant inference.";
   $("search").disabled=authPending||busy;
   return;
  }
  const login=$("openrouter-login");
- login.textContent="Open Model Gateway";login.setAttribute("aria-label","Open Model Gateway");login.setAttribute("aria-pressed","false");login.disabled=busy;
+ login.textContent="Open Elephant Gateway";login.setAttribute("aria-label","Open Elephant Gateway");login.setAttribute("aria-pressed","false");login.disabled=busy;
  $("account-status").textContent="Local only";
  $("account-connection-state").textContent="Not connected";
  $("account-note").textContent="One account. Hosted workspace.";
- $("account-provider-name").textContent="Model Gateway";
+ $("account-provider-name").textContent="Elephant Gateway";
  $("account-provider-description").textContent="This address supports local tools and discovery only. Open the hosted Gateway to sign in and run approved models.";
  $("account-provider-privacy").textContent="No hosted task or legacy authorization is sent from this address.";
  $("search").disabled=busy;
@@ -402,7 +402,7 @@ function render(r){
 }
 function showTaskError(message,action){
  const root=$("results");root.replaceChildren();const panel=document.createElement("article");panel.className="task-error";panel.setAttribute("role","alert");panel.append(text("h3","Task not completed"),text("p",message));
- if(action){const button=text("button",action==="provider"?(hostedRuntime?"Sign in to Gateway":"Open Model Gateway"):action==="models"?"Choose models":action==="local"?"Enable on-device AI":"Review task options","quiet");button.type="button";button.onclick=()=>{if(action==="provider")void signIn();else if(action==="models")openModelLibrary();else if(action==="local"){$("specialist-prompt").value=$("prompt").value;$("providers-open").click();}else showDialog("task-settings");};panel.append(button);}
+ if(action){const button=text("button",action==="provider"?(hostedRuntime?"Sign in to Gateway":"Open Elephant Gateway"):action==="models"?"Choose models":action==="local"?"Enable on-device AI":"Review task options","quiet");button.type="button";button.onclick=()=>{if(action==="provider")void signIn();else if(action==="models")openModelLibrary();else if(action==="local"){$("specialist-prompt").value=$("prompt").value;$("providers-open").click();}else showDialog("task-settings");};panel.append(button);}
  root.append(panel);root.hidden=false;$("empty-state").hidden=true;$("progress").textContent=message;
 }
 $("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();$("search").click();}});
@@ -425,9 +425,9 @@ $("search").addEventListener("click",async()=>{
  const local=useBrowserLocal||["deliver","automate"].includes(m)||(m==="examine"&&!models.length);
  const authorized=id=>Boolean(route(id)?.native&&active.native&&nativeRows.some(m=>m.id===id));
  if(!local){
-  if(hostedRuntime&&!gatewaySignedIn){showTaskError("Sign in to Model Gateway to run approved models.","provider");return;}
+  if(hostedRuntime&&!gatewaySignedIn){showTaskError("Sign in to Elephant Gateway to run approved models.","provider");return;}
   if(hostedRuntime&&!nativeRows.length){showTaskError("No direct model routes have been approved for this account. No inference was attempted.");return;}
-  if(!hostedRuntime){showTaskError("Open Model Gateway to run approved models.","provider");return;}
+  if(!hostedRuntime){showTaskError("Open Elephant Gateway to run approved models.","provider");return;}
   if(!$("consent").checked){showTaskError("Enable the hosted processing consent checkbox, then submit again.");$("consent").focus();return;}
   if(m!=="workflow"&&models.some(id=>!authorized(id))){showTaskError("A selected model has no authorized provider. Connect its provider or change selection.","models");return;}
   if(m==="fact-check"&&models.length<2){showTaskError("Select at least two distinct models for fact checking.","models");return;}

@@ -41,7 +41,7 @@ try{
     });
     await page.addInitScript(()=>{Object.defineProperty(window,"LanguageModel",{configurable:true,writable:true,value:undefined});});
     await page.goto(origin+"/");
-    await page.getByRole("button",{name:"Sign in to Model Gateway",exact:true}).waitFor();
+    await page.getByRole("button",{name:"Sign in to Elephant Gateway",exact:true}).waitFor();
     // Check the actual primary screen before scrolling or opening any menu.
     const assertWorkspace=async()=>{
      const state=await page.evaluate(()=>{
@@ -87,7 +87,7 @@ try{
     const issue=new URL(await page.locator("#bug-github").getAttribute("href"));assert.equal(issue.origin,"https://github.com");assert.equal(issue.pathname,"/jbmeadows26/Model-Gateway/issues/new");assert.equal(issue.searchParams.get("body"),draft);
     const downloadPromise=page.waitForEvent("download");await page.locator("#bug-download").click();const download=await downloadPromise;assert.equal(download.suggestedFilename(),"model-gateway-bug-report.txt");
     const submit=page.locator("#bug-submit");const sb=await submit.boundingBox();assert.ok(sb&&sb.y>=0&&sb.y+sb.height<=viewport.height+1);await submit.click();await page.getByText("Report submitted. Reference:",{exact:false}).waitFor();assert.ok(await submit.isDisabled());
-    await page.locator("#bug-picker [data-close]").click();assert.equal(await page.locator("#prompt").inputValue(),"PRIVATE-PROMPT-FIXTURE");await page.locator("#prompt").fill("Test without provider");await page.locator("#search").click();await page.getByRole("alert").filter({hasText:"Sign in to Model Gateway"}).waitFor();
+    await page.locator("#bug-picker [data-close]").click();assert.equal(await page.locator("#prompt").inputValue(),"PRIVATE-PROMPT-FIXTURE");await page.locator("#prompt").fill("Test without provider");await page.locator("#search").click();await page.getByRole("alert").filter({hasText:"Sign in to Elephant Gateway"}).waitFor();
     // No provider account or hosted consent is needed for an installed local model.
     if(viewport.width===1280||viewport.width===390){
      await page.evaluate(()=>{window.__localCalls={created:0,prompted:0,destroyed:0};window.LanguageModel={availability:async()=>"available",create:async()=>{window.__localCalls.created++;return {prompt:async(p)=>{window.__localCalls.prompted++;return "Local fixture: "+p;},destroy:()=>window.__localCalls.destroyed++};}};});
@@ -110,7 +110,7 @@ try{
      await page.evaluate(()=>{window.LanguageModel=undefined;});
     }
     await page.locator("#prompt").fill("");
-    await page.getByRole("button",{name:"Sign in to Model Gateway",exact:true}).click();await page.getByRole("button",{name:"Sign out of Model Gateway",exact:true}).waitFor();assert.equal(exchangeCount,1);
+    await page.getByRole("button",{name:"Sign in to Elephant Gateway",exact:true}).click();await page.getByRole("button",{name:"Sign out of Elephant Gateway",exact:true}).waitFor();assert.equal(exchangeCount,1);
     await page.locator("#pick-models").click();assert.ok(await page.locator("#model-picker").isVisible());await page.locator("#models input").first().waitFor();
     assert.equal(await page.locator("#models input").count(),7);
     assert.equal(await page.locator("#models .catalog-model").count(),10);
@@ -180,12 +180,12 @@ try{
       if(viewport.width===390){const summary=await page.locator(".run-metrics").evaluate(el=>{const b=el.getBoundingClientRect(),p=el.closest(".output-body").getBoundingClientRect();return {visible:b.top>=p.top-1&&b.bottom<=p.bottom+1,metric:b.toJSON(),scrollport:p.toJSON()};});assert.ok(summary.visible,JSON.stringify({viewport,summary}));}
       await page.screenshot({path:"design-qa/"+engine.name()+"-"+viewport.width+"-completed-fixture.png",animations:"disabled"});
     }
-    await page.getByRole("button",{name:"Sign out of Model Gateway",exact:true}).click();await page.getByRole("button",{name:"Sign in to Model Gateway",exact:true}).waitFor();
+    await page.getByRole("button",{name:"Sign out of Elephant Gateway",exact:true}).click();await page.getByRole("button",{name:"Sign in to Elephant Gateway",exact:true}).waitFor();
     await page.locator(".taskbar label").filter({hasText:"Code handoff"}).click();assert.equal(await page.locator("#pick-models").isVisible(),false);assert.equal(await page.locator("#search").textContent(),"Prepare JSON");await page.locator("#prompt").fill("const x = 1;");await page.locator("#search").click();await page.getByText("deliver · prepared-not-delivered").waitFor();assert.ok((await page.locator("#results").textContent()).includes("No external delivery"));
     await page.locator("#prompt").fill("");await page.locator("#search").click();assert.equal(await page.locator("#export").isDisabled(),true);assert.equal(await page.locator("#results").isVisible(),false);
     // The old static origin cannot run a hosted task or exchange a legacy callback.
-    await page.goto(url+"/?code=retired-fixture&state=old");await page.getByRole("button",{name:"Open Model Gateway",exact:true}).waitFor();assert.equal(new URL(page.url()).searchParams.has("code"),false);
-    await page.locator("#prompt").fill("Retired hosted path");await page.locator("#search").click();await page.getByRole("alert").filter({hasText:"Open Model Gateway to run approved models."}).waitFor();
+    await page.goto(url+"/?code=retired-fixture&state=old");await page.getByRole("button",{name:"Open Elephant Gateway",exact:true}).waitFor();assert.equal(new URL(page.url()).searchParams.has("code"),false);
+    await page.locator("#prompt").fill("Retired hosted path");await page.locator("#search").click();await page.getByRole("alert").filter({hasText:"Open Elephant Gateway to run approved models."}).waitFor();
     assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);await page.close();
    }
   }finally{await browser.close();}

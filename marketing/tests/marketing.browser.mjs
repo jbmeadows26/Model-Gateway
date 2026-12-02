@@ -35,12 +35,12 @@ async function marketing(page,name){
  page.on('pageerror',onError);page.on('response',onResponse);
  try{
    await page.goto(origin+'/marketing/',{waitUntil:'domcontentloaded'});
-   assert.equal(await page.title(),'Model Gateway | AI Orchestration, Model Discovery & Automation');
+   assert.equal(await page.title(),'Elephant Gateway | AI Orchestration, Model Discovery & Automation');
    assert.equal(await page.locator('main > section').count(),12);
-   assert.match(await page.getByRole('heading',{level:1}).innerText(),/One workspace\./);
+   assert.match(await page.getByRole('heading',{level:1}).innerText(),/See the whole picture\./); await page.locator('.hero-art img').evaluate(img=>img.decode()); assert.equal(await page.locator('.hero-art img').evaluate(img=>img.naturalWidth),360);
    assert.equal(await page.locator('#capabilities article').count(),6);
    assert.equal(await page.getByRole('link',{name:'Get Started'}).getAttribute('href'),link);
-   for(const title of ['Explore the Model Library','Explore Developer Tools','Open Model Gateway']){
+   for(const title of ['Explore the Model Library','Explore Developer Tools','Open Elephant Gateway']){
      for(const item of await page.getByRole('link',{name:title,exact:true}).all())assert.equal(await item.getAttribute('href'),link);
    }
    await page.getByRole('link',{name:'Explore Models',exact:true}).click();
@@ -53,7 +53,7 @@ async function marketing(page,name){
    await page.keyboard.press('Enter');
    await page.waitForURL(/#main$/,{timeout:5000});
    assert.equal(await page.locator('.hero').evaluate(el=>getComputedStyle(el).display),'grid');
-   await page.getByRole('link',{name:'Model Gateway home'}).click();
+   await page.getByRole('link',{name:'Elephant Gateway home'}).click();
    await page.waitForURL(origin+'/marketing/',{timeout:5000});
    assert.deepEqual(errors,[]);assert.deepEqual(assets,[]);
    await page.screenshot({path:'test-results/'+name+'-marketing.png',fullPage:true,animations:'disabled',timeout:10000});
@@ -65,7 +65,7 @@ async function workspace(page,width,name){
  const policy=page.locator('.topbar .policy');
  assert.equal(await policy.textContent(),'No paid fallback');
  if(width>720)await visible(policy);
- await visible(page.getByRole('button',{name:'Open Model Gateway',exact:true}));
+ await visible(page.getByRole('button',{name:'Open Elephant Gateway',exact:true}));
  assert.equal(await page.locator('#account-status').textContent(),'Local only');
  assert.equal(await page.getByRole('button',{name:/OpenRouter/}).count(),0);
  await visible(page.getByRole('heading',{name:'Results',exact:true}));
@@ -77,7 +77,7 @@ async function workspace(page,width,name){
  await settings.getByRole('button',{name:'Done',exact:true}).click();
  await settings.waitFor({state:'hidden',timeout:5000});
  await page.locator('#prompt').fill('Retired static hosted task');await page.locator('#search').click();
- await visible(page.getByRole('alert').filter({hasText:'Open Model Gateway to run approved models.'}));
+ await visible(page.getByRole('alert').filter({hasText:'Open Elephant Gateway to run approved models.'}));
  await page.screenshot({path:'test-results/'+name+'-workspace.png',animations:'disabled',timeout:10000});
  await page.locator('.taskbar label').filter({hasText:'Workflow'}).click();
  await visible(page.getByRole('heading',{name:'Build workflow'}));

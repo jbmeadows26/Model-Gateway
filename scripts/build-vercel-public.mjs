@@ -18,7 +18,7 @@ const exported = path.join(marketing, 'out');
 assert(existsSync(path.join(exported, 'index.html')), 'Marketing export missing');
 const html = readFileSync(path.join(exported, 'index.html'), 'utf8');
 assert(html.includes('/marketing/_next/'), 'Marketing asset prefix missing');
-assert(html.includes('One workspace.'), 'Marketing homepage missing');
+assert(html.includes('whole picture.'), 'Marketing homepage missing');
 assert(!existsSync(path.join(workspace, 'marketing')), 'Workspace path collision');
 
 rmSync(output, { recursive: true, force: true });
