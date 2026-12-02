@@ -60,3 +60,6 @@ See [local MCP/A2A interoperability and permission policy](governance/AGENT-INTE
 
 ## Bounded unattended execution
 See [scheduler-ready local execution](governance/SCHEDULED-EXECUTION.md) for pinned expiring daily plans, exact native routes, shared run reservations and encrypted results. No scheduler is installed or enabled by default.
+
+## Collaborative project pilot
+See [collaborative project governance](governance/COLLABORATIVE-PROJECTS.md). Operator-provisioned project memberships, encrypted shared references, revision checks and explicit sharing consent; disabled by default. No automatic provider sharing or team billing.

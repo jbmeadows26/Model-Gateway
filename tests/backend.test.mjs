@@ -114,3 +114,18 @@ test("hosted workflow endpoints enforce session, origin and feature flag",async(
  assert.equal((await post("status",{id:"a".repeat(32)})).status,404);
  await f.req("logout",{method:"POST",cookie:s.cookie});assert.equal((await post("status",{id:"a".repeat(32)})).status,401);
 });
+
+test("collaborative project routes enforce first-party session and origin",async()=>{
+ const f=fixture(),s=await f.login(),id="a".repeat(32);
+ assert.equal((await f.req("native/project/list")).status,401);
+ assert.equal((await (await f.req("native/project/list",{cookie:s.cookie})).json()).enabled,false);
+ f.env.GATEWAY_PROJECT_COLLABORATION_ENABLED="true";f.env.GATEWAY_PROJECT_COLLABORATION_KEY=randomBytes(32).toString("base64");
+ const expires=Date.now()+86400000;
+ f.env.GATEWAY_PROJECT_GRANTS=JSON.stringify([{id,expires,members:[{subject:"github:123",role:"owner",expires}]}]);
+ const post=(action,data,source=origin)=>f.req("native/project/"+action,{method:"POST",cookie:s.cookie,data,source});
+ assert.equal((await post("read",{id},"https://evil.example")).status,403);
+ assert.equal((await post("read",{id})).status,200);
+ const r=await post("put",{id,revision:0,shareConsent:true,entry:{id:"note",kind:"decision",sourceRef:"fixture",text:"Private fixture"}});
+ assert.equal(r.status,200);assert.equal((await r.json()).revision,1);
+ await f.req("logout",{method:"POST",cookie:s.cookie});assert.equal((await post("read",{id})).status,401);
+});

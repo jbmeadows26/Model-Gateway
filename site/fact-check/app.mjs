@@ -11,6 +11,8 @@ const base64url=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").re
 function authUI(){
  if(hostedRuntime){
   const connected=gatewaySignedIn;
+  $("project-collaboration").hidden=!connected;
+  if(!connected)clearProjects();else projectControls();
   const login=$("openrouter-login");
   login.textContent=authPending?"Connecting…":connected?"Sign out":"Sign in to Gateway";
   login.setAttribute("aria-label",connected?"Sign out of Model Gateway":"Sign in to Model Gateway");
@@ -432,6 +434,55 @@ $("model-picker").addEventListener("close",()=>{$("pick-models").setAttribute("a
 const hostedOrigin="https://model-gateway-two.vercel.app";
 const hostedRuntime=location.origin===hostedOrigin;
 
+let projectEpoch=0,projectBusy=false,activeProject=null;
+function clearProjectMaterial(){
+ activeProject=null;$("project-result").textContent="";$("project-entry-id").value="";$("project-source").value="";$("project-text").value="";$("project-consent").checked=false;$("project-editor").hidden=true;$("project-delete").hidden=true;
+}
+function clearProjects(){
+ projectEpoch++;projectBusy=false;clearProjectMaterial();$("project-select").replaceChildren(option("","Choose project"));$("project-status").textContent="";projectControls();
+}
+function projectControls(){
+ const locked=projectBusy||!gatewaySignedIn||!hostedRuntime;
+ for(const id of ["project-list","project-select","project-entry-id","project-kind","project-source","project-text","project-consent","project-put","project-remove","project-delete"])$(id).disabled=locked;
+ $("project-read").disabled=locked||!$("project-select").value;
+}
+function showProject(r){
+ if(r?.schema!=="gateway.collaborative-project.v1"||r.id!==$("project-select").value||!Number.isSafeInteger(r.revision)||!["owner","editor","viewer"].includes(r.role)||!Array.isArray(r.entries))throw Error("invalid_project_response");
+ activeProject=r;$("project-result").textContent=r.entries.map(e=>e.id+" · "+e.kind+"\nSource: "+e.sourceRef+"\n"+e.text).join("\n\n");
+ $("project-status").textContent=r.deleted?"Project deleted.":r.role+" · revision "+r.revision+" · "+r.entries.length+" references · unverified source material";
+ $("project-editor").hidden=r.deleted||r.role==="viewer";$("project-delete").hidden=r.deleted||r.role!=="owner";$("project-consent").checked=false;
+}
+async function projectRequest(action,data){
+ if(projectBusy||!hostedRuntime||!gatewaySignedIn)return;
+ projectBusy=true;const epoch=projectEpoch;projectControls();$("project-status").textContent="Requesting project information…";
+ try{
+  const opts={credentials:"same-origin",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(10000)};
+  if(data!==undefined)Object.assign(opts,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
+  const response=await fetch("/api/gateway/native/project/"+action,opts),r=await response.json();
+  if(epoch!==projectEpoch||!gatewaySignedIn)return;
+  if(!response.ok)throw Error(typeof r.error==="string"&&/^[a-z_]+$/.test(r.error)?r.error:"project_unavailable");
+  if(action==="list"){
+   clearProjectMaterial();$("project-select").replaceChildren(option("","Choose project"));
+   if(r.enabled!==true){$("project-status").textContent="Shared projects pilot disabled.";return;}
+   if(!Array.isArray(r.projects))throw Error("invalid_project_response");
+   for(const p of r.projects)if(/^[a-f0-9]{32}$/.test(p.id)&&["owner","editor","viewer"].includes(p.role))$("project-select").append(option(p.id,p.id.slice(0,8)+"… · "+p.role));
+   $("project-status").textContent=r.projects.length?"Choose an approved project and load references.":"No approved projects.";
+  }else{showProject(r);if(action!=="read"){$("project-entry-id").value="";$("project-source").value="";$("project-text").value="";}}
+ }catch(e){if(epoch===projectEpoch){clearProjectMaterial();$("project-status").textContent="Request not confirmed: "+e.message+". Refresh project access and revision before editing.";}}
+ finally{if(epoch===projectEpoch){projectBusy=false;projectControls();}}
+}
+$("project-list").onclick=()=>void projectRequest("list");
+$("project-select").onchange=()=>{clearProjectMaterial();$("project-status").textContent="Load selected project.";projectControls();};
+$("project-read").onclick=()=>void projectRequest("read",{id:$("project-select").value});
+$("project-put").onclick=()=>{
+ const p=activeProject;if(!p||p.role==="viewer"||!$("project-consent").checked){$("project-status").textContent="Confirm member sharing before saving.";return;}
+ void projectRequest("put",{id:p.id,revision:p.revision,shareConsent:true,entry:{id:$("project-entry-id").value,kind:$("project-kind").value,sourceRef:$("project-source").value,text:$("project-text").value}});
+};
+$("project-remove").onclick=()=>{const p=activeProject;if(p&&p.role!=="viewer"&&window.confirm("Remove this reference from the shared project?"))void projectRequest("remove",{id:p.id,revision:p.revision,entryId:$("project-entry-id").value});};
+$("project-delete").onclick=()=>{const p=activeProject;if(p?.role==="owner"&&window.confirm("Delete all shared project references? Prior copies cannot be recalled."))void projectRequest("delete",{id:p.id,revision:p.revision,confirmDelete:true});};
+$("provider-picker").addEventListener("close",()=>{if(!$("provider-picker").open)clearProjects();});
+
+
 // Saved workflow pilot is intentionally separate from the normal in-tab run action.
 let durableRun=null,durableBusy=false,durableEnabled=false,durableEpoch=0;
 function clearDurable(){
@@ -599,13 +650,13 @@ async function runSpecialist(kind){
 $("local-run").onclick=()=>runSpecialist("local");
 $("attachment-run").onclick=()=>runSpecialist("attachment");
 $("providers-open").onclick=async()=>{
- showDialog("provider-picker");refreshSpecialistControls();void refreshMedia();void refreshAccount();
+ showDialog("provider-picker");projectControls();refreshSpecialistControls();void refreshMedia();void refreshAccount();
  const status=await localAvailability();
  $("local-state").textContent=status==="available"?"Local model available":status==="unavailable"?"Local model unavailable on this browser/device":"Browser model download required";
  $("local-run").disabled=status==="unavailable"||busy;
 };
 $("settings-open").onclick=()=>{showDialog("task-settings");if(mode()==="workflow")void durableCapabilities();};
-document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>$(b.dataset.close).close());
+document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>{if(b.dataset.close==="provider-picker")clearProjects();$(b.dataset.close).close();});
 
 // Bug reports are local drafts. Only explicitly entered text and opt-in coarse diagnostics are included.
 const bugIssueBase="https://github.com/jbmeadows26/Model-Gateway/issues/new";

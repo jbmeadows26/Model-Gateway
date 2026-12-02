@@ -25,6 +25,8 @@ on:
       - 'tests/backend.test.mjs'
       - 'backend/gateway.mjs'
       - 'backend/hosted-workflow.mjs'
+      - 'backend/collaborative-project.mjs'
+      - 'tests/collaborative-project.test.mjs'
       - 'backend/neon-store.mjs'
       - 'tests/hosted-workflow.test.mjs'
       - 'tests/neon-store.test.mjs'
@@ -56,6 +58,8 @@ on:
       - 'tests/backend.test.mjs'
       - 'backend/gateway.mjs'
       - 'backend/hosted-workflow.mjs'
+      - 'backend/collaborative-project.mjs'
+      - 'tests/collaborative-project.test.mjs'
       - 'backend/neon-store.mjs'
       - 'tests/hosted-workflow.test.mjs'
       - 'tests/neon-store.test.mjs'
@@ -77,6 +81,7 @@ jobs:
           node-version: '24'
       - name: Check native adapters and service syntax
         run: |
+          node --check backend/collaborative-project.mjs
           node --check backend/hosted-workflow.mjs
           node --check backend/performance.mjs
           node --check scripts/run-model-evaluation.mjs
@@ -89,4 +94,4 @@ jobs:
           node --check scripts/workflow-checkpoint.mjs
           node --check scripts/apply-reviewed-patch.mjs
       - name: Verify registry and native execution using fixtures only
-        run: node --test tests/model-registry.test.mjs tests/direct-execution.test.mjs tests/native-browser-engine.test.mjs tests/backend.test.mjs tests/specialist-capabilities.test.mjs tests/consolidated-execution.test.mjs tests/workflow-checkpoint.test.mjs tests/hosted-workflow.test.mjs tests/neon-store.test.mjs tests/performance.test.mjs tests/scheduled-execution.test.mjs
+        run: node --test tests/model-registry.test.mjs tests/direct-execution.test.mjs tests/native-browser-engine.test.mjs tests/backend.test.mjs tests/specialist-capabilities.test.mjs tests/consolidated-execution.test.mjs tests/workflow-checkpoint.test.mjs tests/hosted-workflow.test.mjs tests/neon-store.test.mjs tests/performance.test.mjs tests/scheduled-execution.test.mjs tests/collaborative-project.test.mjs
