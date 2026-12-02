@@ -13,7 +13,7 @@
     {
       "id": "openrouter",
       "status": "implemented-unverified",
-      "blocker": "Hosted public all-modality catalog restored; legacy Pages/CLI inference only. Hosted delegated authorization, commercial permission and real authorization/inference remain unverified.",
+      "blocker": "Competitive reference only for the commercial launch. No hosted catalog, authentication, inference, credential forwarding or fallback without explicit written commercial permission and separate owner approval. Historical Pages/CLI adapter is legacy code, not commercial authorization; retirement of any published legacy runtime remains a launch gate.",
       "source": "https://openrouter.ai/docs/guides/overview/auth/oauth",
       "evidence": []
     },
