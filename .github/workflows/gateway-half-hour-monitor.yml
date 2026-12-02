@@ -8,6 +8,10 @@ on:
       - '.github/workflows/gateway-half-hour-monitor.yml'
       - 'scripts/half-hour-recovery.mjs'
       - 'tests/half-hour-recovery.test.mjs'
+      - 'scripts/copilot-entitlement.mjs'
+      - 'tests/copilot-entitlement.test.mjs'
+      - 'scripts/readiness-handoff.mjs'
+      - 'tests/readiness-handoff.test.mjs'
 permissions:
   contents: read
 concurrency:
@@ -24,9 +28,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test tests/half-hour-recovery.test.mjs
+      - run: node --test tests/half-hour-recovery.test.mjs tests/copilot-entitlement.test.mjs tests/readiness-handoff.test.mjs
   observe:
-    if: github.repository == 'jbmeadows26/Model-Gateway' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: policy
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -48,7 +52,7 @@ jobs:
           set -euo pipefail
           {
             echo '## Model Gateway readiness'
-            echo "Observed main commit: `$GITHUB_SHA`"
+            printf 'Observed main commit: `%s`\n' "$GITHUB_SHA"
             echo '### Main checks'
             gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" --jq '.check_runs[] | [.name,.status,(.conclusion // "pending")] | @tsv' | while IFS=$'\t' read -r name status conclusion; do
               printf -- '- %s: %s / %s\n' "$name" "$status" "$conclusion"
@@ -90,7 +94,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
   recover:
-    if: github.repository == 'jbmeadows26/Model-Gateway' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: observe
     runs-on: ubuntu-24.04
     timeout-minutes: 3
@@ -126,3 +130,57 @@ jobs:
           [[ "$id" =~ ^[0-9]+$ ]]
           gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/rerun-failed-jobs"
           echo "Requested one re-run of failed exact-main hosted verification run $id following a clean independent observation." >> "$GITHUB_STEP_SUMMARY"
+  handoff:
+    if: always() && github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.policy.result == 'success'
+    needs: [policy, observe, recover]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        if: needs.observe.result == 'success' || needs.observe.result == 'failure'
+        continue-on-error: true
+        with:
+          name: half-hour-hosted-observation
+      - name: Update one durable issue 54 handoff only on change
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          [[ "$current" == "$GITHUB_SHA" ]] || exit 0
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/issues/54" --jq '.state')" == open ]] || exit 0
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" --jq '.check_runs | map({name,status,conclusion})' > main-checks.json
+          gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=20" --jq '.[] | {number,sha:.head.sha,draft}' > pulls.ndjson
+          : > pull-checks.ndjson
+          while IFS= read -r pr; do
+            [[ -n "$pr" ]] || continue
+            sha=$(jq -r '.sha' <<<"$pr")
+            [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/commits/$sha/check-runs?per_page=100" --jq '.check_runs | map({name,status,conclusion})' > checks.json
+            jq -c --argjson pr "$pr" '. as $checks | $pr + {checks:$checks}' checks.json >> pull-checks.ndjson
+          done < pulls.ndjson
+          jq -n --arg sha "$GITHUB_SHA" --slurpfile main main-checks.json --slurpfile pulls pull-checks.ndjson '{sha:$sha,mainChecks:$main[0],pulls:$pulls}' > snapshot.json
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/54/comments?per_page=100" | jq 'add // []' > comments.json
+          node scripts/readiness-handoff.mjs snapshot.json hosted-release.json comments.json > decision.json
+          action=$(jq -r '.action' decision.json)
+          jq '{body}' decision.json > comment.json
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          [[ "$current" == "$GITHUB_SHA" ]] || exit 0
+          case "$action" in
+            create) gh api --method POST "repos/$GITHUB_REPOSITORY/issues/54/comments" --input comment.json --silent ;;
+            update) id=$(jq -r '.id' decision.json); [[ "$id" =~ ^[0-9]+$ ]]; gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" --input comment.json --silent ;;
+            unchanged) echo 'No material handoff change.' ;;
+            duplicate-blocked) echo 'Duplicate bot handoff markers; no mutation.'; exit 1 ;;
+            *) exit 1 ;;
+          esac
