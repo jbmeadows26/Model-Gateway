@@ -20,7 +20,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Verify deployed bytes and backend release identity
+      - name: Verify deployed bytes, backend identity and unauthenticated security controls
         run: |
           set -euo pipefail
           for attempt in $(seq 1 8); do
