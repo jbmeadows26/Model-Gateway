@@ -25,10 +25,14 @@ test("capped and missing counts are not certified coverage",async()=>{
 const headers={"Cache-Control":"no-store","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'"};
 test("production probes omit credentials and send only empty cross-origin mutation requests",async()=>{
  const calls=[],r=await inspectSecurity({identityConfigured:true,fetcher:async(u,o)=>{calls.push({u,o});return Response.json({error:"fixture"},{status:o.method==="POST"?403:401,headers});}});
- assert.equal(r.passed,true);assert.equal(r.safe,true);assert.equal(calls.length,5);assert.ok(calls.every(x=>x.o.credentials==="omit"&&!x.o.headers?.Authorization));assert.ok(calls.filter(x=>x.o.method==="POST").every(x=>x.o.headers.Origin==="https://gateway-probe.invalid"&&x.o.body==="{}"));
+ assert.equal(r.passed,true);assert.equal(r.safe,true);assert.equal(calls.length,10);assert.ok(calls.every(x=>x.o.credentials==="omit"&&!x.o.headers?.Authorization));assert.ok(calls.filter(x=>x.o.method==="POST").every(x=>x.o.headers.Origin==="https://gateway-probe.invalid"&&x.o.body==="{}"));
 });
 test("unconfigured identity stays blocked; unexpected success or missing headers fails",async()=>{
  const blocked=await inspectSecurity({identityConfigured:false,fetcher:async()=>Response.json({error:"identity_not_configured"},{status:503,headers})});
  assert.equal(blocked.blocked,true);assert.equal(blocked.passed,false);assert.equal(blocked.safe,true);
  for(const status of [200,401]){const r=await inspectSecurity({identityConfigured:true,fetcher:async()=>Response.json({},{status})});assert.equal(r.safe,false);}
+});
+
+test("missing native routes are not counted as successful rejection",async()=>{
+ const r=await inspectSecurity({identityConfigured:true,fetcher:async url=>Response.json({error:"not_found"},{status:url.endsWith("/session")?401:404,headers})});assert.equal(r.safe,false);assert.equal(r.passed,false);assert.ok(r.checks.some(x=>x.status===404&&!x.passed));
 });

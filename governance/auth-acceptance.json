@@ -7,7 +7,7 @@
   },
   "gatewayIdentity": {
     "status": "partial",
-    "design": "Hosted first-party Gateway identity via GitHub OAuth PKCE and server-held session. Hosted browser uses approved native text routes without OpenRouter authentication. Static GitHub Pages remains a legacy noncommercial rollback/demo path. Real GitHub OAuth registration, deployment, live mobile/desktop sign-in and independent provider authorization remain unverified."
+    "design": "Hosted first-party Gateway identity via GitHub OAuth PKCE and server-held session. Hosted browser uses separately approved native routes; static Pages is local-only with an explicit link to Gateway. Real mobile/desktop account sign-in and independent provider authorization remain unverified."
   },
   "providers": [
     {

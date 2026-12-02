@@ -9,6 +9,9 @@
   "functions": {
     "api/gateway/[...path].mjs": {
       "maxDuration": 60
+    },
+    "api/gateway/dispatch.mjs": {
+      "maxDuration": 60
     }
   },
   "headers": [
@@ -35,5 +38,75 @@
       "**": false,
       "main": true
     }
-  }
+  },
+  "rewrites": [
+    {
+      "source": "/api/gateway/native/models",
+      "destination": "/api/gateway/dispatch?__gw_native=models"
+    },
+    {
+      "source": "/api/gateway/native/infer",
+      "destination": "/api/gateway/dispatch?__gw_native=infer"
+    },
+    {
+      "source": "/api/gateway/native/account",
+      "destination": "/api/gateway/dispatch?__gw_native=account"
+    },
+    {
+      "source": "/api/gateway/native/media",
+      "destination": "/api/gateway/dispatch?__gw_native=media"
+    },
+    {
+      "source": "/api/gateway/native/media/start",
+      "destination": "/api/gateway/dispatch?__gw_native=media%2Fstart"
+    },
+    {
+      "source": "/api/gateway/native/media/status",
+      "destination": "/api/gateway/dispatch?__gw_native=media%2Fstatus"
+    },
+    {
+      "source": "/api/gateway/native/workflow/capabilities",
+      "destination": "/api/gateway/dispatch?__gw_native=workflow%2Fcapabilities"
+    },
+    {
+      "source": "/api/gateway/native/workflow/start",
+      "destination": "/api/gateway/dispatch?__gw_native=workflow%2Fstart"
+    },
+    {
+      "source": "/api/gateway/native/workflow/status",
+      "destination": "/api/gateway/dispatch?__gw_native=workflow%2Fstatus"
+    },
+    {
+      "source": "/api/gateway/native/workflow/advance",
+      "destination": "/api/gateway/dispatch?__gw_native=workflow%2Fadvance"
+    },
+    {
+      "source": "/api/gateway/native/workflow/cancel",
+      "destination": "/api/gateway/dispatch?__gw_native=workflow%2Fcancel"
+    },
+    {
+      "source": "/api/gateway/native/workflow/delete",
+      "destination": "/api/gateway/dispatch?__gw_native=workflow%2Fdelete"
+    },
+    {
+      "source": "/api/gateway/native/project/list",
+      "destination": "/api/gateway/dispatch?__gw_native=project%2Flist"
+    },
+    {
+      "source": "/api/gateway/native/project/read",
+      "destination": "/api/gateway/dispatch?__gw_native=project%2Fread"
+    },
+    {
+      "source": "/api/gateway/native/project/put",
+      "destination": "/api/gateway/dispatch?__gw_native=project%2Fput"
+    },
+    {
+      "source": "/api/gateway/native/project/remove",
+      "destination": "/api/gateway/dispatch?__gw_native=project%2Fremove"
+    },
+    {
+      "source": "/api/gateway/native/project/delete",
+      "destination": "/api/gateway/dispatch?__gw_native=project%2Fdelete"
+    }
+  ]
 }
