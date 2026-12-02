@@ -1,4 +1,4 @@
-export const APP_URL = "https://model-gateway-two.vercel.app/";
+export const APP_URL = "https://elephantgateway.com/";
 
 const nodes = [
   { x: 70, y: 82, name: "Reason" },
