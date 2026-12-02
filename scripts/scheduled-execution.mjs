@@ -16,8 +16,13 @@ export function scheduledPlanDigest(raw){return hash(JSON.stringify(raw));}
 function localOnly(env){
  if(env.CI||env.GITHUB_ACTIONS||env.GATEWAY_PUBLIC_ARTIFACT==="1"||env.GATEWAY_PRIVATE_CHECKPOINT_DIR)fail("scheduled_local_only");
 }
-export function validateScheduledPlan(raw,env,now=Date.now()){
- localOnly(env);
+// The hosted entry point additionally pins the trusted workflow, source SHA and
+// isolated approval. Local CLI remains local-only, including inspection.
+export function hostedSchedulePolicy(env){
+ if(env.GATEWAY_HOSTED_SCHEDULE_ENABLED!=="true"||env.GITHUB_ACTIONS!=="true"||env.CI!=="true"||env.GITHUB_REPOSITORY!=="jbmeadows26/Model-Gateway"||env.GITHUB_REF!=="refs/heads/main"||env.GITHUB_WORKFLOW_REF!=="jbmeadows26/Model-Gateway/.github/workflows/scheduled-gateway.yml@refs/heads/main"||!["schedule","workflow_dispatch"].includes(env.GITHUB_EVENT_NAME)||!/^[a-f0-9]{40}$/.test(env.GITHUB_SHA||"")||env.GATEWAY_HOSTED_SCHEDULE_SHA!==env.GITHUB_SHA||env.GATEWAY_PUBLIC_ARTIFACT==="1"||env.GATEWAY_PRIVATE_CHECKPOINT_DIR)fail("hosted_schedule_not_approved");
+}
+export function validateScheduledPlan(raw,env,now=Date.now(),execution="local"){
+ if(execution==="hosted")hostedSchedulePolicy(env);else if(execution==="local")localOnly(env);else fail("invalid_schedule_execution");
  if(env.GATEWAY_SCHEDULED_EXECUTION_ENABLED!=="true"||env.GATEWAY_NATIVE_AUTOMATION_ENABLED!=="true")fail("scheduled_execution_disabled");
  if(!own(raw,["schema","id","subject","validFrom","expires","utcMinute","windowMinutes","task"])||raw.schema!=="gateway.scheduled-plan.v1"||typeof raw.id!=="string"||!/^[A-Za-z0-9_-]{1,64}$/.test(raw.id)||!/^automation:[A-Za-z0-9_-]{1,64}$/.test(raw.subject||"")||raw.subject!==env.GATEWAY_NATIVE_AUTOMATION_SUBJECT||!hex(env.GATEWAY_SCHEDULE_PLAN_SHA256)||scheduledPlanDigest(raw)!==env.GATEWAY_SCHEDULE_PLAN_SHA256)fail("schedule_plan_not_approved");
  if(!Number.isSafeInteger(raw.validFrom)||!Number.isSafeInteger(raw.expires)||raw.expires<=raw.validFrom||raw.expires-raw.validFrom>7*DAY||now<raw.validFrom||now>=raw.expires||!Number.isInteger(raw.utcMinute)||raw.utcMinute<0||raw.utcMinute>1439||!Number.isInteger(raw.windowMinutes)||raw.windowMinutes<1||raw.windowMinutes>30||raw.utcMinute+raw.windowMinutes>1440)fail("schedule_window_invalid");
@@ -25,14 +30,17 @@ export function validateScheduledPlan(raw,env,now=Date.now()){
  if(!own(task,["mode","prompt","workflow","allowHosted","shareCandidate","target","destination"])||task.mode!=="workflow"||task.allowHosted!==true||!own(task.workflow,["mode","kind","strategy","steps","failover","maxAttempts","independentReview"])||task.workflow.mode!=="manual"||task.workflow.failover!==false||!Number.isInteger(task.workflow.maxAttempts)||task.workflow.maxAttempts<1||task.workflow.maxAttempts>6||!Array.isArray(task.workflow.steps)||task.workflow.steps.some(s=>!own(s,["id","role","model","dependsOn","when"])))fail("scheduled_exact_workflow_required");
  const {config}=configuration(task,env),steps=config.workflow.steps;
  if(steps.some(s=>!route(s.model)?.native)||steps.length>config.workflow.maxAttempts||steps.some(s=>s.dependsOn.length)&&task.shareCandidate!==true)fail("scheduled_exact_workflow_required");
+ // Hosted pilot permits a serial dependency chain only; no in-flight parallel
+ // stages following an ambiguous response. This does not override native approvals.
+ if(execution==="hosted"&&(raw.utcMinute!==720||raw.windowMinutes!==30||steps.some((step,i)=>i>0&&!step.dependsOn.includes(steps[i-1].id))))fail("hosted_schedule_serial_noon_window_required");
  return config;
 }
 function windowFor(raw,now){
  const day=Math.floor(now/DAY),start=day*DAY+raw.utcMinute*MINUTE,until=Math.min(start+raw.windowMinutes*MINUTE,raw.expires);
  return {day,start,until,active:now>=start&&now<until};
 }
-export async function runScheduledTick(raw,{env={},store,fetcher=fetch,clock=Date.now,persist}={}){
- const now=clock(),config=validateScheduledPlan(raw,env,now);
+export async function runScheduledTick(raw,{env={},store,fetcher=fetch,clock=Date.now,persist,execution="local"}={}){
+ const now=clock(),config=validateScheduledPlan(raw,env,now,execution);
  if(typeof store?.create!=="function"||typeof store?.compareAndSwap!=="function"||typeof persist!=="function")fail("scheduled_storage_required");
  const {day,until,active}=windowFor(raw,now);
  if(!active)return {status:"outside-window",providerRequests:0};
@@ -45,6 +53,7 @@ export async function runScheduledTick(raw,{env={},store,fetcher=fetch,clock=Dat
  if(!await store.create(slot,intent))return {status:"already-reserved",providerRequests:0};
  let report,dispatched=0,uncertain=false;
  const checkedFetch=async(url,opts={})=>{
+  if(execution==="hosted")hostedSchedulePolicy(env);
   if(uncertain||clock()>=until||clock()>=session.expires||env.GATEWAY_SCHEDULED_EXECUTION_ENABLED!=="true")throw Error("Schedule authorization expired or previous outcome unresolved");
   if(opts.method!=="POST")return fetcher(url,opts);
   dispatched++;
@@ -58,7 +67,7 @@ export async function runScheduledTick(raw,{env={},store,fetcher=fetch,clock=Dat
   // Conservatively distinguish them from a completed response if inference was attempted.
   uncertain ||= dispatched>0&&report.modelResponses?.some(x=>x.status==="unavailable");
   const summary={schema:"gateway.scheduled-run.v1",scheduleId:raw.id,utcDay:new Date(day*DAY).toISOString().slice(0,10),planSha256:intent.plan,status:uncertain?"uncertain-review-required":report.status==="review-required"?"responses-review-required":"incomplete-review-required",dispatchesObserved:dispatched,validation:"not-executed",delivery:"not-sent",billingVerified:false};
-  await persist({summary,report});
+  await persist({summary,report},{slot,expires});
   if(!await store.compareAndSwap(slot,1,{...intent,revision:2,status:summary.status,completedAt:clock(),dispatchesObserved:dispatched}))fail("scheduled_state_conflict");
   return summary;
  }catch{

@@ -1,0 +1,53 @@
+name: Bounded hosted Gateway schedule (disabled by default)
+on:
+  schedule:
+    - cron: "0 12 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: gateway-hosted-scheduled-tick
+  cancel-in-progress: false
+jobs:
+  execute:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.ref == 'refs/heads/main' && vars.GATEWAY_HOSTED_SCHEDULE_ENABLED == 'true' && vars.GATEWAY_HOSTED_SCHEDULE_SHA == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install pinned runtime dependencies without lifecycle scripts
+        run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+      - name: Execute approved scheduled plan (encrypted database report only)
+        env:
+          GATEWAY_HOSTED_SCHEDULE_ENABLED: ${{ vars.GATEWAY_HOSTED_SCHEDULE_ENABLED }}
+          GATEWAY_HOSTED_SCHEDULE_SHA: ${{ vars.GATEWAY_HOSTED_SCHEDULE_SHA }}
+          GATEWAY_SCHEDULED_EXECUTION_ENABLED: ${{ vars.GATEWAY_SCHEDULED_EXECUTION_ENABLED }}
+          GATEWAY_SCHEDULE_PLAN_SHA256: ${{ vars.GATEWAY_SCHEDULE_PLAN_SHA256 }}
+          GATEWAY_HOSTED_SCHEDULE_PLAN: ${{ secrets.GATEWAY_HOSTED_SCHEDULE_PLAN }}
+          GATEWAY_SCHEDULE_REPORT_KEY: ${{ secrets.GATEWAY_SCHEDULE_REPORT_KEY }}
+          GATEWAY_NATIVE_AUTOMATION_ENABLED: ${{ vars.GATEWAY_NATIVE_AUTOMATION_ENABLED }}
+          GATEWAY_NATIVE_AUTOMATION_SUBJECT: ${{ vars.GATEWAY_HOSTED_SCHEDULE_SUBJECT }}
+          GATEWAY_ACCOUNT_LIMITS_ENABLED: ${{ vars.GATEWAY_ACCOUNT_LIMITS_ENABLED }}
+          GATEWAY_FREE_TEXT_DAILY_LIMIT: ${{ vars.GATEWAY_FREE_TEXT_DAILY_LIMIT }}
+          GATEWAY_FREE_MEDIA_DAILY_LIMIT: ${{ vars.GATEWAY_FREE_MEDIA_DAILY_LIMIT }}
+          GATEWAY_ACCOUNT_GRANTS: ${{ secrets.GATEWAY_ACCOUNT_GRANTS }}
+          GATEWAY_NATIVE_TEXT_ENABLED: ${{ vars.GATEWAY_NATIVE_TEXT_ENABLED }}
+          GATEWAY_NATIVE_TEXT_GLOBAL_HOURLY_LIMIT: ${{ vars.GATEWAY_NATIVE_TEXT_GLOBAL_HOURLY_LIMIT }}
+          GATEWAY_NATIVE_TEXT_APPROVALS: ${{ secrets.GATEWAY_NATIVE_TEXT_APPROVALS }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GATEWAY_NATIVE_OPENAI_API_KEY: ${{ secrets.GATEWAY_NATIVE_OPENAI_API_KEY }}
+          GATEWAY_NATIVE_ANTHROPIC_API_KEY: ${{ secrets.GATEWAY_NATIVE_ANTHROPIC_API_KEY }}
+          GATEWAY_NATIVE_GEMINI_API_KEY: ${{ secrets.GATEWAY_NATIVE_GEMINI_API_KEY }}
+          GATEWAY_NATIVE_DEEPSEEK_API_KEY: ${{ secrets.GATEWAY_NATIVE_DEEPSEEK_API_KEY }}
+          GATEWAY_NATIVE_GROQ_API_KEY: ${{ secrets.GATEWAY_NATIVE_GROQ_API_KEY }}
+          GATEWAY_NATIVE_MISTRAL_API_KEY: ${{ secrets.GATEWAY_NATIVE_MISTRAL_API_KEY }}
+          GATEWAY_NATIVE_XAI_API_KEY: ${{ secrets.GATEWAY_NATIVE_XAI_API_KEY }}
+          GATEWAY_NATIVE_CEREBRAS_API_KEY: ${{ secrets.GATEWAY_NATIVE_CEREBRAS_API_KEY }}
+          GATEWAY_NATIVE_TOGETHER_API_KEY: ${{ secrets.GATEWAY_NATIVE_TOGETHER_API_KEY }}
+          GATEWAY_NATIVE_FIREWORKS_API_KEY: ${{ secrets.GATEWAY_NATIVE_FIREWORKS_API_KEY }}
+        run: node scripts/hosted-schedule.mjs
