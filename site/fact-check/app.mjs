@@ -351,11 +351,13 @@ function workflowTrace(report){
  const trace=document.createElement("section");trace.className="workflow-trace";trace.setAttribute("aria-label","Execution evidence and trace");
  const heading=document.createElement("div");heading.className="trace-heading";heading.append(text("h3","Evidence / trace"),text("span","Recorded outcomes · not independent verification","note"));trace.append(heading);
  const add=(title,description,status,state,attempts)=>{
-  const row=document.createElement("div");row.className="trace-row";row.dataset.state=state;
+  const expandable=Boolean(attempts?.length),row=document.createElement(expandable?"details":"div");row.className="trace-row";row.dataset.state=state;
+  const line=document.createElement(expandable?"summary":"div");line.className="trace-line";
   const mark=text("span",state==="responses-received"?"✓":state==="incomplete"||state.startsWith("blocked")?"!":"ⓘ","trace-indicator");mark.setAttribute("aria-hidden","true");
   const copy=document.createElement("div");copy.className="trace-copy";copy.append(text("strong",title),text("small",description));
-  row.append(mark,copy,text("span",status,"trace-status"));
-  if(attempts?.length){const recorded=attempts.map((a,i)=>`Attempt ${i+1}: ${a.model} · ${a.status}${a.reason?" · "+a.reason:""}`).join("\n");row.append(details("Attempt record",recorded));}
+  const end=document.createElement("span");end.className="trace-end";end.append(text("span",status,"trace-status"));if(expandable){const arrow=text("span","⌄","trace-chevron");arrow.setAttribute("aria-hidden","true");end.append(arrow);}
+  line.append(mark,copy,end);row.append(line);
+  if(expandable){const recorded=attempts.map((a,i)=>`Attempt ${i+1}: ${a.model} · ${a.status}${a.reason?" · "+a.reason:""}`).join("\n");row.append(text("pre",recorded,"trace-attempts"));}
   trace.append(row);
  };
  const names={develop:"Draft",review:"Review",test:"Test plan",consolidate:"Consolidate",answer:"Answer",research:"Research",verify:"Verify",analyze:"Analyze"};
@@ -363,11 +365,11 @@ function workflowTrace(report){
   if(!s.id)continue;
   const attempts=s.attempts||[],models=[...new Set(attempts.map(a=>modelDisplay(a.model)))];
   const dependency=s.dependsOn?.length?"After "+s.dependsOn.map(id=>"stage "+id.replace(/^s/,"")).join(", "):"Independent stage";
-  const desc=[models.length?models.join(", "):"No recorded model attempt",attempts.length+" logical attempt"+(attempts.length===1?"":"s"),dependency,s.condition?"Local condition "+(s.condition.matched?"matched":"not matched"):null].filter(Boolean).join(" · ");
+  const desc=[models.length?models.join(", "):"No recorded model attempt",attempts.length+" logical attempt"+(attempts.length===1?"":"s"),dependency,s.condition?"Local condition "+(s.condition.matched?"matched":"not matched"):null,s.reviewPolicy?.distinctFromDependencyModels?"Distinct-model rule applied":null].filter(Boolean).join(" · ");
   add("Stage "+s.id.replace(/^s/,"")+" · "+(names[s.name]||s.name),desc,workflowStageStatus(s.status),s.status,attempts);
  }
- add("Route policy","Only eligible free routes are authorized; actual billing is not independently verified.","No paid fallback","policy");
- add("Validation / delivery","Model responses are not tested builds, approvals or proof. Nothing was sent externally.","Not executed","not-executed");
+ add("Route policy","Eligible free routes only · actual billing not independently verified","No paid fallback","policy");
+ add("Validation / delivery","Responses are not tested builds or verified approvals · no external delivery","Not executed","not-executed");
  return trace;
 }
 
