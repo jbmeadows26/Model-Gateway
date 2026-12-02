@@ -5,7 +5,7 @@ import {resolve,extname,sep} from 'node:path';
 import {chromium,webkit} from 'playwright';
 
 const root=resolve('../vercel-public');
-const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2','.txt':'text/plain; charset=utf-8'};
+const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.woff2':'font/woff2','.txt':'text/plain; charset=utf-8'};
 const server=createServer(async(req,res)=>{
   try {
     const url=new URL(req.url,'http://127.0.0.1');
@@ -35,6 +35,9 @@ async function marketing(page,name){
  page.on('pageerror',onError);page.on('response',onResponse);
  try{
    await page.goto(origin+'/marketing/',{waitUntil:'domcontentloaded'});
+   await page.locator('.hero-art img').evaluate(img=>img.decode());
+   await page.evaluate(()=>document.fonts.ready);
+   await page.screenshot({path:'test-results/'+name+'-hero-review.png',animations:'disabled',timeout:10000});
    assert.equal(await page.title(),'Elephant Gateway | AI Orchestration, Model Discovery & Automation');
    assert.equal(await page.locator('main > section').count(),12);
    assert.match(await page.getByRole('heading',{level:1}).innerText(),/See the whole picture\./); await page.locator('.hero-art img').evaluate(img=>img.decode()); assert.equal(await page.locator('.hero-art img').evaluate(img=>img.naturalWidth),360);
