@@ -18,7 +18,7 @@ try{
     console.log("Workspace browser QA:",engine.name(),viewport.width,viewport.height);
     const page=await browser.newPage({viewport});
     const errors=[];page.on("pageerror",e=>errors.push(e.message));
-    let signed=false,exchangeCount=0;const unexpected=[];
+    let signed=false,exchangeCount=0,inferenceCount=0;const unexpected=[];
     const freeRows=[1,2,3,4,5,6,7].map(n=>({provider:"openai",model:"model-"+n,status:"approved-not-live-tested",expires:Date.now()+600000,maxOutputTokens:512}));
     await page.route("**/*",async r=>{
      const u=new URL(r.request().url()),path=u.pathname;
@@ -32,13 +32,14 @@ try{
      if(path==="/api/gateway/native/account")return r.fulfill({json:{tier:"free",grant:"preview",billingEnabled:false,limitsEnabled:false,usage:null}});
      if(path==="/api/gateway/native/media")return r.fulfill({json:{enabled:false,models:[]}});
      if(path==="/api/gateway/native/workflow/capabilities")return r.fulfill({json:{enabled:false}});
-     if(path==="/api/gateway/native/infer"){assert.equal(signed,true);const b=r.request().postDataJSON();assert.equal(b.consent,true);assert.equal(r.request().headers().authorization,undefined);return r.fulfill({json:{provider:b.provider,model:b.model,answer:"Fixture answer",status:"answered"}});}
+     if(path==="/api/gateway/native/infer"){inferenceCount++;assert.equal(signed,true);const b=r.request().postDataJSON();assert.equal(b.consent,true);assert.equal(r.request().headers().authorization,undefined);return r.fulfill({json:{provider:b.provider,model:b.model,answer:"Fixture answer",status:"answered"}});}
      if(path==="/api/gateway/catalog")return r.fulfill({headers:{"access-control-allow-origin":"*"},json:{schema:"model-gateway.independent-registry.v1",sources:[{provider:"hf-hub",status:"listed-not-inference-tested",models:[{id:"fixture/speech",executionAuthorized:false,tags:["automatic-speech-recognition"]},{id:"fixture/coding-pro",executionAuthorized:false,tags:["text-generation"]},{id:"fixture/image-pro",executionAuthorized:false,tags:["text-to-image"]}]},{provider:"hf-router",status:"listed-not-inference-tested",models:[]}]}});
      if(path==="/api/gateway/bug-report"){const data=r.request().postDataJSON();assert.equal(data.description,"Picker does not open");assert.ok(!JSON.stringify(data).includes("PRIVATE-PROMPT-FIXTURE"));return r.fulfill({status:201,json:{receipt:"bug_"+"a".repeat(43),status:"submitted"}});}
      if(path==="/favicon.ico")return r.fulfill({status:204,body:""});
      const name=path==="/"?"index.html":path.slice(1);if(!["index.html","style.css","app.mjs","engine.mjs","orchestrator.mjs"].includes(name))return r.fulfill({status:404,body:"Not found"});
      return r.fulfill({contentType:name.endsWith(".mjs")?"text/javascript":name.endsWith(".css")?"text/css":"text/html",body:await readFile(new URL("../site/fact-check/"+name,import.meta.url))});
     });
+    await page.addInitScript(()=>{Object.defineProperty(window,"LanguageModel",{configurable:true,writable:true,value:undefined});});
     await page.goto(origin+"/");
     await page.getByRole("button",{name:"Sign in to Model Gateway",exact:true}).waitFor();
     // Check the actual primary screen before scrolling or opening any menu.
@@ -86,7 +87,29 @@ try{
     const issue=new URL(await page.locator("#bug-github").getAttribute("href"));assert.equal(issue.origin,"https://github.com");assert.equal(issue.pathname,"/jbmeadows26/Model-Gateway/issues/new");assert.equal(issue.searchParams.get("body"),draft);
     const downloadPromise=page.waitForEvent("download");await page.locator("#bug-download").click();const download=await downloadPromise;assert.equal(download.suggestedFilename(),"model-gateway-bug-report.txt");
     const submit=page.locator("#bug-submit");const sb=await submit.boundingBox();assert.ok(sb&&sb.y>=0&&sb.y+sb.height<=viewport.height+1);await submit.click();await page.getByText("Report submitted. Reference:",{exact:false}).waitFor();assert.ok(await submit.isDisabled());
-    await page.locator("#bug-picker [data-close]").click();assert.equal(await page.locator("#prompt").inputValue(),"PRIVATE-PROMPT-FIXTURE");await page.locator("#prompt").fill("Test without provider");await page.locator("#search").click();await page.getByRole("alert").filter({hasText:"Sign in to Model Gateway"}).waitFor();await page.locator("#prompt").fill("");
+    await page.locator("#bug-picker [data-close]").click();assert.equal(await page.locator("#prompt").inputValue(),"PRIVATE-PROMPT-FIXTURE");await page.locator("#prompt").fill("Test without provider");await page.locator("#search").click();await page.getByRole("alert").filter({hasText:"Sign in to Model Gateway"}).waitFor();
+    // No provider account or hosted consent is needed for an installed local model.
+    if(viewport.width===1280||viewport.width===390){
+     await page.evaluate(()=>{window.__localCalls={created:0,prompted:0,destroyed:0};window.LanguageModel={availability:async()=>"available",create:async()=>{window.__localCalls.created++;return {prompt:async(p)=>{window.__localCalls.prompted++;return "Local fixture: "+p;},destroy:()=>window.__localCalls.destroyed++};}};});
+     await page.locator("#prompt").fill("Device-only answer");await page.locator("#search").click();
+     await page.getByText("Local fixture: Device-only answer",{exact:true}).waitFor();
+     assert.equal(exchangeCount,0);assert.equal(inferenceCount,0);
+     assert.equal(await page.locator("#consent").isChecked(),false);
+     assert.deepEqual(await page.evaluate(()=>window.__localCalls),{created:1,prompted:1,destroyed:1});
+     assert.match(await page.locator("#progress").textContent(),/no hosted inference/);
+     // A download must not start automatically; the existing opt-in is retained.
+     await page.evaluate(()=>{window.LanguageModel.availability=async()=>"downloadable";});
+     await page.locator("#prompt").fill("No implicit model download");await page.locator("#search").click();
+     await page.getByRole("alert").filter({hasText:"model download"}).waitFor();
+     await page.getByRole("button",{name:"Enable on-device AI"}).click();
+     assert.equal(await page.locator("#specialist-prompt").inputValue(),"No implicit model download");
+     assert.equal(await page.locator("#local-download").isChecked(),false);
+     assert.equal(await page.evaluate(()=>window.__localCalls.created),1);
+     assert.equal(inferenceCount,0);
+     await page.locator("#provider-picker [data-close]").click();
+     await page.evaluate(()=>{window.LanguageModel=undefined;});
+    }
+    await page.locator("#prompt").fill("");
     await page.getByRole("button",{name:"Sign in to Model Gateway",exact:true}).click();await page.getByRole("button",{name:"Sign out of Model Gateway",exact:true}).waitFor();assert.equal(exchangeCount,1);
     await page.locator("#pick-models").click();assert.ok(await page.locator("#model-picker").isVisible());await page.locator("#models input").first().waitFor();
     assert.equal(await page.locator("#models input").count(),7);
