@@ -143,6 +143,31 @@ export function makeHandler({store,env,fetcher=fetch,now=Date.now}){
     const checkedFetch=async(u,o)=>{const current=await store.read(sessionRef);if(!current||current.subject!==session.subject||current.expires<=now())fail(401,"session_expired");return fetcher(u,o);};
     return json(await hostedWorkflow({session,env,store,fetcher:checkedFetch,clock:now},action,action==="capabilities"?null:await body(req,24000)));
    }
+   // One account-scoped, read-only inventory for the consolidated workspace.
+   // No provider requests, new authorizations, credentials or inference.
+   if(path==="native/access"){
+    if(req.method!=="GET")fail(405,"method_not_allowed");
+    if(req.headers.get("origin")&&req.headers.get("origin")!==origin)fail(403,"origin_rejected");
+    try{
+     const ctx={session,env,store,clock:now};
+     const account=await accountSummary(ctx);
+     const text=listApprovedText(ctx),media=listMedia(ctx);
+     const routes=[...text.models.map(m=>({...m,kind:"text"})),...media.routes].map(m=>{
+      const kind=m.kind==="text"?"text":"media";
+      const remaining=account.usage?.[kind]?.remaining??null;
+      return {provider:m.provider,model:m.model,kind:m.kind,expires:m.expires,
+       additionalSignInRequired:false,costPolicy:"reviewed-nonbillable-only",
+       status:remaining===0?"account-limit-reached":"approved-not-live-tested",
+       eligibleToAttempt:remaining!==0,liveInferenceVerified:false,accountRemaining:remaining};
+     });
+     return json({schema:"gateway.unified-access.v1",identity:{signedIn:true,expires:session.expires},
+      policy:{additionalAccountTarget:2,paidFallback:false,discoveryGrantsAccess:false},
+      hosted:{textEnabled:text.enabled,mediaEnabled:media.enabled,routes,approvedCount:routes.length,eligibleToAttemptCount:routes.filter(r=>r.eligibleToAttempt).length,liveVerifiedCount:0},
+      local:{additionalSignInRequired:false,status:"device-check-required"},
+      connections:{status:"no-delegated-connections-enabled",active:[],settingsOnly:true},
+      account:{limitsEnabled:account.limitsEnabled,usage:account.usage,resetAt:account.resetAt}});
+    }catch{return json({error:"access_inventory_unavailable"},503);}
+   }
    if(path==="native/account"){
     if(req.method!=="GET")fail(405,"method_not_allowed");
     if(req.headers.get("origin")&&req.headers.get("origin")!==origin)fail(403,"origin_rejected");
