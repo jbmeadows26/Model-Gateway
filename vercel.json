@@ -107,6 +107,10 @@
     {
       "source": "/api/gateway/native/project/delete",
       "destination": "/api/gateway/dispatch?__gw_native=project%2Fdelete"
+    },
+    {
+      "source": "/api/gateway/native/development/gemini",
+      "destination": "/api/gateway/dispatch?__gw_native=development%2Fgemini"
     }
   ]
 }

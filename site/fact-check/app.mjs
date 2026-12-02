@@ -6,6 +6,7 @@ let nativeRows=[],nativeAccount=false,gatewaySignedIn=false,gatewayIdentityState
 let available=[], inventory=[], independentState="not checked", activeCollection="compare", report=null, original=null, busy=false, discovery=0;
 let authPending=false,taskController=null,queryAuto=true;
 function authUI(){
+ $("development-gemini").hidden=!(hostedRuntime&&gatewaySignedIn);if(!hostedRuntime||!gatewaySignedIn)clearGeminiCheck();
  if(hostedRuntime){
   const connected=gatewaySignedIn;
   $("project-collaboration").hidden=!connected;
@@ -398,6 +399,25 @@ let projectEpoch=0,projectBusy=false,activeProject=null;
 function clearProjectMaterial(){
  activeProject=null;$("project-result").textContent="";$("project-entry-id").value="";$("project-source").value="";$("project-text").value="";$("project-consent").checked=false;$("project-editor").hidden=true;$("project-delete").hidden=true;
 }
+let geminiRequest=0,geminiReady=false,geminiBusy=false;
+function clearGeminiCheck(){geminiRequest++;geminiReady=false;geminiBusy=false;$("gemini-consent").checked=false;$("gemini-run").disabled=true;$("gemini-check").disabled=false;$("gemini-status").textContent="";}
+function geminiControls(){$("gemini-run").disabled=!geminiReady||geminiBusy||!$("gemini-consent").checked||!gatewaySignedIn;$("gemini-check").disabled=geminiBusy;}
+async function geminiCheck(run=false){
+ if(!hostedRuntime||!gatewaySignedIn||geminiBusy||run&&(!geminiReady||!$("gemini-consent").checked))return;
+ const generation=++geminiRequest;geminiBusy=true;geminiControls();$("gemini-status").textContent=run?"Sending one fixed test…":"Checking…";
+ try{
+  const res=await fetch("/api/gateway/native/development/gemini",{method:run?"POST":"GET",credentials:"same-origin",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(35000),...(run?{headers:{"Content-Type":"application/json"},body:JSON.stringify({adultUSDeveloper:true,confirmFreeProject:true,consent:true})}:{})});
+  const d=await res.json();if(generation!==geminiRequest||!gatewaySignedIn)return;
+  if(!res.ok)throw Error("check rejected");
+  geminiReady=d.enabled===true&&d.available===true;
+  const allowed=["fixture-passed","fixture-not-passed","identity-mismatch","cost-policy-rejected","quota-rejected","authorization-rejected","uncertain","reserved-uncertain"];
+  $("gemini-status").textContent=!d.enabled?"No current development grant.":geminiReady?"Ready for one fixed test.":allowed.includes(d.status)?"Test: "+d.status+". Billing not independently verified. No automatic retry.":"Test unavailable.";
+ }catch{if(generation===geminiRequest){geminiReady=false;$("gemini-status").textContent="Check failed or outcome unknown. Refresh status; do not retry automatically.";}}
+ finally{if(generation===geminiRequest){geminiBusy=false;if(run)$("gemini-consent").checked=false;geminiControls();}}
+}
+$("gemini-check").onclick=()=>geminiCheck(false);
+$("gemini-consent").onchange=geminiControls;
+$("gemini-run").onclick=()=>geminiCheck(true);
 function clearProjects(){
  projectEpoch++;projectBusy=false;clearProjectMaterial();$("project-select").replaceChildren(option("","Choose project"));$("project-status").textContent="";projectControls();
 }
@@ -440,7 +460,7 @@ $("project-put").onclick=()=>{
 };
 $("project-remove").onclick=()=>{const p=activeProject;if(p&&p.role!=="viewer"&&window.confirm("Remove this reference from the shared project?"))void projectRequest("remove",{id:p.id,revision:p.revision,entryId:$("project-entry-id").value});};
 $("project-delete").onclick=()=>{const p=activeProject;if(p?.role==="owner"&&window.confirm("Delete all shared project references? Prior copies cannot be recalled."))void projectRequest("delete",{id:p.id,revision:p.revision,confirmDelete:true});};
-$("provider-picker").addEventListener("close",()=>{if(!$("provider-picker").open)clearProjects();});
+$("provider-picker").addEventListener("close",()=>{if(!$("provider-picker").open){clearProjects();clearGeminiCheck();}});
 
 
 // Saved workflow pilot is intentionally separate from the normal in-tab run action.
@@ -616,7 +636,7 @@ $("providers-open").onclick=async()=>{
  $("local-run").disabled=status==="unavailable"||busy;
 };
 $("settings-open").onclick=()=>{showDialog("task-settings");if(mode()==="workflow")void durableCapabilities();};
-document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>{if(b.dataset.close==="provider-picker")clearProjects();$(b.dataset.close).close();});
+document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>{if(b.dataset.close==="provider-picker"){clearProjects();clearGeminiCheck();}$(b.dataset.close).close();});
 
 // Bug reports are local drafts. Only explicitly entered text and opt-in coarse diagnostics are included.
 const bugIssueBase="https://github.com/jbmeadows26/Model-Gateway/issues/new";

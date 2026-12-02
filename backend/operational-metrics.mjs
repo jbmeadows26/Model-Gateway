@@ -1,6 +1,6 @@
 // Optional bounded HTTP outcome counts. No request content or identifiers.
 const HOUR=3600000,CAP=200;
-const groups={identity:["session","login","callback","logout"],catalog:["catalog"],text:["native/models","native/infer","infer"],media:["native/media","native/media/start","native/media/status"],workflow:["native/workflow/capabilities","native/workflow/start","native/workflow/status","native/workflow/advance","native/workflow/cancel","native/workflow/delete"],project:["native/project/list","native/project/read","native/project/put","native/project/remove","native/project/delete"],account:["native/account"],report:["bug-report"]};
+const groups={identity:["session","login","callback","logout"],catalog:["catalog"],text:["native/models","native/infer","infer","native/development/gemini"],media:["native/media","native/media/start","native/media/status"],workflow:["native/workflow/capabilities","native/workflow/start","native/workflow/status","native/workflow/advance","native/workflow/cancel","native/workflow/delete"],project:["native/project/list","native/project/read","native/project/put","native/project/remove","native/project/delete"],account:["native/account"],report:["bug-report"]};
 const outcomes=["success","client-error","rate-limited","server-error"];
 const key=(h,g,o)=>"operations/v1/"+h+"/"+g+"/"+o;
 export function classifyOutcome(path,status){
