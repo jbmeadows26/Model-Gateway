@@ -4,7 +4,7 @@ const $=id=>document.getElementById(id);
 let mediaRows=[],mediaJob=null,mediaArtifact=null,accountRequest=0;
 let nativeRows=[],nativeAccount=false,gatewaySignedIn=false,gatewayIdentityState="checking";
 let available=[], inventory=[], independentState="not checked", activeCollection="compare", report=null, original=null, busy=false, discovery=0;
-let authPending=false,taskController=null,queryAuto=true;
+let authPending=false,taskController=null,specialistController=null,queryAuto=true;
 function authUI(){
  $("development-gemini").hidden=!(hostedRuntime&&gatewaySignedIn);if(!hostedRuntime||!gatewaySignedIn)clearGeminiCheck();
  if(hostedRuntime){
@@ -482,7 +482,7 @@ function render(r){
 }
 function showTaskError(message,action){
  const root=$("results");root.replaceChildren();const panel=document.createElement("article");panel.className="task-error";panel.setAttribute("role","alert");panel.append(text("h3","Task not completed"),text("p",message));
- if(action){const button=text("button",action==="provider"?(hostedRuntime?"Sign in to Gateway":"Open Elephant Gateway"):action==="models"?"Choose models":action==="local"?"Enable on-device AI":"Review task options","quiet");button.type="button";button.onclick=()=>{if(action==="provider")void signIn();else if(action==="models")openModelLibrary();else if(action==="local"){$("specialist-prompt").value=$("prompt").value;$("providers-open").click();}else showDialog("task-settings");};panel.append(button);}
+ if(action){const button=text("button",action==="provider"?(hostedRuntime?"Sign in to Gateway":"Open Elephant Gateway"):action==="models"?"Choose models":action==="local"?"Enable on-device AI":"Review task options","quiet");button.type="button";button.onclick=()=>{if(action==="provider")void signIn();else if(action==="models")openModelLibrary();else if(action==="local"){$("specialist-prompt").value=$("prompt").value;$("local-run").closest("details").open=true;$("providers-open").click();$("local-state").scrollIntoView({block:"center"});}else showDialog("task-settings");};panel.append(button);}
  root.append(panel);root.hidden=false;$("empty-state").hidden=true;$("progress").textContent=message;
 }
 $("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();$("search").click();}});
@@ -781,13 +781,15 @@ async function runSpecialist(kind){
  if(!prompt){$("specialist-status").textContent="Enter a specialist task.";return;}
  if(kind==="attachment"&&inspect(prompt).findings.some(f=>f.rule==="possible-secret")){$("specialist-status").textContent="Remove possible credentials before uploading.";return;}
  busy=true;authUI();const controller=new AbortController();
- taskController=controller;$("cancel").hidden=false;$("cancel").disabled=false;
+ taskController=controller;specialistController=controller;$("cancel").hidden=false;$("cancel").disabled=false;
+ $("specialist-cancel").hidden=false;$("specialist-cancel").disabled=false;
  $("local-run").disabled=true;$("attachment-run").disabled=true;
  $("specialist-status").textContent="Processing…";
  try{
   let answer;
   if(kind==="local"){
-   answer=await runLocalPrompt(prompt,{allowDownload:$("local-download").checked,signal:controller.signal});
+   $("local-state").textContent="Preparing the browser-managed model…";
+   answer=await runLocalPrompt(prompt,{allowDownload:$("local-download").checked,signal:controller.signal,onProgress:f=>{$("local-state").textContent=f===1?"Download complete · preparing model":"Model download: "+Math.floor(f*100)+"%";}});
   }else{
    const model=nativeRows.find(m=>m.id===$("attachment-model").value),file=$("attachment-file").files[0];
    if(!gatewaySignedIn||!model||!file||file.size>1048576||!model.attachmentMimeTypes.includes(file.type)||!$("attachment-consent").checked)throw Error("Choose an approved route and a supported file up to 1 MiB, then authorize sending it.");
@@ -795,10 +797,12 @@ async function runSpecialist(kind){
    answer=await analyzeAttachment(model,prompt,{mimeType:file.type,data:btoa(binary)},true,(url,opts={})=>fetch(url,{...opts,signal:opts.signal?AbortSignal.any([opts.signal,controller.signal]):controller.signal}));
   }
   if(!controller.signal.aborted)showSpecialistAnswer(answer,prompt);
- }catch(e){$("specialist-status").textContent=controller.signal.aborted?"Cancelled. A submitted provider request may still finish.":e.message||"Specialist task unavailable.";}
- finally{busy=false;taskController=null;authUI();$("cancel").hidden=true;$("cancel").disabled=true;$("attachment-file").value="";$("attachment-consent").checked=false;$("local-download").checked=false;refreshSpecialistControls();$("local-run").disabled=(await localAvailability())==="unavailable";}
+ }catch(e){const message=controller.signal.aborted?(kind==="local"?"Local task cancelled. Your browser may continue its model download.":"Cancelled. A submitted provider request may still finish."):e.message||"Specialist task unavailable.";$("specialist-status").textContent=message;if(kind==="local")$("local-state").textContent=message;}
+ finally{busy=false;taskController=null;specialistController=null;$("specialist-cancel").hidden=true;$("specialist-cancel").disabled=true;authUI();$("cancel").hidden=true;$("cancel").disabled=true;$("attachment-file").value="";$("attachment-consent").checked=false;$("local-download").checked=false;refreshSpecialistControls();const status=await localAvailability();$("local-run").disabled=status==="unavailable"||busy;}
 }
 $("local-run").onclick=()=>runSpecialist("local");
+$("specialist-cancel").onclick=()=>{if(specialistController){specialistController.abort();$("specialist-cancel").disabled=true;$("specialist-status").textContent="Cancelling…";}};
+$("provider-picker").addEventListener("close",()=>{specialistController?.abort();});
 $("attachment-run").onclick=()=>runSpecialist("attachment");
 $("providers-open").onclick=async()=>{
  showDialog("provider-picker");projectControls();refreshSpecialistControls();void refreshMedia();void refreshAccount();
