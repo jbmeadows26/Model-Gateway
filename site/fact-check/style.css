@@ -888,7 +888,8 @@ dialog{background:#0e1729;border-color:#405679}.dialog-head,.dialog-foot,article
  .workspace[data-mode="workflow"] .composer:has(#inline-workflow:not([hidden])) .workflow-preview{gap:4px}
  .workspace[data-mode="workflow"] .workflow-preview .planned-stage.quiet{min-height:44px!important;height:auto!important;padding:4px 7px;gap:6px}
  .workspace[data-mode="workflow"] .stage-copy strong{font-size:13px;line-height:1.2}
- .workspace[data-mode="workflow"] .stage-copy small:not(.stage-dependency){position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ /* Visually hidden descriptions must not contribute to scrollable overflow. The shared visible-text rule uses !important; match it here. */
+ .workspace[data-mode="workflow"] .stage-copy small:not(.stage-dependency){position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden!important;clip-path:inset(50%);white-space:nowrap!important;overflow-wrap:normal}
  .workspace[data-mode="workflow"] .stage-copy .stage-dependency{font-size:10px;line-height:1.2;white-space:normal}
  .workspace[data-mode="workflow"] .stage-model{font-size:10px;max-width:105px}
  .workspace[data-mode="workflow"] .output .section-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;align-items:center}
