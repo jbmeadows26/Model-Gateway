@@ -43,18 +43,19 @@ test("hosted evidence distinguishes exact release and provider configuration fro
  const origin="https://elephantgateway.com",marketing='<h1>See the whole picture.</h1><a href="/workspace">Get Started</a>';
  const fetcher=async (url,options={})=>{
   const parsed=new URL(url);assert.equal(parsed.origin,origin);
-  if(parsed.pathname==="/") {assert.equal(options.redirect,"manual");return new Response(null,{status:307,headers:{location:"/marketing/"}});}
-  if(parsed.pathname==="/marketing/")return new Response(marketing);
+  if(parsed.pathname==="/") {assert.equal(options.redirect,"manual");return new Response(marketing);}
   if(parsed.pathname==="/api/gateway/health")return Response.json({status:"available",storage:"available",release:commit,nativeTextEnabled:true,billingEnabled:false});
   assert.ok(["/workspace","/style.css","/engine.mjs","/app.mjs","/orchestrator.mjs"].includes(parsed.pathname));return new Response(bytes);
  };
- const report=await inspectHosted({manifest,commit,fetcher});assert.equal(report.releaseVerified,true);assert.equal(report.liveInferenceVerified,false);assert.deepEqual(report.entry,{redirect:true,marketing:true});
+ const report=await inspectHosted({manifest,commit,fetcher});assert.equal(report.releaseVerified,true);assert.equal(report.liveInferenceVerified,false);assert.deepEqual(report.entry,{rootDirect:true,marketing:true});
  for(const [path,response,expected] of [
-  ["/",()=>new Response(bytes),{redirect:false,marketing:true}],
-  ["/",()=>new Response(null,{status:308,headers:{location:"/marketing/"}}),{redirect:false,marketing:true}],
-  ["/",()=>new Response(null,{status:307,headers:{location:"/workspace"}}),{redirect:false,marketing:true}],
-  ["/marketing/",()=>new Response('<h1>See the whole picture.</h1>'),{redirect:true,marketing:false}],
-  ["/marketing/",()=>new Response(marketing,{status:503}),{redirect:true,marketing:false}]
+  ["/",()=>new Response(bytes),{rootDirect:true,marketing:false}],
+  ["/",()=>new Response("",{status:307,headers:{location:"/marketing/"}}),{rootDirect:false,marketing:false}],
+  ["/",()=>new Response("",{status:308,headers:{location:"/marketing/"}}),{rootDirect:false,marketing:false}],
+  ["/",()=>new Response(marketing,{status:200,headers:{location:"/marketing/"}}),{rootDirect:false,marketing:true}],
+  ["/",()=>new Response("",{status:307,headers:{location:"/workspace"}}),{rootDirect:false,marketing:false}],
+  ["/",()=>new Response('<h1>See the whole picture.</h1>'),{rootDirect:true,marketing:false}],
+  ["/",()=>new Response(marketing,{status:503}),{rootDirect:false,marketing:false}]
  ]){
   const bad=await inspectHosted({manifest,commit,fetcher:(url,options)=>new URL(url).pathname===path?response():fetcher(url,options)});
   assert.deepEqual(bad.entry,expected);assert.equal(bad.releaseVerified,false);
