@@ -51,7 +51,7 @@ async function marketing(page,name){
    await page.getByRole('link',{name:'Explore Models',exact:true}).click();
    await page.waitForURL(/#models$/,{timeout:5000});
    await visible(page.locator('#models'));
-   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=1),'Horizontal overflow');
+   const overflow=await page.evaluate(()=>({width:document.documentElement.scrollWidth,viewport:innerWidth,offenders:[...document.querySelectorAll('main *,header *')].map(el=>({tag:el.tagName,className:typeof el.className==='string'?el.className:'',right:el.getBoundingClientRect().right,left:el.getBoundingClientRect().left})).filter(e=>e.right>innerWidth+1||e.left < -1).slice(0,15)}));assert.ok(overflow.width-overflow.viewport<=1,JSON.stringify(overflow));
    await page.goto(origin+'/marketing/',{waitUntil:'domcontentloaded'});
    await page.keyboard.press('Tab');
    assert.ok(await page.getByRole('link',{name:'Skip to content'}).evaluate(el=>document.activeElement===el),'Skip link must receive keyboard focus');
@@ -94,7 +94,7 @@ async function workspace(page,width,name){
  await page.locator('#task-settings [data-close]').click();
  assert.equal(await page.locator('#workflow-preview .planned-stage').count(),4);
  assert.equal(await page.locator('.taskbar label').count(),7);
- assert.equal(await page.locator('#workflow-preview .planned-stage').first().getAttribute('aria-label'),'Configure stage 1: Draft');
+ assert.match(await page.locator('#workflow-preview .planned-stage').first().getAttribute('aria-label'),/^Configure stage 1: Draft · .+ · Independent stage · Auto$/);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=1),'Workflow horizontal overflow');
  await page.screenshot({path:'test-results/'+name+'-workflow.png',animations:'disabled',timeout:10000});
 }

@@ -375,7 +375,7 @@ function workflowTrace(report){
    const observed=report.answers?.find(a=>a.stageId===s.id&&a.attempt===i+1&&a.requestedModel===attempt.model);
    const receipt=attempt.receipt||observed?.receipt,usage=receipt?.usage||observed?.usage;
    const details=document.createElement("li");const primary=document.createElement("div");primary.className="trace-attempt-primary";
-   primary.append(text("strong",modelDisplay(attempt.model)),text("span",attempt.status.replaceAll("-"," ")));
+   primary.append(text("strong",modelDisplay(attempt.model)));if(attempt.status!=="answered"||s.status!=="responses-received")primary.append(text("span",attempt.status.replaceAll("-"," ")));
    details.append(primary,text("small","Attempt "+(i+1)+" · "+dateLabel(receipt?.finishedAt||observed?.finishedAt)));
    if(Number.isSafeInteger(receipt?.durationMs))details.append(text("small",receipt.durationMs+" ms · server-recorded"));
    if(usage&&[usage.input,usage.output].some(Number.isSafeInteger))details.append(text("small","Reported tokens: "+(usage.input??"unknown")+" in / "+(usage.output??"unknown")+" out"));
