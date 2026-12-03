@@ -56,6 +56,15 @@ jobs:
       - name: Build marketing and workspace candidate
         timeout-minutes: 5
         run: node scripts/build-vercel-public.mjs
+      - name: Prepare Firefox runner home
+        if: matrix.engine == 'firefox'
+        run: |
+          test "$(id -u)" -eq 0
+          test "$(stat -c %u /root)" -eq "$(id -u)"
+          printf 'HOME=/root\n' >> "$GITHUB_ENV"
+      - name: Verify Firefox launches
+        if: matrix.engine == 'firefox'
+        run: node --input-type=module -e 'import {firefox} from "playwright"; const b=await firefox.launch(); await b.close();'
       - name: Workspace modes and responsive interaction
         timeout-minutes: 6
         run: node tests/workspace.browser.mjs
