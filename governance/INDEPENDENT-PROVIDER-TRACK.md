@@ -31,3 +31,5 @@ Freeze cosmetic iteration on #57 while the engineering release proves a real two
 
 ### Explicit failed-stage recovery
 Authenticated checkpoint API now exposes `retryStage` and `retryHistory`, plus POST `native/workflow/retry` with exact ID, revision, stage and explicit approval. At most one retry per stage, only a proven pre-dispatch failure with a remaining attempt budget; the original record is retained and earlier completed stages are untouched. CAS prevents duplicate dispatch, approval/route/quotas are rechecked, and ambiguous inference outcomes or post-dispatch errors remain blocked. The browser retry control and live end-to-end recovery evidence are outstanding; these tests are not real-provider execution.
+
+The browser now carries validated server receipt fields into existing answer metadata and stage attempt records and reuses the saved-workflow stage approval control for eligible retries. No layout redesign, new sign-in, or unapproved inference. Design PR #57 remains untouched; reconcile shared asset manifest and non-overlapping functional changes when integrating the branches. Browser fixture tests cannot certify live provider authorization.
