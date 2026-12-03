@@ -294,6 +294,9 @@ function updateMobileExecution(){
  const label=result?(result.status==="review-required"?"Review required":result.status.replaceAll("-"," ")):"";
  const changed=Boolean(result&&lastWorkflowDraft!==null&&lastWorkflowDraft!==workflowDraftKey());
  const activeWorkflow=mode()==="workflow";
+ // The mobile rail already communicates the running or completed summary.
+ // Keep actionable/error messages visible and the original status live region intact.
+ executionRail.dataset.summaryOnly=String(activeWorkflow&&Boolean(result)&&!busy&&!$("results").querySelector(".task-error")&&$("progress").textContent.startsWith("Task recorded · "));
  status.textContent=busy?"Running · "+$("progress").textContent:changed?"Draft not run · last run "+(e?e.respondedStages+"/"+e.plannedStages:label):e?e.respondedStages+"/"+e.plannedStages+" stages responded · "+label:result?"Workflow "+label:$("results").querySelector(".task-error")?"Task not completed":"No workflow has been run";
  if(activeWorkflow&&e&&!busy){
   const state=$("run-state");state.hidden=false;state.textContent=changed?"Previous run · "+label:label;state.dataset.status=result.status;
@@ -390,14 +393,15 @@ function workflowTrace(report){
   const item=document.createElement("li");item.className="trace-row";item.dataset.state=state;
   const line=document.createElement("div");line.className="trace-line";
   const mark=text("span",state==="responses-received"?"✓":state==="incomplete"||state.startsWith("blocked")?"!":"○","trace-indicator");mark.setAttribute("aria-hidden","true");
-  const copy=document.createElement("div");copy.className="trace-copy";copy.append(text("strong",title),text("small",description));
+  const copy=document.createElement("div");copy.className="trace-copy";copy.append(text("strong",title));if(description)copy.append(text("small",description));
   line.append(mark,copy,text("span",status,"trace-status"));item.append(line);list.append(item);return item;
  }
  const dateLabel=value=>{const d=typeof value==="string"?new Date(value):null;return d&&Number.isFinite(d.getTime())?d.toISOString().replace("T"," ").slice(0,19)+" UTC":"Time not recorded";};
  for(const s of report.stages){
   if(!s.id)continue;
   const attempts=s.attempts||[],dependency=s.dependsOn?.length?"After "+s.dependsOn.map(id=>"stage "+id.replace(/^s/,"")).join(", "):"Independent stage";
-  const item=row("Stage "+s.id.replace(/^s/,"")+" · "+(names[s.name]||s.name),workflowStageStatus(s.status),s.status,[attempts.length+" logical attempt"+(attempts.length===1?"":"s"),dependency,s.condition?"Local condition "+(s.condition.matched?"matched":"not matched"):null,s.reviewPolicy?.distinctFromDependencyModels?"Distinct-model rule applied":null].filter(Boolean).join(" · "));
+  const context=[attempts.length+" logical attempt"+(attempts.length===1?"":"s"),dependency,s.condition?"Local condition "+(s.condition.matched?"matched":"not matched"):null,s.reviewPolicy?.distinctFromDependencyModels?"Distinct-model rule applied":null].filter(Boolean).join(" · ");
+  const item=row("Stage "+s.id.replace(/^s/,"")+" · "+(names[s.name]||s.name),workflowStageStatus(s.status),s.status,attempts.length?"":context);
   if(!attempts.length){item.append(text("p","No model attempt recorded.","trace-attempts"));continue;}
   const entries=document.createElement("ul");entries.className="trace-attempts";
   attempts.forEach((attempt,i)=>{
@@ -405,7 +409,7 @@ function workflowTrace(report){
    const receipt=attempt.receipt||observed?.receipt,usage=receipt?.usage||observed?.usage;
    const details=document.createElement("li");const primary=document.createElement("div");primary.className="trace-attempt-primary";
    primary.append(text("strong",modelDisplay(attempt.model)));if(attempt.status!=="answered"||s.status!=="responses-received")primary.append(text("span",attempt.status.replaceAll("-"," ")));
-   details.append(primary,text("small","Attempt "+(i+1)+" · "+dateLabel(receipt?.finishedAt||observed?.finishedAt)));
+   details.append(primary,text("small","Attempt "+(i+1)+" · "+dateLabel(receipt?.finishedAt||observed?.finishedAt)));if(i===0)details.append(text("small",context));
    if(Number.isSafeInteger(receipt?.durationMs))details.append(text("small",receipt.durationMs+" ms · server-recorded"));
    if(usage&&[usage.input,usage.output].some(Number.isSafeInteger))details.append(text("small","Reported tokens: "+(usage.input??"unknown")+" in / "+(usage.output??"unknown")+" out"));
    if(attempt.reason)details.append(text("small",attempt.reason));entries.append(details);
@@ -425,7 +429,7 @@ function renderTask(r){
  const pipeline=document.createElement("div");pipeline.className="pipeline developer-pipeline";
  if(r.workflow?.execution){
   const titles={develop:"Implementation notes",review:"Independent review findings",test:"Test plan",consolidate:"Consolidated response",answer:"Model response"};
-  const trace=workflowTrace(r);root.append(trace);
+  const trace=workflowTrace(r);
   for(const s of r.stages){
    if(s.id){
     const card=document.createElement("article");card.className="stage-result";card.dataset.role=s.name;card.dataset.state=s.status;
@@ -441,7 +445,7 @@ function renderTask(r){
     root.append(card);
    }
   }
-
+  root.append(trace);
  }else{r.stages.forEach(s=>{const stage=document.createElement("div");stage.append(text("strong",s.name),text("span",s.status));pipeline.append(stage);});root.append(pipeline);}
  if(r.local){root.append(text("h2","Local examination"),text("p",r.local.limitations,"note"));for(const f of r.local.findings)root.append(text("p",f.rule+" — "+f.detail));if(!r.local.findings.length)root.append(text("p","No configured patterns detected. This is not a security clearance.","note"));}
  if(r.answers.length){const cards=document.createElement("div");cards.className="answers";r.answers.forEach(a=>cards.append(answerCard(a)));if(r.workflow?.execution){const expanded=document.createElement("details");expanded.append(text("summary","All model responses and metadata"),cards);root.append(expanded);}else root.append(cards);}
