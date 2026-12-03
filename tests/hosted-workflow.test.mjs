@@ -87,3 +87,27 @@ test("stale running intent is displayed as uncertain without a retry",async()=>{
  await f.run("delete",{id});release();assert.match((await settled).error.message,/revision_conflict/);
  await assert.rejects(f.run("status",{id}),/not_found/);
 });
+
+test("independent two-provider vertical slice persists separate receipts across resume without duplicate dispatch",async()=>{
+ const f=fixture(),other="review-model",second="native::openai::"+other;
+ const approvals=JSON.parse(f.ctx.env.GATEWAY_NATIVE_TEXT_APPROVALS);
+ approvals.push({...approvals[0],provider:"openai",model:other});f.ctx.env.GATEWAY_NATIVE_TEXT_APPROVALS=JSON.stringify(approvals);f.ctx.env.GATEWAY_NATIVE_OPENAI_API_KEY=key;
+ f.raw.workflow.steps[1].model=second;f.raw.workflow.independentReview=true;
+ const original=f.ctx.fetcher;let reviews=0;
+ f.ctx.fetcher=async(url,opts)=>{
+  if(new URL(url).hostname!=="api.openai.com")return original(url,opts);
+  if(opts.method==="GET")return Response.json({data:[{id:other}]});
+  reviews++;const body=JSON.parse(opts.body);assert.equal(body.model,other);assert.match(body.input,/Fixture answer/);
+  return Response.json({id:"resp_review_fixture",model:other,status:"completed",usage:{input_tokens:13,output_tokens:5},output:[{type:"message",role:"assistant",content:[{type:"output_text",text:"Independent fixture review"}]}]});
+ };
+ const start=await f.run("start",f.raw),first=await f.run("advance",approve(start));
+ assert.equal(first.stages[0].receipt.provider,"cerebras");assert.equal(first.stages[0].receipt.outputSha256,sha("Fixture answer"));
+ const resumed=await f.run("status",{id});assert.deepEqual(resumed.stages[0].receipt,first.stages[0].receipt);
+ const end=await f.run("advance",approve(resumed));assert.equal(end.status,"review-required");assert.equal(reviews,1);
+ assert.equal(end.stages[1].receipt.provider,"openai");assert.equal(end.stages[1].receipt.reportedModel,other);
+ assert.deepEqual(end.stages[1].receipt.usage,{input:13,output:5});
+ assert.notEqual(end.stages[0].receipt.executionId,end.stages[1].receipt.executionId);
+ assert.equal(end.qualityVerified,false);assert.equal(end.billingVerified,false);assert.equal(end.validation,"not-executed");
+ assert.ok(!JSON.stringify([...f.map.values()]).includes("Independent fixture review"));
+ await assert.rejects(f.run("advance",approve(resumed)),/revision_conflict/);assert.equal(reviews,1);
+});

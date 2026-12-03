@@ -1,6 +1,6 @@
 // Server-side direct text execution. Not a public proxy; caller must resolve
 // authenticated subject and trusted operator policy independently of request data.
-import {createHash,timingSafeEqual} from "node:crypto";
+import {createHash,timingSafeEqual,randomUUID} from "node:crypto";
 import {discoverProvider,alibabaWorkspaceOrigin} from "./model-registry.mjs";
 
 export const DIRECT_TEXT=Object.freeze({
@@ -142,6 +142,21 @@ export async function executeDirectText({provider,model,prompt,subject,credentia
  if(!source.models.some(m=>m.id===model&&(provider!=="gemini"||m.reportedMethods.includes("generateContent"))&&(provider!=="alibaba"||m.inputModalities.includes("text")&&m.outputModalities.includes("text"))))fail("model_not_listed");
  // Re-check expiry after catalog lookup and never fall back on a different model.
  authorize({provider,model,prompt,subject,credential,approval,enabled,consent,maxOutputTokens,now:clock(),workspace});
+ // The receipt is generated only after an actual provider transport returns a valid,
+ // exact-model result. In a test the transport may be injected; a receipt alone
+ // is not independent live-provider or zero-billing proof.
+ const executionId=randomUUID(),startedAt=clock();
  let res;try{res=await fetcher(request.url,request.options);}catch{fail("provider_unavailable");}
- return normalize(provider,model,await boundedJSON(res));
+ const raw=await boundedJSON(res),result=normalize(provider,model,raw),finishedAt=clock();
+ const providerId=raw?.id??raw?.responseId;
+ const receipt={schema:"gateway.execution-receipt.v1",executionId,provider,requestedModel:model,reportedModel:result.model,
+  startedAt:new Date(startedAt).toISOString(),finishedAt:new Date(finishedAt).toISOString(),durationMs:Math.max(0,finishedAt-startedAt),
+  providerResponseId:typeof providerId==="string"&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(providerId)?providerId:null,
+  promptSha256:digest(prompt),outputSha256:digest(result.answer),
+  attachmentSha256:media?digest(Buffer.from(media.data,"base64")):null,
+  maxOutputTokens,usage:result.usage,finishReason:result.finishReason,status:result.status,
+  evidenceBasis:"provider-response-through-configured-transport",paidFallback:false,billingVerified:false,qualityVerified:false};
+ // No request headers, credentials, raw prompts or provider reasoning are logged.
+ // The answer is already returned through the existing authenticated boundary.
+ return {...result,receipt};
 }

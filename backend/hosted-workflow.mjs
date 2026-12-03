@@ -133,7 +133,7 @@ export async function hostedWorkflow(ctx,action,request){
   status=definite?"blocked-provider":"uncertain";
   result=null;
  }
- const stages=[...state.stages,{...record,status,...(result?{answer:result.answer,usage:result.usage,finishReason:result.finishReason}:{}),durationMs:Math.max(0,c.clock()-now)}];
+ const stages=[...state.stages,{...record,status,...(result?{answer:result.answer,usage:result.usage,finishReason:result.finishReason,receipt:result.receipt}:{}),durationMs:Math.max(0,c.clock()-now)}];
  const nextState={...running.state,stages,status:status==="responses-received"?(stages.length===state.workflow.steps.length?"review-required":"awaiting-approval"):status==="uncertain"?"uncertain":"blocked"};
  const saved=await update(c,running,nextState);
  return view(saved.state,saved.row,c.clock());
