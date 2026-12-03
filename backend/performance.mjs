@@ -18,6 +18,6 @@ export function summarizeAttempts(attempts,{planned=null}={}){
  return {schema:"gateway.performance.v1",planned,observedAttempts:attempts.length,unobservedAttempts:planned===null?null:planned-attempts.length,models,actualCost:null,costPerVerifiedTask:null,qualityVerified:false,billingVerified:false,limitations:"Observed request/stage outcomes; missing usage and unresolved attempts are not zero. A response is not a verified task."};
 }
 export function hostedPerformance(state){
- const attempts=state.stages.filter(s=>["responses-received","incomplete","uncertain","blocked-provider"].includes(s.status)).map(s=>({model:s.model,status:s.status==="responses-received"?"answered":s.status==="blocked-provider"?"unavailable":s.status,durationMs:s.durationMs,usage:s.usage}));
+ const attempts=[...(state.retryHistory??[]),...state.stages].filter(s=>["responses-received","incomplete","uncertain","blocked-provider"].includes(s.status)).map(s=>({model:s.model,status:s.status==="responses-received"?"answered":s.status==="blocked-provider"?"unavailable":s.status,durationMs:s.durationMs,usage:s.usage}));
  return summarizeAttempts(attempts,{planned:state.attempts});
 }

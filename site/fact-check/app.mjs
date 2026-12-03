@@ -638,14 +638,15 @@ function durableControls(){
  $("durable-id").disabled=durableBusy;$("durable-consent").disabled=durableBusy;
  $("durable-start").disabled=locked||!durableEnabled;
  $("durable-status").disabled=locked||!valid;
- $("durable-advance").disabled=locked||!durableEnabled||r?.status!=="awaiting-approval";
- $("durable-advance").textContent=r?.nextStage?"Approve stage "+r.nextStage:"Approve next stage";
+ const canRetry=r?.status==="blocked"&&/^s[0-9]{1,6}$/.test(r.retryStage||"");
+ $("durable-advance").disabled=locked||!durableEnabled||!(r?.status==="awaiting-approval"||canRetry);
+ $("durable-advance").textContent=canRetry?"Retry stage "+r.retryStage:r?.nextStage?"Approve stage "+r.nextStage:"Approve next stage";
  $("durable-cancel").disabled=locked||!r||!["awaiting-approval","running","uncertain"].includes(r.status);
  $("durable-delete").disabled=locked||!r||r.status==="running";
  $("durable-export").disabled=locked||!r;
 }
 async function durableAPI(action,data){
- const opts={credentials:"same-origin",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(action==="advance"?65000:10000)};
+ const opts={credentials:"same-origin",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(["advance","retry"].includes(action)?65000:10000)};
  if(data!==undefined)Object.assign(opts,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
  const response=await fetch("/api/gateway/native/workflow/"+action,opts),body=await response.json();
  if(!response.ok)throw Error(typeof body.error==="string"&&/^[a-z_]+$/.test(body.error)?body.error:"saved_workflow_unavailable");
@@ -662,7 +663,8 @@ function showDurable(r){
  if(r?.schema!=="gateway.hosted-workflow.v1"||r.id!==$("durable-id").value||!Number.isSafeInteger(r.revision))throw Error("invalid_saved_workflow_response");
  durableRun=r;
  $("durable-result").textContent=JSON.stringify(r,null,2);
- $("durable-message").textContent=r.status+" · "+r.dispatchAttempts+" attempts · no build, delivery or independent verification";
+ const receipts=r.stages.filter(s=>s.receipt?.schema==="gateway.execution-receipt.v1").length;
+ $("durable-message").textContent=r.status+" · "+r.dispatchAttempts+" attempts · "+receipts+" recorded provider receipts · "+(r.retryStage?"Safe retry available for "+r.retryStage+" · ":"")+"no build, delivery or independent verification";
 }
 async function durableAction(action,data){
  if(durableBusy||busy||!gatewaySignedIn)return;durableBusy=true;const epoch=durableEpoch;durableControls();
@@ -684,7 +686,13 @@ $("durable-start").onclick=()=>{
  void durableAction("start",{id,task:$("prompt").value,workflow,consent,shareCandidate,persistConsent:true});
 };
 $("durable-status").onclick=()=>void durableAction("status",{id:$("durable-id").value});
-$("durable-advance").onclick=()=>{const r=durableRun;if(r?.nextStage&&window.confirm("Approve the next exact-model stage and its inference request?"))void durableAction("advance",{id:r.id,revision:r.revision,stageId:r.nextStage,approve:true});};
+$("durable-advance").onclick=()=>{
+ const r=durableRun;if(!r)return;
+ const retry=r.status==="blocked"&&/^s[0-9]{1,6}$/.test(r.retryStage||"");
+ const stage=retry?r.retryStage:r.nextStage;if(!stage)return;
+ const question=retry?"Retry this stage only? Its prior failure is retained. Approval and remaining free-route quota will be checked again.":"Approve the next exact-model stage and its inference request?";
+ if(window.confirm(question))void durableAction(retry?"retry":"advance",{id:r.id,revision:r.revision,stageId:stage,approve:true});
+};
 $("durable-cancel").onclick=()=>{const r=durableRun;if(r&&window.confirm("Cancel this run? Already submitted provider requests may finish."))void durableAction("cancel",{id:r.id,revision:r.revision});};
 $("durable-delete").onclick=()=>{const r=durableRun;if(r&&window.confirm("Delete the saved task and responses?"))void durableAction("delete",{id:r.id});};
 $("durable-export").onclick=()=>{const r=durableRun;if(!r||!gatewaySignedIn)return;const url=URL.createObjectURL(new Blob([JSON.stringify(r,null,2)],{type:"application/json"}));const link=document.createElement("a");link.href=url;link.download="gateway-saved-workflow.json";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};

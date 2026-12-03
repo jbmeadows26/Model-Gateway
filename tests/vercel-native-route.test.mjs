@@ -28,7 +28,7 @@ test("rewritten protected routes still enforce session and origin before inferen
  const env={GATEWAY_ORIGIN:origin,GITHUB_CLIENT_ID:"fixture",GITHUB_CLIENT_SECRET:"fixture",GATEWAY_VAULT_KEY:randomBytes(32).toString("base64")};
  let calls=0;const store={read:async()=>null};
  const handler=makeHandler({env,store,fetcher:async()=>{calls++;throw Error("network forbidden");}});
- for(const route of ["models","project/list","account","media","workflow/capabilities"]){
+ for(const route of ["models","access","project/list","account","media","workflow/capabilities"]){
   const r=await handler(normalizeNativeRequest(new Request(origin+"/api/gateway/dispatch?__gw_native="+encodeURIComponent(route))));assert.equal(r.status,401);assert.equal(r.headers.get("cache-control"),"no-store");
  }
  for(const route of ["infer","project/read","workflow/status","media/start"]){

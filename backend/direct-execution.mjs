@@ -1,7 +1,7 @@
 // Server-side direct text execution. Not a public proxy; caller must resolve
 // authenticated subject and trusted operator policy independently of request data.
-import {createHash,timingSafeEqual} from "node:crypto";
-import {discoverProvider} from "./model-registry.mjs";
+import {createHash,timingSafeEqual,randomUUID} from "node:crypto";
+import {discoverProvider,alibabaWorkspaceOrigin} from "./model-registry.mjs";
 
 export const DIRECT_TEXT=Object.freeze({
  openai:{url:"https://api.openai.com/v1/responses",format:"responses"},
@@ -13,14 +13,17 @@ export const DIRECT_TEXT=Object.freeze({
  xai:{url:"https://api.x.ai/v1/chat/completions",format:"chat"},
  cerebras:{url:"https://api.cerebras.ai/v1/chat/completions",format:"chat"},
  together:{url:"https://api.together.xyz/v1/chat/completions",format:"chat"},
- fireworks:{url:"https://api.fireworks.ai/inference/v1/chat/completions",format:"chat"}
+ fireworks:{url:"https://api.fireworks.ai/inference/v1/chat/completions",format:"chat"},
+ alibaba:{format:"chat"}
 });
 const digest=x=>createHash("sha256").update(x).digest("hex");
 const fail=code=>{throw Object.assign(Error(code),{code});};
 const exactId=x=>typeof x==="string"&&/^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,255}$/.test(x)&&!x.split("/").some(s=>s==="."||s==="..");
 const matchHash=(a,b)=>typeof a==="string"&&/^[a-f0-9]{64}$/.test(a)&&timingSafeEqual(Buffer.from(a,"hex"),Buffer.from(b,"hex"));
 const cleanEvidence=x=>typeof x==="string"&&/^[A-Za-z0-9._:/-]{1,200}$/.test(x);
-function authorize({provider,model,prompt,subject,credential,approval,enabled,consent,maxOutputTokens,now}){
+export const ALIBABA_FIXTURE="Return only the integer result of 17 multiplied by 19.";
+function authorize({provider,model,prompt,subject,credential,approval,enabled,consent,maxOutputTokens,now,workspace}){
+ if(provider==="alibaba"&&(!alibabaWorkspaceOrigin(workspace)||approval?.workspace!==workspace||approval?.region!=="ap-southeast-1"||approval?.freeQuotaOnlyReviewed!==true||approval?.dataScope!=="public-fixture-only"||!cleanEvidence(approval?.quotaOnlyEvidenceRef)||!cleanEvidence(approval?.dataRegionEvidenceRef)||!/^github:[1-9][0-9]{0,19}$/.test(subject||"")||prompt!==ALIBABA_FIXTURE||maxOutputTokens>512||approval?.maxCallsPerHour!==1))fail("reviewed_nonbillable_route_required");
  if(enabled!==true)fail("direct_execution_disabled");
  if(!Object.hasOwn(DIRECT_TEXT,provider)||!exactId(model))fail("unsupported_route");
  if(typeof subject!=="string"||!/^(?:github:[1-9][0-9]{0,19}|automation:[A-Za-z0-9_-]{1,64})$/.test(subject))fail("identity_required");
@@ -53,9 +56,10 @@ function reviewedCapabilities(approval,now){
 }
 // Read-only policy check used by the authenticated route inventory.
 // This establishes configuration eligibility, not live availability.
-export function describeApprovedRoute({provider,model,subject,credential,approval,now}){
+export function describeApprovedRoute({provider,model,subject,credential,approval,now,workspace}){
  try{
-  authorize({provider,model,subject,credential,approval,now,enabled:true,consent:true,prompt:"Configuration check",maxOutputTokens:16});
+  if(provider==="alibaba")return null; // fixture-only route is never advertised as a general-purpose model
+  authorize({provider,model,subject,credential,approval,now,enabled:true,consent:true,prompt:"Configuration check",maxOutputTokens:16,workspace});
   if(provider==="gemini"&&!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(model))return null;
   return {provider,model,maxOutputTokens:Math.min(4096,approval.maxOutputTokens),attachmentMimeTypes:provider==="gemini"&&cleanEvidence(approval.multimodalEvidenceRef)&&Array.isArray(approval.attachmentMimeTypes)?["image/png","image/jpeg","image/webp","application/pdf"].filter(x=>approval.attachmentMimeTypes.includes(x)):[],capabilities:reviewedCapabilities(approval,now),expires:approval.expires,status:"approved-not-live-tested",accountCostVerified:false};
  }catch{return null;}
@@ -73,9 +77,9 @@ function checkedAttachment(provider,approval,attachment){
  if(!signature)fail("invalid_attachment");
  return {mimeType,data};
 }
-function requestFor(provider,model,prompt,key,tokens,attachment){
+function requestFor(provider,model,prompt,key,tokens,attachment,workspace){
  const spec=DIRECT_TEXT[provider],headers={"Content-Type":"application/json",Accept:"application/json"};
- let url=spec.url,body;
+ let url=provider==="alibaba"?alibabaWorkspaceOrigin(workspace)+"/compatible-mode/v1/chat/completions":spec.url,body;
  if(provider==="anthropic"){
   headers["x-api-key"]=key;headers["anthropic-version"]="2023-06-01";
   body={model,max_tokens:tokens,messages:[{role:"user",content:prompt}]};
@@ -126,18 +130,33 @@ function normalize(provider,model,raw){
 }
 // reserve() MUST atomically consume an hourly allowance in trusted storage.
 // No automatic retries, provider substitutions, tool calls or paid fallback.
-export async function executeDirectText({provider,model,prompt,subject,credential,approval,enabled=false,consent=false,maxOutputTokens=512,attachment,reserve,fetcher=fetch,clock=Date.now}){
+export async function executeDirectText({provider,model,prompt,subject,credential,approval,enabled=false,consent=false,maxOutputTokens=512,attachment,reserve,fetcher=fetch,clock=Date.now,workspace}){
  const now=clock();
- authorize({provider,model,prompt,subject,credential,approval,enabled,consent,maxOutputTokens,now});
+ authorize({provider,model,prompt,subject,credential,approval,enabled,consent,maxOutputTokens,now,workspace});
  if(typeof reserve!=="function")fail("quota_store_required");
  const media=checkedAttachment(provider,approval,attachment);
- const request=requestFor(provider,model,prompt,credential,maxOutputTokens,media);
+ const request=requestFor(provider,model,prompt,credential,maxOutputTokens,media,workspace);
  if(!await reserve({subject,provider,model,hour:Math.floor(now/3600000),limit:approval.maxCallsPerHour}))fail("gateway_quota_exhausted");
- const source=await discoverProvider(provider,{credentials:{[provider]:credential},fetcher,maxPages:3});
+ const source=await discoverProvider(provider,{credentials:{[provider]:credential},workspaces:provider==="alibaba"?{alibaba:workspace}:{},fetcher,maxPages:3});
  if(source.status!=="listed-not-inference-tested"&&!source.status.startsWith("partial-"))fail("catalog_unavailable");
- if(!source.models.some(m=>m.id===model&&(provider!=="gemini"||m.reportedMethods.includes("generateContent"))))fail("model_not_listed");
+ if(!source.models.some(m=>m.id===model&&(provider!=="gemini"||m.reportedMethods.includes("generateContent"))&&(provider!=="alibaba"||m.inputModalities.includes("text")&&m.outputModalities.includes("text"))))fail("model_not_listed");
  // Re-check expiry after catalog lookup and never fall back on a different model.
- authorize({provider,model,prompt,subject,credential,approval,enabled,consent,maxOutputTokens,now:clock()});
+ authorize({provider,model,prompt,subject,credential,approval,enabled,consent,maxOutputTokens,now:clock(),workspace});
+ // The receipt is generated only after an actual provider transport returns a valid,
+ // exact-model result. In a test the transport may be injected; a receipt alone
+ // is not independent live-provider or zero-billing proof.
+ const executionId=randomUUID(),startedAt=clock();
  let res;try{res=await fetcher(request.url,request.options);}catch{fail("provider_unavailable");}
- return normalize(provider,model,await boundedJSON(res));
+ const raw=await boundedJSON(res),result=normalize(provider,model,raw),finishedAt=clock();
+ const providerId=raw?.id??raw?.responseId;
+ const receipt={schema:"gateway.execution-receipt.v1",executionId,provider,requestedModel:model,reportedModel:result.model,
+  startedAt:new Date(startedAt).toISOString(),finishedAt:new Date(finishedAt).toISOString(),durationMs:Math.max(0,finishedAt-startedAt),
+  providerResponseId:typeof providerId==="string"&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(providerId)?providerId:null,
+  promptSha256:digest(prompt),outputSha256:digest(result.answer),
+  attachmentSha256:media?digest(Buffer.from(media.data,"base64")):null,
+  maxOutputTokens,usage:result.usage,finishReason:result.finishReason,status:result.status,
+  evidenceBasis:"provider-response-through-configured-transport",paidFallback:false,billingVerified:false,qualityVerified:false};
+ // No request headers, credentials, raw prompts or provider reasoning are logged.
+ // The answer is already returned through the existing authenticated boundary.
+ return {...result,receipt};
 }

@@ -35,7 +35,7 @@ test("Neon counter is parameterized and atomic",async()=>{
 });
 test("launch registry covers native and specialist routes, rejects forged live evidence",async()=>{
  const reg=JSON.parse(await readFile(new URL("../governance/launch-acceptance.json",import.meta.url),"utf8")),result=validateLaunch(reg);
- assert.equal(result.total,30);assert.equal(result.verified,0);assert.equal(result.commercialLaunchReady,false);
+ assert.equal(result.total,31);assert.equal(result.verified,0);assert.equal(result.commercialLaunchReady,false);
  reg.gates[0].status="verified";assert.throws(()=>validateLaunch(reg,{commit:"a".repeat(40)}));
 });
 test("hosted evidence distinguishes exact release and provider configuration from certification",async()=>{

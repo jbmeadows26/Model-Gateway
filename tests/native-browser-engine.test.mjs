@@ -35,3 +35,14 @@ test("unexpected provider charge stops subsequent independent batches",async()=>
  assert.equal(report.status,"blocked-provider-policy");assert.equal(calls,2);
  assert.equal(report.answers[0].reason,"Unexpected reported cost");
 });
+
+test("native response retains bounded server receipt without trusting unrelated fields",async()=>{
+ const available=[{...route(id),id,native:true,expires,maxOutputTokens:512}];
+ const receipt={schema:"gateway.execution-receipt.v1",provider:"openai",requestedModel:"fixture-model",reportedModel:"fixture-model",status:"answered",executionId:"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",promptSha256:"a".repeat(64),outputSha256:"b".repeat(64),durationMs:31,usage:{input:0,output:null},billingVerified:true,qualityVerified:true,credential:"DO-NOT-EXPORT"};
+ const runWith=async(receipt)=>run({prompt:"hello",models:[id],mode:"answer",available,session:{native:true},consent:true},async()=>Response.json({provider:"openai",model:"fixture-model",answer:"fixture",status:"answered",receipt}));
+ const report=await runWith(receipt),e=report.answers[0].receipt;
+ assert.equal(e.executionId,receipt.executionId);assert.equal(e.durationMs,31);assert.deepEqual(e.usage,{input:0,output:null});
+ assert.equal(e.billingVerified,false);assert.equal(e.qualityVerified,false);assert.ok(!JSON.stringify(report).includes("DO-NOT-EXPORT"));
+ assert.equal((await runWith({...receipt,reportedModel:"wrong"})).answers[0].receipt,undefined);
+ assert.equal((await runWith({...receipt,outputSha256:"invalid"})).answers[0].receipt,undefined);
+});

@@ -33,7 +33,8 @@ for(const origin of origins)for(const engine of [chromium,webkit]){
      if(action==="capabilities")return r.fulfill({json:{enabled:true,manualOnly:true,retentionHours:24}});
      const data=r.request().postDataJSON();
      if(action==="start"){assert.equal(data.persistConsent,true);assert.equal(data.consent,true);assert.equal(data.workflow.steps[0].model,model);assert.equal(data.workflow.mode,"manual");saved={schema:"gateway.hosted-workflow.v1",id:data.id,revision:1,expires:Date.now()+86400000,status:"awaiting-approval",task:data.task,workflow:data.workflow,stages:[],dispatchAttempts:0,nextStage:"s1",validation:"not-executed",delivery:"not-sent"};}
-     else{assert.equal(data.id,saved.id);if(action==="advance"){assert.equal(data.revision,saved.revision);assert.equal(data.stageId,"s1");assert.equal(data.approve,true);savedDispatches++;saved={...saved,revision:3,status:"review-required",nextStage:null,dispatchAttempts:1,stages:[{id:"s1",answer:"Saved workflow fixture answer"}]};}
+     else{assert.equal(data.id,saved.id);if(action==="advance"){assert.equal(data.revision,saved.revision);assert.equal(data.stageId,"s1");assert.equal(data.approve,true);savedDispatches++;saved={...saved,revision:3,status:"blocked",nextStage:null,retryStage:"s1",dispatchAttempts:1,stages:[{id:"s1",retryable:true,status:"blocked-provider"}]};}
+      if(action==="retry"){assert.equal(data.revision,saved.revision);assert.equal(data.stageId,"s1");assert.equal(data.approve,true);savedDispatches++;saved={...saved,revision:5,status:"review-required",retryStage:null,dispatchAttempts:2,retryHistory:saved.stages,stages:[{id:"s1",answer:"Saved workflow fixture answer",receipt:{schema:"gateway.execution-receipt.v1"}}]};}
       if(action==="delete"){saved=null;return r.fulfill({json:{deleted:true,id:data.id}});}}
      return r.fulfill({json:saved});
     }
@@ -77,7 +78,7 @@ for(const origin of origins)for(const engine of [chromium,webkit]){
    await page.locator("#durable-id").fill(savedId);await page.locator("#durable-status").click();
    await page.locator("#durable-message").filter({hasText:"awaiting-approval"}).waitFor({state:"visible",timeout:15000});
    page.once("dialog",d=>d.accept());await page.locator("#durable-advance").click();
-   await page.locator("#durable-result").filter({hasText:"Saved workflow fixture answer"}).waitFor({state:"visible",timeout:15000});assert.equal(savedDispatches,1);
+   await page.locator("#durable-message").filter({hasText:"Safe retry available for s1"}).waitFor({state:"visible",timeout:15000});assert.equal(savedDispatches,1);assert.equal(await page.locator("#durable-advance").innerText(),"Retry stage s1");page.once("dialog",d=>d.accept());await page.locator("#durable-advance").click();await page.locator("#durable-result").filter({hasText:"Saved workflow fixture answer"}).waitFor({state:"visible",timeout:15000});assert.equal(savedDispatches,2);assert.match(await page.locator("#durable-message").innerText(),/1 recorded provider receipts/);
    page.once("dialog",d=>d.accept());await page.locator("#durable-delete").click();
    await page.locator("#durable-message").filter({hasText:/^Saved run deleted\.$/}).waitFor({state:"visible",timeout:15000});assert.equal(saved,null);
    await page.locator("#task-settings [data-close]").click();
