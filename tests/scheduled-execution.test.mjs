@@ -5,7 +5,8 @@ import {executeHostedSchedule,readHostedScheduleReport} from "../scripts/hosted-
 import {runScheduledTick,scheduledPlanDigest,sealScheduledReport,openScheduledReport} from "../scripts/scheduled-execution.mjs";
 const hash=s=>createHash("sha256").update(s).digest("hex"),key="fixture-only-native-key",subject="automation:fixture",model="fixture-model",id="native::cerebras::"+model;
 function fixture(){
- let now=Date.UTC(2026,11,1,12,5),calls=0,posts=0;const map=new Map(),reports=[];
+ // Anchor the simulated noon window to today's UTC date: browser inventory also checks real-time approval expiry.
+ const today=new Date();let now=Date.UTC(today.getUTCFullYear(),today.getUTCMonth(),today.getUTCDate(),12,5),calls=0,posts=0;const map=new Map(),reports=[];
  const raw={schema:"gateway.scheduled-plan.v1",id:"daily-review",subject,validFrom:now-3600000,expires:now+86400000,utcMinute:720,windowMinutes:15,task:{mode:"workflow",prompt:"Private fixture task",allowHosted:true,workflow:{mode:"manual",kind:"answer",strategy:"balanced",failover:false,maxAttempts:1,steps:[{id:"s1",role:"answer",model:id,dependsOn:[]}]}}};
  const approval={subject,provider:"cerebras",model,modality:"text",keySha256:hash(key),expires:now+172800000,additionalSpendLimit:0,providerEnforcedNonBillable:true,commercialUseApproved:true,billingEvidenceRef:"fixture/billing",termsEvidenceRef:"fixture/terms",maxCallsPerHour:10,maxOutputTokens:512};
  const env={GATEWAY_SCHEDULED_EXECUTION_ENABLED:"true",GATEWAY_SCHEDULE_PLAN_SHA256:scheduledPlanDigest(raw),GATEWAY_NATIVE_AUTOMATION_ENABLED:"true",GATEWAY_NATIVE_AUTOMATION_SUBJECT:subject,GATEWAY_NATIVE_TEXT_ENABLED:"true",GATEWAY_NATIVE_TEXT_GLOBAL_HOURLY_LIMIT:"20",GATEWAY_NATIVE_CEREBRAS_API_KEY:key,GATEWAY_NATIVE_TEXT_APPROVALS:JSON.stringify([approval])};
@@ -75,7 +76,7 @@ test("hosted exact approval stores encrypted report only and shares duplicate re
  assert.equal(r.status,"responses-review-required");assert.equal(f.posts(),1);
  assert.ok(!JSON.stringify([...f.map.values()]).includes("Private fixture"));
  assert.equal((await executeHostedSchedule(f.ctx)).status,"already-reserved");
- const ref={store:f.ctx.store,subject,id:f.raw.id,utcDay:"2026-12-01",key:f.ctx.env.GATEWAY_SCHEDULE_REPORT_KEY,clock:f.ctx.clock};
+ const ref={store:f.ctx.store,subject,id:f.raw.id,utcDay:new Date(f.ctx.clock()).toISOString().slice(0,10),key:f.ctx.env.GATEWAY_SCHEDULE_REPORT_KEY,clock:f.ctx.clock};
  const record=await readHostedScheduleReport(ref);assert.equal(record.reservationStatus,"responses-review-required");
  assert.equal(record.report.report.modelResponses[0].answer,"Private fixture response");
  await assert.rejects(readHostedScheduleReport({...ref,subject:"automation:other"}),/unavailable/);
