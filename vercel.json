@@ -42,7 +42,7 @@
   "rewrites": [
     {
       "source": "/workspace",
-      "destination": "/index.html"
+      "destination": "/workspace.html"
     },
     {
       "source": "/api/gateway/native/models",
@@ -127,8 +127,13 @@
   ],
   "redirects": [
     {
-      "source": "/",
-      "destination": "/marketing/",
+      "source": "/marketing",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/marketing/",
+      "destination": "/",
       "permanent": false
     },
     {
