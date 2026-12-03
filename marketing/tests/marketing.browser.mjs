@@ -32,7 +32,7 @@ await new Promise((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',
 const origin='http://127.0.0.1:'+server.address().port;
 console.log('Local build serving at '+origin);
 const visible=async locator=>{await locator.waitFor({state:'visible',timeout:5000});assert.ok(await locator.isVisible());};
-const link='https://elephantgateway.com/workspace';
+const link='/workspace';
 async function marketing(page,name){
  const errors=[],assets=[];
  const onError=e=>errors.push(e.message);
@@ -53,7 +53,6 @@ async function marketing(page,name){
    for(const title of ['Explore the Model Library','Explore Developer Tools','Open Elephant Gateway']){
      for(const item of await page.getByRole('link',{name:title,exact:true}).all())assert.equal(await item.getAttribute('href'),link);
    }
-   await page.getByRole('link',{name:'Get Started'}).evaluate(el=>{el.href=new URL(el.href).pathname;});
    await page.getByRole('link',{name:'Get Started'}).click();await page.waitForURL(origin+'/workspace');await visible(page.getByRole('heading',{name:'Compare answers'}));
    await page.goto(origin+'/workspace/',{waitUntil:'domcontentloaded'});assert.equal(page.url(),origin+'/workspace');
    await page.goto(origin+'/marketing/',{waitUntil:'domcontentloaded'});
