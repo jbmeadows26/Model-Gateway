@@ -1,4 +1,4 @@
-import { chromium, webkit } from "playwright";
+import { chromium, webkit, firefox } from "playwright";
 import assert from "node:assert/strict";
 import {createServer} from "node:http";
 import {readFile,mkdir} from "node:fs/promises";
@@ -11,12 +11,15 @@ await mkdir("design-qa",{recursive:true});
 await new Promise(r=>server.listen(0,"127.0.0.1",r));
 const url="http://127.0.0.1:"+server.address().port,origin="https://elephantgateway.com";
 try{
- for(const engine of [chromium,webkit]){
+ const engines={chromium,webkit,firefox},requested=process.env.GATEWAY_QA_ENGINE;
+ if(requested&&!Object.hasOwn(engines,requested))throw Error("Unknown browser engine");
+ const profiles=process.env.GATEWAY_EXTENDED_QA==="1"?[{width:768,height:1024},{width:1024,height:768},{width:1920,height:1080}]:[{width:1440,height:900},{width:1280,height:800},{width:390,height:844},{width:430,height:932},{width:320,height:568},{width:956,height:440},{width:667,height:375}];
+ for(const engine of requested?[engines[requested]]:[chromium,webkit]){
   const browser=await engine.launch();
   try{
-   for(const viewport of [{width:1440,height:900},{width:1280,height:800},{width:390,height:844},{width:430,height:932},{width:320,height:568},{width:956,height:440},{width:667,height:375}]){
+   for(const viewport of profiles){
     console.log("Workspace browser QA:",engine.name(),viewport.width,viewport.height);
-    const page=await browser.newPage({viewport});
+    const page=await browser.newPage({viewport,...(process.env.GATEWAY_EXTENDED_QA==="1"&&engine!==firefox&&viewport.width<=1024?{hasTouch:true}: {})});
     const errors=[];page.on("pageerror",e=>errors.push(e.message));
     let signed=false,exchangeCount=0,inferenceCount=0;const unexpected=[];
     const freeRows=[1,2,3,4,5,6,7].map(n=>({provider:"openai",model:"model-"+n,status:"approved-not-live-tested",expires:Date.now()+600000,maxOutputTokens:512}));
