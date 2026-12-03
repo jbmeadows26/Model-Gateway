@@ -282,10 +282,22 @@ function syncExecutionRail(){
 }
 executionRailMedia.addEventListener("change",syncExecutionRail);
 if(typeof ResizeObserver==="function")new ResizeObserver(measureExecutionRail).observe(executionRail);
+// Keep the previous report exportable, but never identify its coverage as
+// execution of a changed draft. The draft snapshot stays in tab memory only.
+let lastWorkflowDraft=null;
+function workflowDraftKey(prompt=$("prompt").value,config=workflowConfig()){
+ return JSON.stringify([prompt,config]);
+}
 function updateMobileExecution(){
  const status=$("mobile-execution-state");if(!status)return;
  const result=report?.mode==="workflow"?report:null,e=result?.workflow?.execution;
- status.textContent=busy?"Running · "+$("progress").textContent:e?e.respondedStages+"/"+e.plannedStages+" stages responded · "+(result.status==="review-required"?"Review required":result.status.replaceAll("-"," ")):result?"Workflow "+result.status.replaceAll("-"," "):$("results").querySelector(".task-error")?"Task not completed":"No workflow has been run";
+ const label=result?(result.status==="review-required"?"Review required":result.status.replaceAll("-"," ")):"";
+ const changed=Boolean(result&&lastWorkflowDraft!==null&&lastWorkflowDraft!==workflowDraftKey());
+ const activeWorkflow=mode()==="workflow";
+ status.textContent=busy?"Running · "+$("progress").textContent:changed?"Draft not run · last run "+(e?e.respondedStages+"/"+e.plannedStages:label):e?e.respondedStages+"/"+e.plannedStages+" stages responded · "+label:result?"Workflow "+label:$("results").querySelector(".task-error")?"Task not completed":"No workflow has been run";
+ if(activeWorkflow&&e&&!busy){
+  const state=$("run-state");state.hidden=false;state.textContent=changed?"Previous run · "+label:label;state.dataset.status=result.status;
+ }
 }
 function setMode(){
  const m=mode(),engineering=MODES.includes(m),local=m==="deliver"||m==="automate";
@@ -521,11 +533,13 @@ $("search").addEventListener("click",async()=>{
     if(!models.length&&["answer","develop"].includes(m)){models=[rankModels(available.filter(x=>authorized(x.id)),{role:m==="develop"?"develop":"answer"})[0].id];$("progress").textContent="Automatically selected "+models[0];}
    }
    const config={signal,session:active,prompt:p,models,mode:m,available,key:"",consent:$("consent").checked,query:$("query").value,reviewer:$("reviewer").value,original:m==="fact-check"&&original?.prompt===p?original:null,target:$("target").value,destination:$("destination").value,shareCandidate:m==="workflow"?$("workflow-share").checked:$("share-candidate").checked,workflow:m==="workflow"?workflowConfig():undefined};
+   const submittedDraft=m==="workflow"?workflowDraftKey(p,config.workflow):null;
    report=await (MODES.includes(m)?orchestrate:run)(config,taskFetch,s=>{if(!signal.aborted)$("progress").textContent=s;});
+   lastWorkflowDraft=submittedDraft;
    if(m==="answer"){const first=report.answers.find(a=>a.status==="answered");original=first?{prompt:p,model:first.requestedModel,answer:first.answer}:null;}
    render(report);$("export").textContent=report.schema==="model-gateway.task.v1"?"Download handoff":"Download results";$("progress").textContent=signal.aborted?"Cancelled · partial report retained":MODES.includes(m)?"Task recorded · "+report.status:report.status==="blocked-provider-policy"?"Provider policy blocked task":report.answers.every(a=>a.status==="answered")?"Responses complete · review limitations":"Incomplete responses · review errors";
  }catch(e){showTaskError(signal.aborted?"Task cancelled":e.message||"Task failed. Please retry.");}
- finally{busy=false;taskController=null;controls.forEach(([x,disabled])=>x.disabled=disabled);$("load").disabled=false;$("search").disabled=false;$("cancel").hidden=true;$("cancel").disabled=true;authUI();renderWorkflow();const local=["deliver","automate"].includes(m)||(m==="examine"&&!selected().length);if(!local){for(const id of ["consent","share-candidate","workflow-share"])$(id).checked=false;}syncQuickWorkflow();$("export").disabled=!report;void refreshCatalog();}
+ finally{busy=false;taskController=null;controls.forEach(([x,disabled])=>x.disabled=disabled);$("load").disabled=false;$("search").disabled=false;$("cancel").hidden=true;$("cancel").disabled=true;authUI();renderWorkflow();const local=["deliver","automate"].includes(m)||(m==="examine"&&!selected().length);if(!local){for(const id of ["consent","share-candidate","workflow-share"])$(id).checked=false;}syncQuickWorkflow();$("export").disabled=!report;updateMobileExecution();void refreshCatalog();}
 });
 $("cancel").onclick=()=>{if(taskController){taskController.abort();$("cancel").disabled=true;$("progress").textContent="Cancelling… already submitted requests may finish at the provider.";}};
 $("export").addEventListener("click",()=>{
@@ -824,6 +838,6 @@ $("bug-download").onclick=()=>{
 
 setMode();
 authUI();
-const executionObserver=new MutationObserver(updateMobileExecution);executionObserver.observe($("progress"),{childList:true,characterData:true,subtree:true});executionObserver.observe($("results"),{childList:true,attributes:true,attributeFilter:["hidden"]});executionObserver.observe(document.querySelector(".workspace"),{attributes:true,attributeFilter:["data-mode"]});updateMobileExecution();
+const executionObserver=new MutationObserver(updateMobileExecution);executionObserver.observe($("progress"),{childList:true,characterData:true,subtree:true});executionObserver.observe($("results"),{childList:true,attributes:true,attributeFilter:["hidden"]});executionObserver.observe(document.querySelector(".workspace"),{attributes:true,attributeFilter:["data-mode"]});executionObserver.observe($("workflow-preview"),{childList:true});document.addEventListener("input",updateMobileExecution);document.addEventListener("change",updateMobileExecution);updateMobileExecution();
 window.addEventListener("pageshow",e=>{if(e.persisted){authPending=false;authUI();void finishSignIn().finally(refreshCatalog);}});
 void finishSignIn().finally(refreshCatalog);
