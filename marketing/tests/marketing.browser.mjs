@@ -5,11 +5,15 @@ import {resolve,extname,sep} from 'node:path';
 import {chromium,webkit} from 'playwright';
 
 const root=resolve('../vercel-public');
+const routing=JSON.parse(await readFile('../vercel.json','utf8'));
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.woff2':'font/woff2','.txt':'text/plain; charset=utf-8'};
 const server=createServer(async(req,res)=>{
   try {
     const url=new URL(req.url,'http://127.0.0.1');
-    let path=resolve(root,'.'+decodeURIComponent(url.pathname));
+    const redirect=routing.redirects.find(r=>r.source===url.pathname);
+    if(redirect){res.writeHead(redirect.permanent?308:307,{Location:redirect.destination+url.search}).end();return;}
+    const rewrite=routing.rewrites.find(r=>r.source===url.pathname);
+    let path=resolve(root,'.'+decodeURIComponent(rewrite?.destination??url.pathname));
     if(path!==root&&!path.startsWith(root+sep)){res.writeHead(403).end();return;}
     if((await stat(path)).isDirectory()){
       if(!url.pathname.endsWith('/')){res.writeHead(308,{Location:url.pathname+'/'+url.search}).end();return;}
@@ -28,14 +32,15 @@ await new Promise((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',
 const origin='http://127.0.0.1:'+server.address().port;
 console.log('Local build serving at '+origin);
 const visible=async locator=>{await locator.waitFor({state:'visible',timeout:5000});assert.ok(await locator.isVisible());};
-const link='https://elephantgateway.com/';
+const link='https://elephantgateway.com/workspace';
 async function marketing(page,name){
  const errors=[],assets=[];
  const onError=e=>errors.push(e.message);
  const onResponse=r=>{if(r.url().includes('/_next/')&&r.status()>=400)assets.push(r.url());};
  page.on('pageerror',onError);page.on('response',onResponse);
  try{
-   await page.goto(origin+'/marketing/',{waitUntil:'domcontentloaded'});
+   await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
+   assert.equal(page.url(),origin+'/marketing/');
    await page.locator('.hero-art img').evaluate(img=>img.decode());
    await page.evaluate(()=>document.fonts.ready);
    await page.screenshot({path:'test-results/'+name+'-hero-review.png',animations:'disabled',timeout:10000});
@@ -48,6 +53,10 @@ async function marketing(page,name){
    for(const title of ['Explore the Model Library','Explore Developer Tools','Open Elephant Gateway']){
      for(const item of await page.getByRole('link',{name:title,exact:true}).all())assert.equal(await item.getAttribute('href'),link);
    }
+   await page.getByRole('link',{name:'Get Started'}).evaluate(el=>{el.href=new URL(el.href).pathname;});
+   await page.getByRole('link',{name:'Get Started'}).click();await page.waitForURL(origin+'/workspace');await visible(page.getByRole('heading',{name:'Compare answers'}));
+   await page.goto(origin+'/workspace/',{waitUntil:'domcontentloaded'});assert.equal(page.url(),origin+'/workspace');
+   await page.goto(origin+'/marketing/',{waitUntil:'domcontentloaded'});
    await page.getByRole('link',{name:'Explore Models',exact:true}).click();
    await page.waitForURL(/#models$/,{timeout:5000});
    await visible(page.locator('#models'));
@@ -65,7 +74,8 @@ async function marketing(page,name){
  }finally{page.off('pageerror',onError);page.off('response',onResponse);}
 }
 async function workspace(page,width,name){
- await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
+ await page.goto(origin+'/workspace',{waitUntil:'domcontentloaded'});
+ assert.equal(page.url(),origin+'/workspace');
  await visible(page.getByRole('heading',{name:'Compare answers'}));
  const policy=page.locator('.topbar .policy');
  assert.equal(await policy.textContent(),'No paid fallback');

@@ -26,7 +26,7 @@ function fixture(){
  };
  const handle=makeHandler({store,env,fetcher,now:()=>time});
  const req=(path,{method="GET",cookie="",data,source=origin}={})=>handle(new Request(origin+"/api/gateway/"+path,{method,headers:{cookie,origin:source,...(data?{"content-type":"application/json"}:{})},...(data?{body:JSON.stringify(data)}:{})}));
- async function login(){const start=await req("login"),u=new URL(start.headers.get("location"));expectedChallenge=u.searchParams.get("code_challenge");const state=u.searchParams.get("state"),callback="callback?code=fixture&state="+state,cookie=cookies(start);const end=await req(callback,{cookie});assert.equal(end.status,303);return {cookie:cookies(end),callback,oauthCookie:cookie};}
+ async function login(){const start=await req("login"),u=new URL(start.headers.get("location"));expectedChallenge=u.searchParams.get("code_challenge");const state=u.searchParams.get("state"),callback="callback?code=fixture&state="+state,cookie=cookies(start);const end=await req(callback,{cookie});assert.equal(end.status,303);assert.equal(end.headers.get("location"),origin+"/workspace");return {cookie:cookies(end),callback,oauthCookie:cookie};}
  return {req,login,map,calls,env,advance:ms=>time+=ms};
 }
 test("OAuth callback uses PKCE, one-time state and stable provider subject",async()=>{const f=fixture(),s=await f.login();assert.equal((await f.req(s.callback,{cookie:s.oauthCookie})).status,400);const r=await f.req("session",{cookie:s.cookie});assert.equal((await r.json()).signedIn,true);assert.ok(!JSON.stringify([...f.map.values()]).includes("mock-github-token"));assert.ok(!JSON.stringify([...f.map.values()]).includes("ignored@example.com"));});

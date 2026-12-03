@@ -16,7 +16,7 @@ for(const origin of origins)for(const engine of [chromium,webkit]){
     if(u.origin!==origin){unexpected.push(u.origin);return r.abort();}
     if(path==="/api/gateway/session")return r.fulfill({status:signed?200:401,json:signed?{signedIn:true,issuer:"github",expires:Date.now()+3600000}:{error:"sign_in_required"}});
     if(path==="/api/gateway/health")return r.fulfill({json:{status:"available",identityConfigured:true}});
-    if(path==="/api/gateway/login"){signed=true;loginCount++;return r.fulfill({contentType:"text/html",body:'<!doctype html><meta http-equiv="refresh" content="0;url=/"><title>Identity fixture</title>'});}
+    if(path==="/api/gateway/login"){signed=true;loginCount++;return r.fulfill({contentType:"text/html",body:'<!doctype html><meta http-equiv="refresh" content="0;url=/workspace"><title>Identity fixture</title>'});}
     if(path==="/api/gateway/logout"){assert.equal(r.request().method(),"POST");signed=false;return r.fulfill({json:{signedIn:false}});}
     if(path==="/api/gateway/catalog")return r.fulfill({json:{schema:"model-gateway.independent-registry.v1",sources:[{provider:"hf-hub",status:"listed-not-inference-tested",models:[{id:"fixture/vision",executionAuthorized:false,tags:["image-text-to-text"]}]},{provider:"hf-router",status:"listed-not-inference-tested",models:[]}]}});
     if(path==="/api/gateway/native/development/gemini"){assert.equal(signed,true);if(r.request().method()==="GET")return r.fulfill({json:{enabled:true,available:true,status:"ready",model:"gemini-4-hydrogen"}});assert.deepEqual(r.request().postDataJSON(),{adultUSDeveloper:true,confirmFreeProject:true,consent:true});return r.fulfill({json:{enabled:true,available:false,status:"fixture-passed",accountCostVerified:false}});}
@@ -40,11 +40,11 @@ for(const origin of origins)for(const engine of [chromium,webkit]){
     }
     if(path==="/api/gateway/native/infer"){assert.equal(signed,true);const data=r.request().postDataJSON();if(data.model==="media-fixture"){assert.equal(mediaEnabled,true);assert.equal(data.provider,"gemini");assert.equal(data.consent,true);assert.equal(data.attachment.mimeType,"image/png");mediaCalls++;return r.fulfill({json:{provider:"gemini",model:"media-fixture",answer:"Media fixture answer",status:"answered"}});}assert.equal(data.model,"fixture-model");assert.equal(data.consent,true);assert.equal(r.request().headers().authorization,undefined);inferences++;return r.fulfill({json:{provider:"openai",model:"fixture-model",answer:"Native fixture answer",status:"answered"}});}
     if(path==="/favicon.ico")return r.fulfill({status:204,body:""});
-    const name=path==="/ "?"index.html":path==="/"?"index.html":path.slice(1);
+    const name=path==="/workspace"?"index.html":path.slice(1);
     if(!["index.html","style.css","app.mjs","engine.mjs","orchestrator.mjs"].includes(name))return r.fulfill({status:404,body:"Not found"});
     return r.fulfill({contentType:name.endsWith(".mjs")?"text/javascript":name.endsWith(".css")?"text/css":"text/html",body:await readFile(new URL("../site/fact-check/"+name,import.meta.url))});
    });
-   await page.goto(origin+"/");
+   await page.goto(origin+"/workspace");
    const login=page.getByRole("button",{name:"Sign in to Elephant Gateway",exact:true});await login.waitFor();
    // Explicitly test a signed-out hosted request with no installed local model.
    await page.locator("#prompt").fill("No session");await page.locator("#search").click();await page.getByRole("alert").filter({hasText:"Sign in to Elephant Gateway"}).waitFor();assert.equal(inferences,0);assert.equal(loginCount,0);

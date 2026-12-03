@@ -20,10 +20,10 @@ test('marketing content, layout, links and keyboard navigation', async ({ page }
   await expect(page.getByRole('heading', { level: 1 })).toContainText('See the whole picture.'); await page.locator('.hero-art img').evaluate(img=>img.decode());
   expect(await page.locator('.hero-art img').evaluate(img=>[img.naturalWidth,img.naturalHeight])).toEqual([642,250]);
   await expect(page.locator('#capabilities article')).toHaveCount(6);
-  await expect(page.getByRole('link', { name: 'Get Started' })).toHaveAttribute('href', 'https://elephantgateway.com/');
+  await expect(page.getByRole('link', { name: 'Get Started' })).toHaveAttribute('href', 'https://elephantgateway.com/workspace');
   for (const name of ['Explore the Model Library','Explore Developer Tools','Open Elephant Gateway']) {
     for (const link of await page.getByRole('link', { name, exact: true }).all()) {
-      await expect(link).toHaveAttribute('href','https://elephantgateway.com/');
+      await expect(link).toHaveAttribute('href','https://elephantgateway.com/workspace');
     }
   }
   await page.getByRole('link', { name: 'Explore Models', exact: true }).click();

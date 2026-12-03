@@ -68,7 +68,7 @@ async function signIn(){
   return;
  }
  if($("prompt").value.trim()&&!window.confirm("Opening Gateway leaves this page. Your unsaved task will not be transferred. Continue?"))return;
- location.assign(hostedOrigin+"/");
+ location.assign(hostedOrigin+"/workspace");
 }
 async function finishSignIn(){
  if(hostedRuntime){await refreshGatewayIdentity();return;}

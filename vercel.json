@@ -41,6 +41,10 @@
   },
   "rewrites": [
     {
+      "source": "/workspace",
+      "destination": "/index.html"
+    },
+    {
       "source": "/api/gateway/native/models",
       "destination": "/api/gateway/dispatch?__gw_native=models"
     },
@@ -119,6 +123,18 @@
     {
       "source": "/api/gateway/native/development/gemini",
       "destination": "/api/gateway/dispatch?__gw_native=development%2Fgemini"
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/",
+      "destination": "/marketing/",
+      "permanent": false
+    },
+    {
+      "source": "/workspace/",
+      "destination": "/workspace",
+      "permanent": false
     }
   ]
 }
