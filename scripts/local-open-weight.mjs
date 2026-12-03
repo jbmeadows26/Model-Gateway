@@ -2,11 +2,12 @@
 import {createHash} from "node:crypto";
 import {createReadStream} from "node:fs";
 import {lstat,realpath,readFile} from "node:fs/promises";
-import {resolve,isAbsolute,join,dirname,sep} from "node:path";
+import {resolve,isAbsolute,join,sep} from "node:path";
 import {pathToFileURL} from "node:url";
 export const MODEL="HuggingFaceTB/SmolLM2-135M-Instruct";
 export const REVISION="12fd25f77366fa6b3b4b768ec3050bf629380bac";
 export const RUNTIME="3.8.1";
+export const UPSTREAM_WEIGHT_SHA256="ecc1a19eece6494e2963cf74f78ace35916e8d0b803168ddd41db00979f18e39";
 export const FILES=Object.freeze(["config.json","generation_config.json","tokenizer.json","tokenizer_config.json","special_tokens_map.json","onnx/model_quantized.onnx"]);
 const digest=async path=>{const h=createHash("sha256");for await(const bytes of createReadStream(path))h.update(bytes);return h.digest("hex");};
 export async function inspectArtifacts(root,manifest){
@@ -45,6 +46,7 @@ async function main(){
  if(process.argv.length!==4||!root||!manifestPath)throw Error("Usage: node scripts/local-open-weight.mjs ABSOLUTE_MODEL_ROOT REVIEWED_MANIFEST.json (fixed public fixture only)");
  // The CLI intentionally uses only a fixed public fixture until independent offline QA.
  const manifest=JSON.parse(await readFile(manifestPath,"utf8"));
+ if(manifest?.files?.["onnx/model_quantized.onnx"]!==UPSTREAM_WEIGHT_SHA256)throw Error("Weight digest differs from pinned upstream artifact");
  const r=await runOffline({root,manifest,prompt:"Reply with the word hello.",consent:true});
  console.log(JSON.stringify({...r,fixture:true},null,2));
 }
