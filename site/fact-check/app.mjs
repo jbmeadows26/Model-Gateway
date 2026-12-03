@@ -25,6 +25,11 @@ function authUI(){
   return;
  }
  const login=$("openrouter-login");
+ if(testingRuntime){
+  login.textContent="Testing environment";login.setAttribute("aria-label","Testing environment · hosted sign-in disabled");login.disabled=true;login.setAttribute("aria-pressed","false");
+  $("account-status").textContent="Testing";$("account-connection-state").textContent="Isolated";$("account-note").textContent="Testing only · no hosted inference";
+  $("account-provider-name").textContent="Elephant Gateway testing";$("account-provider-description").textContent="Local and visual testing only. Hosted sign-in and model access are disabled.";$("account-provider-privacy").textContent="No production account, catalog or bug-report requests are made from this testing workspace.";$("search").disabled=busy;return;
+ }
  login.textContent="Open Elephant Gateway";login.setAttribute("aria-label","Open Elephant Gateway");login.setAttribute("aria-pressed","false");login.disabled=busy;
  $("account-status").textContent="Local only";
  $("account-connection-state").textContent="Not connected";
@@ -45,7 +50,7 @@ async function refreshGatewayIdentity(){
  finally{if(!gatewaySignedIn){nativeAccount=false;nativeRows=[];clearMedia();clearDurable();}authUI();}
 }
 async function signIn(){
- if(busy||authPending||durableBusy)return;
+ if(busy||authPending||durableBusy||testingRuntime)return;
  if(hostedRuntime){
   if(gatewaySignedIn){
    authPending=true;authUI();
@@ -326,6 +331,7 @@ $("prompt").addEventListener("input",()=>{if(queryAuto)syncQuery();});
 $("query").addEventListener("input",()=>{queryAuto=!$("query").value.trim();if(queryAuto)syncQuery();});
 document.querySelectorAll("input[name=mode]").forEach(x=>x.addEventListener("change",setMode));
 async function independentCatalog(){
+ if(testingRuntime)return {rows:[],state:"isolated testing"};
  const endpoint=(hostedRuntime?location.origin:hostedOrigin)+"/api/gateway/catalog";
  const res=await fetch(endpoint,{credentials:"omit",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(8000)});
  if(!res.ok)throw Error("Independent catalog unavailable");
@@ -507,7 +513,7 @@ $("search").addEventListener("click",async()=>{
  if(!local){
   if(hostedRuntime&&!gatewaySignedIn){showTaskError("Sign in to Elephant Gateway to run approved models.","provider");return;}
   if(hostedRuntime&&!nativeRows.length){showTaskError("No direct model routes have been approved for this account. No inference was attempted.");return;}
-  if(!hostedRuntime){showTaskError("Open Elephant Gateway to run approved models.","provider");return;}
+  if(!hostedRuntime){if(testingRuntime)showTaskError("Hosted inference is disabled in this isolated testing environment.");else showTaskError("Open Elephant Gateway to run approved models.","provider");return;}
   if(!$("consent").checked){showTaskError("Enable the hosted processing consent checkbox, then submit again.");$("consent").focus();return;}
   if(m!=="workflow"&&models.some(id=>!authorized(id))){showTaskError("A selected model has no authorized provider. Connect its provider or change selection.","models");return;}
   if(m==="fact-check"&&models.length<2){showTaskError("Select at least two distinct models for fact checking.","models");return;}
@@ -557,6 +563,7 @@ $("pick-models").onclick=()=>{if(!busy)openModelLibrary();};
 $("model-picker").addEventListener("close",()=>{$("pick-models").setAttribute("aria-expanded","false");});
 const hostedOrigin="https://elephantgateway.com";
 const hostedRuntime=[hostedOrigin,"https://model-gateway-two.vercel.app"].includes(location.origin);
+const testingRuntime=location.protocol==="https:"&&/^elephant-gateway-testing(?:-[a-z0-9-]+-jbmeadows26s-projects|-jbmeadows26s-projects)?\.vercel\.app$/.test(location.hostname);
 
 let projectEpoch=0,projectBusy=false,activeProject=null;
 function clearProjectMaterial(){
@@ -828,10 +835,11 @@ function updateBug(){
  const link=$("bug-github");
  link.href=draft.valid?bugIssueBase+"?"+new URLSearchParams({title:draft.title,body:draft.body}):bugIssueBase;
  link.setAttribute("aria-disabled",String(!draft.valid));link.tabIndex=draft.valid?0:-1;$("bug-download").disabled=!draft.valid;
- $("bug-submit").disabled=!draft.valid||bugSending||bugReceipt===draft.body;
+ $("bug-submit").disabled=testingRuntime||!draft.valid||bugSending||bugReceipt===draft.body;
+ if(testingRuntime){link.setAttribute("aria-disabled","true");link.tabIndex=-1;$("bug-status").textContent="Testing only · download a local report draft. Submission is disabled."; }
 }
 $("bug-submit").onclick=async()=>{
- const draft=bugDraft();if(!draft.valid||bugSending||bugReceipt===draft.body)return;
+ const draft=bugDraft();if(testingRuntime||!draft.valid||bugSending||bugReceipt===draft.body)return;
  bugSending=true;updateBug();$("bug-status").textContent="Submitting report…";
  try{
   const endpoint=hostedRuntime?"/api/gateway/bug-report":hostedOrigin+"/api/gateway/bug-report";
@@ -844,7 +852,7 @@ $("bug-submit").onclick=async()=>{
 };
 $("bug-open").onclick=()=>{updateBug();showDialog("bug-picker");};
 for(const id of ["bug-area","bug-description","bug-diagnostics"])$(id).addEventListener("input",updateBug);
-$("bug-github").addEventListener("click",e=>{if(!bugDraft().valid)e.preventDefault();});
+$("bug-github").addEventListener("click",e=>{if(testingRuntime||!bugDraft().valid)e.preventDefault();});
 $("bug-download").onclick=()=>{
  const d=bugDraft();if(!d.valid)return;
  const url=URL.createObjectURL(new Blob([d.title+"\n\n"+d.body+"\n"],{type:"text/plain;charset=utf-8"}));
