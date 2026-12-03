@@ -178,3 +178,10 @@ test("unified access uses one Gateway session, no provider network, and no inven
  f.advance(3600001);
  assert.equal((await f.req("native/access",{cookie})).status,401);
 });
+
+test("workflow retry endpoint rejects unauthenticated requests and cross-origin mutations",async()=>{
+ const f=fixture(),s=await f.login(),data={id:"a".repeat(32),revision:1,stageId:"s1",approve:true};
+ assert.equal((await f.req("native/workflow/retry",{method:"POST",data})).status,401);
+ assert.equal((await f.req("native/workflow/retry",{method:"POST",cookie:s.cookie,data,source:"https://evil.example"})).status,403);
+ assert.equal((await f.req("native/workflow/retry",{method:"GET",cookie:s.cookie})).status,405);
+});

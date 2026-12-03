@@ -138,7 +138,7 @@ export function makeHandler({store,env,fetcher=fetch,now=Date.now}){
    if(path.startsWith("native/workflow/")){
     if(req.headers.get("origin")&&req.headers.get("origin")!==origin)fail(403,"origin_rejected");
     const action=path.slice("native/workflow/".length);
-    if(!["capabilities","start","status","advance","cancel","delete"].includes(action))fail(404,"not_found");
+    if(!["capabilities","start","status","advance","retry","cancel","delete"].includes(action))fail(404,"not_found");
     if(req.method!==(action==="capabilities"?"GET":"POST"))fail(405,"method_not_allowed");
     const checkedFetch=async(u,o)=>{const current=await store.read(sessionRef);if(!current||current.subject!==session.subject||current.expires<=now())fail(401,"session_expired");return fetcher(u,o);};
     return json(await hostedWorkflow({session,env,store,fetcher:checkedFetch,clock:now},action,action==="capabilities"?null:await body(req,24000)));

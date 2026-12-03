@@ -111,3 +111,43 @@ test("independent two-provider vertical slice persists separate receipts across 
  assert.ok(!JSON.stringify([...f.map.values()]).includes("Independent fixture review"));
  await assert.rejects(f.run("advance",approve(resumed)),/revision_conflict/);assert.equal(reviews,1);
 });
+
+test("retry resumes only the failed stage after explicit approval; history and budget persist",async()=>{
+ const f=fixture();f.raw.workflow.maxAttempts=3;
+ const start=await f.run("start",f.raw),first=await f.run("advance",approve(start));
+ const original=f.ctx.fetcher;
+ f.ctx.fetcher=async(u,o)=>{if(o.method==="GET")return Response.json({data:[]});return original(u,o);};
+ const failed=await f.run("advance",approve(first));
+ assert.equal(failed.status,"blocked");assert.equal(failed.retryStage,"s2");assert.equal(failed.stages[1].retryable,true);assert.equal(failed.dispatchAttempts,2);
+ await assert.rejects(f.run("retry",{...approve(failed,"s2"),approve:false}),/stage_approval_required/);
+ await assert.rejects(f.run("retry",approve(failed,"s1")),/stage_approval_required/);
+ f.ctx.fetcher=original;
+ const results=await Promise.allSettled([f.run("retry",approve(failed,"s2")),f.run("retry",approve(failed,"s2"))]);
+ assert.equal(results.filter(x=>x.status==="fulfilled").length,1);
+ const end=await f.run("status",{id});assert.equal(end.status,"review-required");assert.equal(end.retryStage,null);
+ assert.equal(end.dispatchAttempts,3);assert.equal(end.stages.length,2);assert.deepEqual(end.stages[0],first.stages[0]);
+ assert.equal(end.retryHistory.length,1);assert.equal(end.retryHistory[0].id,"s2");assert.equal(end.performance.observedAttempts,3);
+ assert.equal(end.performance.models[0].unavailable,1);assert.equal(f.calls(),4);
+});
+test("route recovery rechecks eligibility and never resets quota; only one retry per stage",async()=>{
+ const f=fixture(),start=await f.run("start",f.raw),old=f.ctx.env.GATEWAY_NATIVE_TEXT_APPROVALS;
+ f.ctx.env.GATEWAY_NATIVE_TEXT_APPROVALS="[]";
+ const blocked=await f.run("advance",approve(start));assert.equal(blocked.retryStage,"s1");assert.equal(blocked.dispatchAttempts,0);
+ const again=await f.run("retry",approve(blocked,"s1"));assert.equal(again.retryStage,null);assert.equal(f.calls(),0);
+ f.ctx.env.GATEWAY_NATIVE_TEXT_APPROVALS=old;
+ await assert.rejects(f.run("retry",approve(again,"s1")),/workflow_retry_not_safe/);
+});
+test("unknown POST outcome and provider quota rejection cannot be replayed",async()=>{
+ for(const quota of [false,true]){
+  const f=fixture(),start=await f.run("start",f.raw),orig=f.ctx.fetcher;
+  f.ctx.fetcher=async(u,o)=>{if(o.method==="POST"){if(quota)return new Response("",{status:429});throw Error("lost reply");}return orig(u,o);};
+  const end=await f.run("advance",approve(start));assert.equal(end.retryStage,null);
+  await assert.rejects(f.run("retry",approve(end,"s1")),/workflow_retry_not_safe/);
+ }
+});
+test("retry requires remaining workflow attempt budget",async()=>{
+ const f=fixture();const start=await f.run("start",f.raw),first=await f.run("advance",approve(start));
+ f.ctx.fetcher=async()=>Response.json({data:[]});
+ const end=await f.run("advance",approve(first));assert.equal(end.dispatchAttempts,2);assert.equal(end.retryStage,null);
+ await assert.rejects(f.run("retry",approve(end,"s2")),/workflow_retry_not_safe/);
+});
