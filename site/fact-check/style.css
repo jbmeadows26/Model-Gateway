@@ -914,3 +914,57 @@ dialog{background:#0e1729;border-color:#405679}.dialog-head,.dialog-foot,article
  .workspace[data-mode="workflow"] .output .section-head{min-height:44px}
  .workspace[data-mode="workflow"] .run-metrics{padding:6px 8px;gap:4px}
 }
+
+/* Design-only audit: balanced workspace, openly readable evidence, live mobile controls. */
+.mobile-execution{display:none}
+.workspace[data-mode="workflow"] .topbar{background:radial-gradient(ellipse at 36% 0,#2857a12b,transparent 70%),linear-gradient(90deg,#0e172c,#101b31 54%,#0d1628)}
+.workspace[data-mode="workflow"] .workflow-trace{border-color:#405171;background:linear-gradient(140deg,#17243d,#10192b);color:#f3f7ff}
+.workspace[data-mode="workflow"] .trace-heading{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:0 0 8px}
+.workspace[data-mode="workflow"] .trace-heading h3{font-size:16px;margin:0}
+.workspace[data-mode="workflow"] .trace-heading .note,.workspace[data-mode="workflow"] .trace-copy small,.workspace[data-mode="workflow"] .trace-attempts small{color:#c2cde4}
+.workspace[data-mode="workflow"] .trace-timeline{list-style:none;padding:0;margin:0}
+.workspace[data-mode="workflow"] .trace-timeline .trace-row{position:relative;border:0;border-bottom:1px solid #34435f;padding:8px 0;margin:0;min-height:0}
+.workspace[data-mode="workflow"] .trace-timeline .trace-row:last-child{border-bottom:0;padding-bottom:0}
+.workspace[data-mode="workflow"] .trace-timeline .trace-row:not(:last-child)::before{content:"";position:absolute;left:9px;top:28px;bottom:-8px;width:1px;background:#52617e}
+.workspace[data-mode="workflow"] .trace-timeline .trace-line{display:grid;grid-template-columns:20px minmax(0,1fr) minmax(0,auto);gap:8px;min-height:0;padding:0;align-items:start}
+.workspace[data-mode="workflow"] .trace-timeline .trace-indicator{position:relative;z-index:1;width:19px;height:19px;line-height:17px;font-size:12px;text-align:center;border:1px solid #71809c;background:#17243b;border-radius:50%;color:#d0dbf1}
+.workspace[data-mode="workflow"] .trace-timeline [data-state="responses-received"] .trace-indicator{border-color:#64d7af;color:#9cf2d1;background:#14352e}
+.workspace[data-mode="workflow"] .trace-timeline .trace-copy strong{font-size:13px;line-height:1.3}
+.workspace[data-mode="workflow"] .trace-timeline .trace-copy small{font-size:12px;line-height:1.35;overflow-wrap:anywhere}
+.workspace[data-mode="workflow"] .trace-timeline .trace-status{font-size:11px;line-height:1.3;max-width:120px;color:#d0dbf1;text-align:right}
+.workspace[data-mode="workflow"] .trace-timeline .trace-attempts{list-style:none;border:0;background:transparent;margin:5px 0 0 28px;padding:0;color:#dce7fc;font-size:12px;white-space:normal;overflow-wrap:anywhere}
+.workspace[data-mode="workflow"] .trace-attempts li+li{margin-top:6px}
+.workspace[data-mode="workflow"] .trace-attempt-primary{display:flex;flex-wrap:wrap;justify-content:space-between;gap:3px 8px;font-size:12px}
+.workspace[data-mode="workflow"] .trace-attempt-primary strong{font-weight:600;color:#f0f4ff}
+.workspace[data-mode="workflow"] .trace-attempt-primary span{color:#b9e2d5}
+.workspace[data-mode="workflow"] .trace-attempts small{display:block;font-size:11px;line-height:1.45}
+.workspace[data-mode="workflow"] #results:has(.run-metrics)>.run-metrics{order:-5}
+.workspace[data-mode="workflow"] #results:has(.run-metrics)>.evidence-strip{order:-4}
+.workspace[data-mode="workflow"] #results:has(.run-metrics)>.workflow-trace{order:-3}
+.workspace[data-mode="workflow"] .metric-progress{min-width:0}
+.workspace[data-mode="workflow"] .metric-progress small,.workspace[data-mode="workflow"] .metric-progress span{color:#dce5f8;font-size:11px;white-space:normal}
+.workspace[data-mode="workflow"] .stage-copy .stage-dependency,.workspace[data-mode="workflow"] .workspace-subtitle{color:#c2cde4}
+.workspace[data-mode="workflow"] .stage-model{color:#e0e8f9}
+.workspace[data-mode="workflow"] .stage-result .stage-state{color:#dde7ff}
+@media(min-width:1100px){
+ .workspace[data-mode="workflow"] .workarea{grid-template-columns:minmax(0,46fr) minmax(0,54fr)}
+ .workspace[data-mode="workflow"] .composer:has(#inline-workflow:not([hidden])) .composer-scroll{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .workspace[data-mode="workflow"] .action-row #search{flex:0 1 auto;min-width:144px;max-width:52%;width:auto}
+}
+@media(max-width:720px){
+ .workspace[data-mode="workflow"]{padding-bottom:calc(112px + env(safe-area-inset-bottom,0px))!important}
+ .workspace[data-mode="workflow"] .action-row{position:fixed;z-index:20;bottom:0;left:0;right:0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 9px;background:#111c31;border-top:1px solid #52617e;box-shadow:0 -8px 26px #0008;padding:9px 12px calc(9px + env(safe-area-inset-bottom,0px));margin:0!important}
+ .workspace[data-mode="workflow"] .mobile-execution{display:flex;flex-direction:column;justify-content:center;gap:2px;min-width:0;min-height:44px;text-decoration:none;grid-column:1;color:#eaf0ff;font-size:12px;line-height:1.25;overflow-wrap:anywhere}
+ .workspace[data-mode="workflow"] .mobile-execution strong{font-size:13px;color:#f2f5ff}
+ .workspace[data-mode="workflow"] .mobile-execution span{color:#d0dbf1}
+ .workspace[data-mode="workflow"] .action-row #progress{grid-column:1/-1;grid-row:2;margin:0;max-width:none;font-size:11px;line-height:1.25;color:#c2cde4;white-space:normal;overflow-wrap:anywhere}
+ .workspace[data-mode="workflow"] .action-row #search{grid-column:2;grid-row:1;width:auto;min-width:118px;min-height:44px;max-width:46vw;font-size:13px;padding:8px 10px}
+ .workspace[data-mode="workflow"] .action-row:has(#cancel:not([hidden])) #cancel{grid-column:2;grid-row:2;min-height:44px}
+ .workspace[data-mode="workflow"] .action-row:has(#cancel:not([hidden])) #progress{grid-column:1}
+ .workspace[data-mode="workflow"] .output{scroll-margin-top:8px}
+ .workspace[data-mode="workflow"] .trace-timeline .trace-status{max-width:92px}
+ .workspace[data-mode="workflow"] .trace-heading .note{font-size:11px}
+ .workspace[data-mode="workflow"] .run-metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+ .workspace[data-mode="workflow"] .run-metrics .metric-progress{grid-column:1/-1;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px;align-items:center}
+ html:has(.workspace[data-mode="workflow"]){scroll-padding-bottom:calc(120px + env(safe-area-inset-bottom,0px))}
+}

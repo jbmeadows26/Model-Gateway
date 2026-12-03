@@ -166,7 +166,7 @@ function renderWorkflow(){
   Object.keys(WORKFLOW_ROLES).forEach(r=>role.append(option(r)));role.value=s.role;role.disabled=auto;role.onchange=()=>{$("workflow-preset").value="";s.role=role.value;updateWorkflowPreview(stages);};
   const model=document.createElement("select");model.setAttribute("aria-label","Stage "+(i+1)+" model");model.append(option("auto",manual?"Choose exact model":"Automatic selection"));available.forEach(m=>model.append(option(m.id,m.name+" · "+m.provider)));
   if(s.model!=="auto"&&!available.some(m=>m.id===s.model))model.append(option(s.model,s.model+" (unavailable)"));
-  model.value=s.model;model.disabled=auto;model.onchange=()=>{$("workflow-preset").value="";s.model=model.value;updateWorkflowPreview(stages);};
+  model.value=s.model;model.disabled=auto||!available.length;model.title=available.length?"Select an eligible model":"No eligible models available";if(!available.length&&s.model==="auto")model.options[0].textContent="No eligible models available";model.onchange=()=>{$("workflow-preset").value="";s.model=model.value;updateWorkflowPreview(stages);};
   const dep=document.createElement("select");dep.multiple=true;dep.size=Math.min(3,Math.max(1,i));dep.setAttribute("aria-label","Stage "+(i+1)+" dependencies");dep.title="Select prior stages; none means independent";
   stages.slice(0,i).forEach(x=>{const e=option(x.id,x.id+" · "+x.role);e.selected=s.dependsOn.includes(x.id);dep.append(e);});
   dep.disabled=auto||i===0;dep.onchange=()=>{$("workflow-preset").value="";s.dependsOn=Array.from(dep.selectedOptions,x=>x.value);if(s.when&&!s.dependsOn.includes(s.when.stage))delete s.when;$("workflow-share").checked=false;renderWorkflow();};
@@ -239,7 +239,7 @@ function updateWorkflowPreview(stages){
   const dependency=s.dependsOn.length?"Depends on "+s.dependsOn.join(", ")+(s.when?" · conditional":""):"Independent stage";
   body.append(text("strong",label),text("small",descriptions[s.role]||dependency),text("small",dependency,"stage-dependency"));
   item.title=dependency+" · "+(s.model==="auto"?"Automatic model selection":s.model);
-  item.append(text("b",String(i+1)),body,text("span",modelDisplay(s.model),"stage-model"),text("span","⌄","stage-chevron"));
+  item.append(text("b",String(i+1)),body,text("span",s.model==="auto"?available.length?"Auto":"No eligible models":available.some(m=>m.id===s.model)?modelDisplay(s.model):modelDisplay(s.model)+" · unavailable","stage-model"),text("span","⌄","stage-chevron"));
   item.setAttribute("aria-label","Configure stage "+(i+1)+": "+label+" · "+(descriptions[s.role]||"")+" · "+dependency+" · "+modelDisplay(s.model));item.onclick=()=>{if(!busy){showDialog("task-settings");const role=document.querySelector('#workflow-stages select[aria-label="Stage '+(i+1)+' responsibility"]');if(role&&!role.disabled)role.focus();}};root.append(item);
  });
 }
@@ -265,6 +265,11 @@ $("workflow-import").onchange=async()=>{
   $("workflow-template-status").textContent="Template loaded. Review models, conditions and consent before running.";
  }catch(e){$("workflow-template-status").textContent=e.message;}finally{input.value="";}
 };
+function updateMobileExecution(){
+ const status=$("mobile-execution-state");if(!status)return;
+ const result=report?.mode==="workflow"?report:null,e=result?.workflow?.execution;
+ status.textContent=busy?"Running · "+$("progress").textContent:e?e.respondedStages+"/"+e.plannedStages+" stages responded · "+(result.status==="review-required"?"Review required":result.status.replaceAll("-"," ")):result?"Workflow "+result.status.replaceAll("-"," "):$("results").querySelector(".task-error")?"Task not completed":"No workflow has been run";
+}
 function setMode(){
  const m=mode(),engineering=MODES.includes(m),local=m==="deliver"||m==="automate";
  $("engineering-settings").hidden=!engineering||m==="workflow";
@@ -349,27 +354,36 @@ function workflowStageStatus(status){
 }
 function workflowTrace(report){
  const trace=document.createElement("section");trace.className="workflow-trace";trace.setAttribute("aria-label","Execution evidence and trace");
- const heading=document.createElement("div");heading.className="trace-heading";heading.append(text("h3","Evidence / trace"),text("span","Recorded outcomes · not independent verification","note"));trace.append(heading);
- const add=(title,description,status,state,attempts)=>{
-  const expandable=Boolean(attempts?.length),row=document.createElement(expandable?"details":"div");row.className="trace-row";row.dataset.state=state;
-  const line=document.createElement(expandable?"summary":"div");line.className="trace-line";
-  const mark=text("span",state==="responses-received"?"✓":state==="incomplete"||state.startsWith("blocked")?"!":"ⓘ","trace-indicator");mark.setAttribute("aria-hidden","true");
-  const copy=document.createElement("div");copy.className="trace-copy";copy.append(text("strong",title),text("small",description));
-  const end=document.createElement("span");end.className="trace-end";end.append(text("span",status,"trace-status"));if(expandable){const arrow=text("span","⌄","trace-chevron");arrow.setAttribute("aria-hidden","true");end.append(arrow);}
-  line.append(mark,copy,end);row.append(line);
-  if(expandable){const recorded=attempts.map((a,i)=>`Attempt ${i+1}: ${a.model} · ${a.status}${a.reason?" · "+a.reason:""}`).join("\n");row.append(text("pre",recorded,"trace-attempts"));}
-  trace.append(row);
- };
+ const heading=document.createElement("div");heading.className="trace-heading";heading.append(text("h3","Evidence / trace"),text("span","Recorded events · verification separate","note"));trace.append(heading);
  const names={develop:"Draft",review:"Review",test:"Test plan",consolidate:"Consolidate",answer:"Answer",research:"Research",verify:"Verify",analyze:"Analyze"};
+ const list=document.createElement("ol");list.className="trace-timeline";trace.append(list);
+ function row(title,status,state,description){
+  const item=document.createElement("li");item.className="trace-row";item.dataset.state=state;
+  const line=document.createElement("div");line.className="trace-line";
+  const mark=text("span",state==="responses-received"?"✓":state==="incomplete"||state.startsWith("blocked")?"!":"○","trace-indicator");mark.setAttribute("aria-hidden","true");
+  const copy=document.createElement("div");copy.className="trace-copy";copy.append(text("strong",title),text("small",description));
+  line.append(mark,copy,text("span",status,"trace-status"));item.append(line);list.append(item);return item;
+ }
+ const dateLabel=value=>{const d=typeof value==="string"?new Date(value):null;return d&&Number.isFinite(d.getTime())?d.toISOString().replace("T"," ").slice(0,19)+" UTC":"Time not recorded";};
  for(const s of report.stages){
   if(!s.id)continue;
-  const attempts=s.attempts||[],models=[...new Set(attempts.map(a=>modelDisplay(a.model)))];
-  const dependency=s.dependsOn?.length?"After "+s.dependsOn.map(id=>"stage "+id.replace(/^s/,"")).join(", "):"Independent stage";
-  const desc=[models.length?models.join(", "):"No recorded model attempt",attempts.length+" logical attempt"+(attempts.length===1?"":"s"),dependency,s.condition?"Local condition "+(s.condition.matched?"matched":"not matched"):null,s.reviewPolicy?.distinctFromDependencyModels?"Distinct-model rule applied":null].filter(Boolean).join(" · ");
-  add("Stage "+s.id.replace(/^s/,"")+" · "+(names[s.name]||s.name),desc,workflowStageStatus(s.status),s.status,attempts);
+  const attempts=s.attempts||[],dependency=s.dependsOn?.length?"After "+s.dependsOn.map(id=>"stage "+id.replace(/^s/,"")).join(", "):"Independent stage";
+  const item=row("Stage "+s.id.replace(/^s/,"")+" · "+(names[s.name]||s.name),workflowStageStatus(s.status),s.status,[attempts.length+" logical attempt"+(attempts.length===1?"":"s"),dependency,s.condition?"Local condition "+(s.condition.matched?"matched":"not matched"):null,s.reviewPolicy?.distinctFromDependencyModels?"Distinct-model rule applied":null].filter(Boolean).join(" · "));
+  if(!attempts.length){item.append(text("p","No model attempt recorded.","trace-attempts"));continue;}
+  const entries=document.createElement("ul");entries.className="trace-attempts";
+  attempts.forEach((attempt,i)=>{
+   const observed=report.answers?.find(a=>a.stageId===s.id&&a.attempt===i+1&&a.requestedModel===attempt.model);
+   const receipt=attempt.receipt||observed?.receipt,usage=receipt?.usage||observed?.usage;
+   const details=document.createElement("li");const primary=document.createElement("div");primary.className="trace-attempt-primary";
+   primary.append(text("strong",modelDisplay(attempt.model)),text("span",attempt.status.replaceAll("-"," ")));
+   details.append(primary,text("small","Attempt "+(i+1)+" · "+dateLabel(receipt?.finishedAt||observed?.finishedAt)));
+   if(Number.isSafeInteger(receipt?.durationMs))details.append(text("small",receipt.durationMs+" ms · server-recorded"));
+   if(usage&&[usage.input,usage.output].some(Number.isSafeInteger))details.append(text("small","Reported tokens: "+(usage.input??"unknown")+" in / "+(usage.output??"unknown")+" out"));
+   if(attempt.reason)details.append(text("small",attempt.reason));entries.append(details);
+  });item.append(entries);
  }
- add("Route policy","Eligible free routes only · actual billing not independently verified","No paid fallback","policy");
- add("Validation / delivery","Responses are not tested builds or verified approvals · no external delivery","Not executed","not-executed");
+ row("Route policy","No paid fallback","policy","Eligible free routes only · actual billing unverified");
+ row("Validation / delivery","Not executed","not-executed","Builds, tests and external delivery are separate from model responses.");
  return trace;
 }
 
@@ -382,7 +396,7 @@ function renderTask(r){
  const pipeline=document.createElement("div");pipeline.className="pipeline developer-pipeline";
  if(r.workflow?.execution){
   const titles={develop:"Implementation notes",review:"Independent review findings",test:"Test plan",consolidate:"Consolidated response",answer:"Model response"};
-  const trace=workflowTrace(r);const supplementary=document.createElement("details");supplementary.className="supplementary-stage";supplementary.append(text("summary","Test and verification proposals"));
+  const trace=workflowTrace(r);root.append(trace);
   for(const s of r.stages){
    if(s.id){
     const card=document.createElement("article");card.className="stage-result";card.dataset.role=s.name;card.dataset.state=s.status;
@@ -395,14 +409,14 @@ function renderTask(r){
      const summary=document.createElement("summary");const arrow=text("span","›","response-chevron");arrow.setAttribute("aria-hidden","true");head.append(arrow);
      summary.append(head,text("p",s.answer.slice(0,220)+(s.answer.length>220?"…":""),"stage-excerpt"));response.append(summary,text("pre",s.answer));card.append(response);
     }else card.append(head);
-    if(["test","verify"].includes(s.name))supplementary.append(card);else root.append(card);
+    root.append(card);
    }
   }
-  root.append(trace);if(supplementary.children.length>1)root.append(supplementary);
+
  }else{r.stages.forEach(s=>{const stage=document.createElement("div");stage.append(text("strong",s.name),text("span",s.status));pipeline.append(stage);});root.append(pipeline);}
  if(r.local){root.append(text("h2","Local examination"),text("p",r.local.limitations,"note"));for(const f of r.local.findings)root.append(text("p",f.rule+" — "+f.detail));if(!r.local.findings.length)root.append(text("p","No configured patterns detected. This is not a security clearance.","note"));}
  if(r.answers.length){const cards=document.createElement("div");cards.className="answers";r.answers.forEach(a=>cards.append(answerCard(a)));if(r.workflow?.execution){const expanded=document.createElement("details");expanded.append(text("summary","All model responses and metadata"),cards);root.append(expanded);}else root.append(cards);}
- if(r.workflow?.execution){const e=r.workflow.execution;const metrics=document.createElement("div");metrics.className="run-metrics";metrics.setAttribute("aria-label","Recorded workflow outcomes");for(const [label,value] of [["Stages answered",e.respondedStages+"/"+e.plannedStages],["Logical attempts",e.dispatchAttempts+"/"+e.attemptBudget],["Incomplete",String(e.incompleteStages)]]){const cell=document.createElement("div");cell.append(text("strong",value),text("small",label));metrics.append(cell);}const progress=document.createElement("progress");progress.max=Math.max(1,e.plannedStages);progress.value=e.respondedStages;progress.setAttribute("aria-label","Stages with responses");const progressGroup=document.createElement("div");progressGroup.className="metric-progress";progressGroup.append(progress,text("span",Math.round(e.respondedStages/Math.max(1,e.plannedStages)*100)+"%"));metrics.append(progressGroup);root.insertBefore(metrics,evidence);root.append(text("p",e.respondedStages+"/"+e.plannedStages+" stages answered · "+e.skippedStages+" skipped · "+e.incompleteStages+" incomplete · "+e.dispatchAttempts+"/"+e.attemptBudget+" logical attempts","note"),text("p","Quality and actual billing not independently verified.","note"));}
+ if(r.workflow?.execution){const e=r.workflow.execution;const metrics=document.createElement("div");metrics.className="run-metrics";metrics.setAttribute("aria-label","Recorded workflow outcomes");for(const [label,value] of [["Stages answered",e.respondedStages+"/"+e.plannedStages],["Logical attempts",e.dispatchAttempts+"/"+e.attemptBudget],["Incomplete",String(e.incompleteStages)]]){const cell=document.createElement("div");cell.append(text("strong",value),text("small",label));metrics.append(cell);}const progress=document.createElement("progress");progress.max=Math.max(1,e.plannedStages);progress.value=e.respondedStages;progress.setAttribute("aria-label","Stages with responses");const progressGroup=document.createElement("div");progressGroup.className="metric-progress";progressGroup.append(text("small","Response coverage"),progress,text("span",e.respondedStages+"/"+e.plannedStages+" responses"));metrics.append(progressGroup);root.insertBefore(metrics,evidence);root.append(text("p",e.respondedStages+"/"+e.plannedStages+" stages answered · "+e.skippedStages+" skipped · "+e.incompleteStages+" incomplete · "+e.dispatchAttempts+"/"+e.attemptBudget+" logical attempts","note"),text("p","Quality and actual billing not independently verified.","note"));}
  if(r.workflow)root.append(details("Workflow routing and limitations",JSON.stringify(r.workflow,null,2)));
  if(r.plan)root.append(text("h2","Automation plan"),text("pre",JSON.stringify(r.plan,null,2)));
  root.append(details("Full task and handoff package",JSON.stringify(handoff(r),null,2)));$("export").disabled=false;
@@ -793,5 +807,6 @@ $("bug-download").onclick=()=>{
 
 setMode();
 authUI();
+const executionObserver=new MutationObserver(updateMobileExecution);executionObserver.observe($("progress"),{childList:true,characterData:true,subtree:true});executionObserver.observe($("results"),{childList:true,attributes:true,attributeFilter:["hidden"]});executionObserver.observe(document.querySelector(".workspace"),{attributes:true,attributeFilter:["data-mode"]});updateMobileExecution();
 window.addEventListener("pageshow",e=>{if(e.persisted){authPending=false;authUI();void finishSignIn().finally(refreshCatalog);}});
 void finishSignIn().finally(refreshCatalog);
