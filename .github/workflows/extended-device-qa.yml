@@ -1,0 +1,80 @@
+name: Extended cross-device platform QA
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: extended-device-qa-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  browser:
+    name: ${{ matrix.engine }} / ${{ matrix.profile }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    container:
+      image: mcr.microsoft.com/playwright:v1.51.1-noble
+      options: --ipc=host
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - engine: chromium
+            profile: extended
+            extended: '1'
+          - engine: webkit
+            profile: extended
+            extended: '1'
+          - engine: firefox
+            profile: extended
+            extended: '1'
+          - engine: firefox
+            profile: standard
+            extended: '0'
+    env:
+      GATEWAY_QA_ENGINE: ${{ matrix.engine }}
+      GATEWAY_EXTENDED_QA: ${{ matrix.extended }}
+      GATEWAY_VISUAL_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      GATEWAY_COMBINED_QA: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install pinned browser test dependencies
+        timeout-minutes: 4
+        run: npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.51.1
+      - name: Build marketing and workspace candidate
+        timeout-minutes: 5
+        run: node scripts/build-vercel-public.mjs
+      - name: Workspace modes and responsive interaction
+        timeout-minutes: 6
+        run: node tests/workspace.browser.mjs
+      - name: Identity, model consent, saved workflows and attachments
+        if: success() || failure()
+        timeout-minutes: 5
+        run: node tests/hosted-identity.browser.mjs
+      - name: Marketing routes and workspace entry
+        if: success() || failure()
+        timeout-minutes: 5
+        working-directory: marketing
+        run: node tests/marketing.browser.mjs
+      - name: Retain actual browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: extended-qa-${{ matrix.engine }}-${{ matrix.profile }}
+          path: |
+            design-qa/
+            marketing/test-results/
+          if-no-files-found: warn
+          retention-days: 7
