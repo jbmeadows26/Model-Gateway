@@ -921,6 +921,15 @@ dialog{background:#0e1729;border-color:#405679}.dialog-head,.dialog-foot,article
  .workspace[data-mode="workflow"] .run-metrics{padding:6px 8px;gap:4px}
 }
 
+/* The compact workflow header reserves a single account slot at EVERY
+   phone width and short landscape height. Keep status text accessible without
+   allocating extra grid tracks. The legacy three-column account layout
+   produced a 24.796875px button in a 68px slot at 320x568. */
+@media(max-width:720px),(max-height:740px){
+ .workspace[data-mode="workflow"] .account-grid.unified-access{position:relative;display:grid;grid-template-columns:minmax(44px,1fr);width:100%;min-width:44px;flex:1 1 auto;gap:0;margin:0;align-items:center}
+ .workspace[data-mode="workflow"] .account-grid.unified-access .account-choice{width:100%;min-width:44px;min-height:44px;line-height:1.1;overflow-wrap:normal;white-space:normal}
+ .workspace[data-mode="workflow"] .account-grid.unified-access .unified-copy,.workspace[data-mode="workflow"] .account-grid.unified-access .inventory-total{position:absolute;top:0;left:0;width:1px;height:1px;padding:0;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+}
 /* Design-only audit: balanced workspace, openly readable evidence, live mobile controls. */
 .mobile-execution{display:none}
 .workspace[data-mode="workflow"] .topbar{background:radial-gradient(ellipse at 36% 0,#2857a12b,transparent 70%),linear-gradient(90deg,#0e172c,#101b31 54%,#0d1628)}
