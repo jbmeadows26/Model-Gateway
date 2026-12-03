@@ -1,14 +1,17 @@
-import {chromium,webkit} from "playwright";
+import {chromium,webkit,firefox} from "playwright";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 const origins=["https://elephantgateway.com","https://model-gateway-two.vercel.app"];
 const model="native::openai::fixture-model";
-for(const origin of origins)for(const engine of [chromium,webkit]){
+const engines={chromium,webkit,firefox},requested=process.env.GATEWAY_QA_ENGINE;
+if(requested&&!Object.hasOwn(engines,requested))throw Error("Unknown browser engine");
+const profiles=process.env.GATEWAY_EXTENDED_QA==="1"?[{width:768,height:1024},{width:1024,height:768},{width:430,height:932}]:[{width:390,height:844},{width:1280,height:800}];
+for(const origin of origins)for(const engine of requested?[engines[requested]]:[chromium,webkit]){
  const browser=await engine.launch();
  try{
-  for(const viewport of [{width:390,height:844},{width:1280,height:800}]){
+  for(const viewport of profiles){
    console.log("Hosted identity browser QA:",origin,engine.name(),viewport.width,viewport.height);
-   const page=await browser.newPage({viewport});let signed=false,loginCount=0,inferences=0,mediaEnabled=false,mediaCalls=0,unexpected=[],saved=null,savedDispatches=0;const errors=[];
+   const page=await browser.newPage({viewport,...(process.env.GATEWAY_EXTENDED_QA==="1"&&engine!==firefox?{hasTouch:true}:{})});let signed=false,loginCount=0,inferences=0,mediaEnabled=false,mediaCalls=0,unexpected=[],saved=null,savedDispatches=0;const errors=[];
    await page.addInitScript(()=>{globalThis.__qaLocalAvailable=false;Object.defineProperty(globalThis,"LanguageModel",{configurable:true,value:{availability:async()=>globalThis.__qaLocalAvailable?"available":"unavailable",create:async()=>{if(!globalThis.__qaLocalAvailable)throw Error("Local model not available");return {prompt:async p=>"Local fixture: "+p,destroy(){}};}}});});
    page.on("pageerror",e=>errors.push(e.message));
    await page.route("**/*",async r=>{
