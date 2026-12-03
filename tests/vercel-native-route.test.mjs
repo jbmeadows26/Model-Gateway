@@ -8,8 +8,8 @@ const origin="https://gateway.example.com";
 test("every native route has exactly one explicit Vercel rewrite and fixed destination",async()=>{
  const config=JSON.parse(await readFile(new URL("../vercel.json",import.meta.url),"utf8"));
  assert.equal(config.rewrites.filter(r=>r.source.startsWith("/api/gateway/native/")).length,NATIVE_ROUTES.length);
- assert.deepEqual(config.rewrites.filter(r=>!r.source.startsWith("/api/gateway/native/")),[{source:"/workspace",destination:"/index.html"}]);
- assert.deepEqual(config.redirects,[{source:"/",destination:"/marketing/",permanent:false},{source:"/workspace/",destination:"/workspace",permanent:false}]);
+ assert.deepEqual(config.rewrites.filter(r=>!r.source.startsWith("/api/gateway/native/")),[{source:"/workspace",destination:"/workspace.html"}]);
+ assert.deepEqual(config.redirects,[{source:"/marketing",destination:"/",permanent:false},{source:"/marketing/",destination:"/",permanent:false},{source:"/workspace/",destination:"/workspace",permanent:false}]);
  assert.ok(NATIVE_ROUTES.includes("workflow/retry"),"Saved-stage retry must be routable");
  for(const route of NATIVE_ROUTES){
   const matches=config.rewrites.filter(r=>r.source==="/api/gateway/native/"+route);
