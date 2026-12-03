@@ -1,3 +1,4 @@
+import {allowedGatewayOrigin} from "../backend/gateway-origin.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createHash,randomBytes} from "node:crypto";
@@ -131,3 +132,10 @@ test("collaborative project routes enforce first-party session and origin",async
 });
 
 test("Gemini internal development endpoint requires same-origin authenticated owner and exact grant",async()=>{const f=fixture();assert.equal((await f.req("native/development/gemini")).status,401);assert.equal((await f.req("native/development/gemini",{method:"POST",source:"https://evil.example",data:{}})).status,403);const s=await f.login();assert.deepEqual(await (await f.req("native/development/gemini",{cookie:s.cookie})).json(),{enabled:false});assert.equal((await f.req("native/development/gemini",{cookie:s.cookie,method:"POST",data:{adultUSDeveloper:true,confirmFreeProject:true,consent:true}})).status,403);});
+
+test("custom production domain and legacy alias are explicitly allowed, not arbitrary hosts",()=>{
+ const old="https://model-gateway-two.vercel.app",next="https://elephantgateway.com";
+ for(const configured of [old,next]){assert.equal(allowedGatewayOrigin(configured,old),true);assert.equal(allowedGatewayOrigin(configured,next),true);assert.equal(allowedGatewayOrigin(configured,"https://evil.example"),false);}
+ assert.equal(allowedGatewayOrigin("https://gateway.example.com",next),false);
+ assert.equal(allowedGatewayOrigin(undefined,next),false);
+});

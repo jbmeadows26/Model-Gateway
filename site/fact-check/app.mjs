@@ -294,7 +294,7 @@ $("prompt").addEventListener("input",()=>{if(queryAuto)syncQuery();});
 $("query").addEventListener("input",()=>{queryAuto=!$("query").value.trim();if(queryAuto)syncQuery();});
 document.querySelectorAll("input[name=mode]").forEach(x=>x.addEventListener("change",setMode));
 async function independentCatalog(){
- const endpoint="https://model-gateway-two.vercel.app/api/gateway/catalog";
+ const endpoint=(hostedRuntime?location.origin:hostedOrigin)+"/api/gateway/catalog";
  const res=await fetch(endpoint,{credentials:"omit",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(8000)});
  if(!res.ok)throw Error("Independent catalog unavailable");
  const raw=await res.json();
@@ -520,8 +520,8 @@ const showDialog=id=>{const d=$(id);if(!d.open)d.showModal();};
 function openModelLibrary(){showCollection("compare");}
 $("pick-models").onclick=()=>{if(!busy)openModelLibrary();};
 $("model-picker").addEventListener("close",()=>{$("pick-models").setAttribute("aria-expanded","false");});
-const hostedOrigin="https://model-gateway-two.vercel.app";
-const hostedRuntime=location.origin===hostedOrigin;
+const hostedOrigin="https://elephantgateway.com";
+const hostedRuntime=[hostedOrigin,"https://model-gateway-two.vercel.app"].includes(location.origin);
 
 let projectEpoch=0,projectBusy=false,activeProject=null;
 function clearProjectMaterial(){

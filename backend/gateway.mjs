@@ -1,3 +1,4 @@
+import {allowedGatewayOrigin} from "./gateway-origin.mjs";
 import {geminiDevelopment} from "./gemini-development.mjs";
 import {hostedWorkflow} from "./hosted-workflow.mjs";
 import {collaborativeProject} from "./collaborative-project.mjs";
@@ -44,8 +45,8 @@ async function inference(p,model,key,prompt,fetcher){
 export function makeHandler({store,env,fetcher=fetch,now=Date.now}){
  return async(req)=>{
   try{
-   const url=new URL(req.url),origin=env.GATEWAY_ORIGIN;
-   if(!origin||!/^https:\/\/[a-z0-9.-]+$/.test(origin)||url.origin!==origin)fail(503,"backend_not_configured");
+   const url=new URL(req.url),origin=url.origin;
+   if(!allowedGatewayOrigin(env.GATEWAY_ORIGIN,origin))fail(503,"backend_not_configured");
    const path=url.pathname.replace(/^\/api\/gateway\/?/,"");
    if(path==="health"&&req.method==="GET")return json({status:"available",...configurationStatus(env),inferencePilotEnabled:env.GATEWAY_DIRECT_PILOT==="true"});
    // Public, read-only catalog. Never passes credentials, prompts or inference requests.
@@ -95,7 +96,7 @@ export function makeHandler({store,env,fetcher=fetch,now=Date.now}){
    if(req.method==="POST"&&req.headers.get("origin")!==origin)fail(403,"origin_rejected");
    if(path==="login"&&req.method==="GET"){
     const state=token(),verifier=token(),challenge=createHash("sha256").update(verifier).digest("base64url");
-    await store.write("oauth/"+hash(state),{verifier:seal(master,verifier,"oauth:"+hash(state)),expires:now()+600000});
+    await store.write("oauth/"+hash(state),{verifier:seal(master,verifier,"oauth:"+hash(state)),origin,expires:now()+600000});
     const dest=new URL("https://github.com/login/oauth/authorize");dest.search=new URLSearchParams({client_id:env.GITHUB_CLIENT_ID,redirect_uri:origin+"/api/gateway/callback",state,code_challenge:challenge,code_challenge_method:"S256",scope:"read:user"});
     return redirect(dest.href,[cookie("__Host-gw_oauth",state,600)]);
    }
@@ -103,7 +104,7 @@ export function makeHandler({store,env,fetcher=fetch,now=Date.now}){
     const state=url.searchParams.get("state"),code=url.searchParams.get("code");
     if(!validToken(state)||!equal(getCookie(req,"__Host-gw_oauth"),state)||url.searchParams.getAll("state").length!==1||url.searchParams.getAll("code").length!==1||!code||code.length>1024||url.searchParams.has("error"))fail(400,"oauth_rejected");
     const ref="oauth/"+hash(state),pending=await store.read(ref);
-    if(!pending||pending.expires<=now()||!await store.create("used/"+hash(state),{expires:now()+600000}))fail(400,"oauth_expired_or_replayed");
+    if(!pending||pending.origin!==origin||pending.expires<=now()||!await store.create("used/"+hash(state),{expires:now()+600000}))fail(400,"oauth_expired_or_replayed");
     await store.remove(ref);
     const auth=await upstream(fetcher,"https://github.com/login/oauth/access_token",{method:"POST",headers:{Accept:"application/json","Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:env.GITHUB_CLIENT_ID,client_secret:env.GITHUB_CLIENT_SECRET,code,redirect_uri:origin+"/api/gateway/callback",code_verifier:unseal(master,pending.verifier,"oauth:"+hash(state))})});
     if(typeof auth.access_token!=="string"||!auth.access_token)fail(403,"identity_rejected");

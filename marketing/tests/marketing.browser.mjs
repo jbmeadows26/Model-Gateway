@@ -28,7 +28,7 @@ await new Promise((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',
 const origin='http://127.0.0.1:'+server.address().port;
 console.log('Local build serving at '+origin);
 const visible=async locator=>{await locator.waitFor({state:'visible',timeout:5000});assert.ok(await locator.isVisible());};
-const link='https://model-gateway-two.vercel.app/';
+const link='https://elephantgateway.com/';
 async function marketing(page,name){
  const errors=[],assets=[];
  const onError=e=>errors.push(e.message);

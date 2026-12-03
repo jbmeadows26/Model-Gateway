@@ -1,3 +1,4 @@
+import {allowedGatewayOrigin} from "../../backend/gateway-origin.mjs";
 import {recordOutcome} from "../../backend/operational-metrics.mjs";
 import {configurationStatus} from "../../backend/account-policy.mjs";
 import {neon} from "@neondatabase/serverless";
@@ -8,7 +9,7 @@ export default {async fetch(req){
  const fail=()=>Response.json({error:"backend_unavailable"},{status:503,headers:{"Cache-Control":"no-store"}});
  try{
   const url=new URL(req.url);
-  if(url.origin!==process.env.GATEWAY_ORIGIN||!process.env.DATABASE_URL)return fail();
+  if(!allowedGatewayOrigin(process.env.GATEWAY_ORIGIN,url.origin)||!process.env.DATABASE_URL)return fail();
   const store=makeNeonStore(neon(process.env.DATABASE_URL));
   if(url.pathname==="/api/gateway/health"&&req.method==="GET"){
    // This reports configuration presence, not provider integration.
