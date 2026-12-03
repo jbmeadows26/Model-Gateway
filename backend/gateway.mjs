@@ -113,7 +113,7 @@ export function makeHandler({store,env,fetcher=fetch,now=Date.now}){
     // GitHub identity access token is discarded; no email matching or Copilot authorization is implied.
     const existing=getCookie(req,"__Host-gw_session");if(validToken(existing)){await store.remove("session/"+hash(existing));for(const p of Object.keys(providers))await store.remove("credential/"+hash(existing)+"/"+p);}
     const session=token();await store.write("session/"+hash(session),{subject:"github:"+identity.id,expires:now()+HOUR});
-    return redirect(origin+"/",[cookie("__Host-gw_oauth","",0),cookie("__Host-gw_session",session,3600)]);
+    return redirect(origin+"/workspace",[cookie("__Host-gw_oauth","",0),cookie("__Host-gw_session",session,3600)]);
    }
    const sid=getCookie(req,"__Host-gw_session");if(!validToken(sid))fail(401,"sign_in_required");
    const sessionRef="session/"+hash(sid),session=await store.read(sessionRef);
