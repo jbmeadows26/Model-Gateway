@@ -104,6 +104,8 @@ try{
      await page.getByRole("button",{name:"Enable on-device AI"}).click();
      assert.equal(await page.locator("#specialist-prompt").inputValue(),"No implicit model download");
      assert.equal(await page.locator("#local-download").isChecked(),false);
+     assert.ok(await page.locator("#local-download").isVisible());
+     assert.ok(await page.locator("#local-run").isVisible());
      assert.equal(await page.evaluate(()=>window.__localCalls.created),1);
      assert.equal(inferenceCount,0);
      await page.locator("#provider-picker [data-close]").click();
