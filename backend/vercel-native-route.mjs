@@ -1,7 +1,7 @@
 // Vercel standalone functions may not match nested catch-all paths.
  // Explicit same-application rewrites use this closed native route set.
  // A destination URL is not authentication: all routes still use makeHandler.
-export const NATIVE_ROUTES=Object.freeze(["models","infer","account","access","media","media/start","media/status","workflow/capabilities","workflow/start","workflow/status","workflow/advance","workflow/cancel","workflow/delete","project/list","project/read","project/put","project/remove","project/delete","development/gemini"]);
+export const NATIVE_ROUTES=Object.freeze(["models","infer","account","access","media","media/start","media/status","workflow/capabilities","workflow/start","workflow/status","workflow/advance","workflow/retry","workflow/cancel","workflow/delete","project/list","project/read","project/put","project/remove","project/delete","development/gemini"]);
 const prefix="/api/gateway/native/",dispatch="/api/gateway/dispatch",param="__gw_native";
 export function normalizeNativeRequest(req){
  const u=new URL(req.url),values=u.searchParams.getAll(param);

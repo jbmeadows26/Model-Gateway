@@ -85,6 +85,10 @@
       "destination": "/api/gateway/dispatch?__gw_native=workflow%2Fadvance"
     },
     {
+      "source": "/api/gateway/native/workflow/retry",
+      "destination": "/api/gateway/dispatch?__gw_native=workflow%2Fretry"
+    },
+    {
       "source": "/api/gateway/native/workflow/cancel",
       "destination": "/api/gateway/dispatch?__gw_native=workflow%2Fcancel"
     },
