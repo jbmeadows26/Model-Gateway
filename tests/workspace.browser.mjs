@@ -200,6 +200,24 @@ try{
     await page.goto(url+"/?code=retired-fixture&state=old");await page.getByRole("button",{name:"Open Elephant Gateway",exact:true}).waitFor();assert.equal(new URL(page.url()).searchParams.has("code"),false);
     await page.locator("#prompt").fill("Retired hosted path");await page.locator("#search").click();await page.getByRole("alert").filter({hasText:"Open Elephant Gateway to run approved models."}).waitFor();
     assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);await page.close();
+    // Test-domain browser isolation: all production/network API calls fail this fixture.
+    const stage=await browser.newPage({viewport});const external=[],stageErrors=[];const stageOrigin="https://elephant-gateway-testing.vercel.app";
+    stage.on("pageerror",e=>stageErrors.push(e.message));
+    try{
+     await stage.addInitScript(()=>{Object.defineProperty(window,"LanguageModel",{configurable:true,writable:true,value:undefined});});
+     await stage.route("**/*",async r=>{
+      const u=new URL(r.request().url());if(u.origin!==stageOrigin||u.pathname.startsWith("/api/")){external.push(u.origin+u.pathname);return r.abort();}
+      if(u.pathname==="/favicon.ico")return r.fulfill({status:204,body:""});
+      const f=u.pathname==="/workspace"?"index.html":u.pathname.slice(1);
+      if(!["index.html","style.css","app.mjs","engine.mjs","orchestrator.mjs"].includes(f))return r.fulfill({status:404,body:"missing"});
+      return r.fulfill({contentType:f.endsWith(".mjs")?"text/javascript":f.endsWith(".css")?"text/css":"text/html",body:await readFile(new URL("../site/fact-check/"+f,import.meta.url))});
+     });
+     await stage.goto(stageOrigin+"/workspace");
+     await stage.getByRole("button",{name:"Testing environment · hosted sign-in disabled"}).waitFor();assert.ok(await stage.locator("#openrouter-login").isDisabled());
+     await stage.locator("#prompt").fill("Synthetic test task");await stage.locator("#search").click();await stage.getByRole("alert").filter({hasText:"Hosted inference is disabled"}).waitFor();
+     await stage.locator("#bug-open").click();await stage.locator("#bug-description").fill("Synthetic staging bug");assert.ok(await stage.locator("#bug-submit").isDisabled());assert.equal(await stage.locator("#bug-github").getAttribute("aria-disabled"),"true");
+     assert.deepEqual(external,[]);assert.deepEqual(stageErrors,[]);
+    }finally{await stage.close();}
    }
   }finally{await browser.close();}
  }
