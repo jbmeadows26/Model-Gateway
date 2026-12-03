@@ -32,15 +32,16 @@ await new Promise((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',
 const origin='http://127.0.0.1:'+server.address().port;
 console.log('Local build serving at '+origin);
 const visible=async locator=>{await locator.waitFor({state:'visible',timeout:5000});assert.ok(await locator.isVisible());};
-const link='https://elephantgateway.com/workspace';
+const link='/workspace';
 async function marketing(page,name){
  const errors=[],assets=[];
  const onError=e=>errors.push(e.message);
  const onResponse=r=>{if(r.url().includes('/_next/')&&r.status()>=400)assets.push(r.url());};
  page.on('pageerror',onError);page.on('response',onResponse);
  try{
-   await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
-   assert.equal(page.url(),origin+'/marketing/');
+   const landing=await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
+   assert.equal(landing.status(),200);assert.equal(landing.request().redirectedFrom(),null,'Bare domain must not redirect');
+   assert.equal(page.url(),origin+'/');
    await page.locator('.hero-art img').evaluate(img=>img.decode());
    await page.evaluate(()=>document.fonts.ready);
    await page.screenshot({path:'test-results/'+name+'-hero-review.png',animations:'disabled',timeout:10000});
@@ -53,22 +54,22 @@ async function marketing(page,name){
    for(const title of ['Explore the Model Library','Explore Developer Tools','Open Elephant Gateway']){
      for(const item of await page.getByRole('link',{name:title,exact:true}).all())assert.equal(await item.getAttribute('href'),link);
    }
-   await page.getByRole('link',{name:'Get Started'}).evaluate(el=>{el.href=new URL(el.href).pathname;});
    await page.getByRole('link',{name:'Get Started'}).click();await page.waitForURL(origin+'/workspace');await visible(page.getByRole('heading',{name:'Compare answers'}));
    await page.goto(origin+'/workspace/',{waitUntil:'domcontentloaded'});assert.equal(page.url(),origin+'/workspace');
-   await page.goto(origin+'/marketing/',{waitUntil:'domcontentloaded'});
+   for(const old of ['/marketing','/marketing/']){await page.goto(origin+old+'?source=legacy',{waitUntil:'domcontentloaded'});assert.equal(page.url(),origin+'/?source=legacy');await visible(page.getByRole('heading',{level:1}));}
+   await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
    await page.getByRole('link',{name:'Explore Models',exact:true}).click();
    await page.waitForURL(/#models$/,{timeout:5000});
    await visible(page.locator('#models'));
    const overflow=await page.evaluate(()=>({width:document.documentElement.scrollWidth,viewport:innerWidth,offenders:[...document.querySelectorAll('main *,header *')].map(el=>({tag:el.tagName,className:typeof el.className==='string'?el.className:'',right:el.getBoundingClientRect().right,left:el.getBoundingClientRect().left})).filter(e=>e.right>innerWidth+1||e.left < -1).slice(0,15)}));assert.ok(overflow.width-overflow.viewport<=1,JSON.stringify(overflow));
-   await page.goto(origin+'/marketing/',{waitUntil:'domcontentloaded'});
+   await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
    await page.keyboard.press('Tab');
    assert.ok(await page.getByRole('link',{name:'Skip to content'}).evaluate(el=>document.activeElement===el),'Skip link must receive keyboard focus');
    await page.keyboard.press('Enter');
    await page.waitForURL(/#main$/,{timeout:5000});
    assert.equal(await page.locator('.hero').evaluate(el=>getComputedStyle(el).display),'grid');
    await page.getByRole('link',{name:'Elephant Gateway home'}).click();
-   await page.waitForURL(origin+'/marketing/',{timeout:5000});
+   await page.waitForURL(origin+'/',{timeout:5000});
    assert.deepEqual(errors,[]);assert.deepEqual(assets,[]);
    await page.screenshot({path:'test-results/'+name+'-marketing.png',fullPage:true,animations:'disabled',timeout:10000});
  }finally{page.off('pageerror',onError);page.off('response',onResponse);}
