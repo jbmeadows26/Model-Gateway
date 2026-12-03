@@ -40,7 +40,7 @@ test("launch registry covers native and specialist routes, rejects forged live e
 });
 test("hosted evidence distinguishes exact release and provider configuration from certification",async()=>{
  const commit="a".repeat(40),bytes="fixture",manifest={assets:Object.fromEntries(["index.html","style.css","engine.mjs","app.mjs","orchestrator.mjs"].map(x=>[x,createHash("sha256").update(bytes).digest("hex")]))};
- const origin="https://elephantgateway.com",marketing='<h1>See the whole picture.</h1><a href="'+origin+'/workspace">Get Started</a>';
+ const origin="https://elephantgateway.com",marketing='<h1>See the whole picture.</h1><a href="/workspace">Get Started</a>';
  const fetcher=async (url,options={})=>{
   const parsed=new URL(url);assert.equal(parsed.origin,origin);
   if(parsed.pathname==="/") {assert.equal(options.redirect,"manual");return new Response(null,{status:307,headers:{location:"/marketing/"}});}
