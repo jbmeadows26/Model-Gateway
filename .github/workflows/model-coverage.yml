@@ -3,11 +3,17 @@ on:
   schedule:
     - cron: '37 12 * * *'
   workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/model-coverage.yml'
+      - 'scripts/audit-local-models.mjs'
+      - 'tests/audit-local-models.test.mjs'
 permissions:
   contents: read
 jobs:
   audit:
-    runs-on: ubuntu-latest
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -17,13 +23,19 @@ jobs:
         with:
           node-version: '24'
       - name: Validate independent registry contracts
-        run: node --test tests/model-registry.test.mjs
+        run: node --test tests/model-registry.test.mjs tests/audit-local-models.test.mjs
       - name: Retrieve official public model catalogs
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: node scripts/model-coverage.mjs > model-coverage.json
+      - name: Audit local model metadata (no weights or inference)
+        if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: node scripts/audit-local-models.mjs > local-model-candidates.json
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
           name: model-coverage
-          path: model-coverage.json
+          path: |
+            model-coverage.json
+            local-model-candidates.json
           if-no-files-found: error
           retention-days: 7

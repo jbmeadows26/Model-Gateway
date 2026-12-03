@@ -78,6 +78,14 @@ jobs:
       - name: Verify single-screen workspace and model picker usability
         timeout-minutes: 6
         run: node tests/workspace.browser.mjs
+      - name: Retain desktop and mobile workflow visual evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workflow-design-qa
+          path: design-qa/
+          if-no-files-found: warn
+          retention-days: 7
       - name: Verify hosted Gateway sign-in and independent execution
         timeout-minutes: 5
         run: node tests/hosted-identity.browser.mjs

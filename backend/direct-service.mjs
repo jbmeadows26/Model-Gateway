@@ -49,5 +49,5 @@ export async function runApprovedText({session,request,env,store,fetcher=fetch,c
   if(session.expires<=clock())fail("identity_required");
   return fetcher(url,options);
  };
- return executeDirectText({provider,model,prompt,subject:session.subject,credential,approval:matches[0],enabled:true,consent,maxOutputTokens,attachment,reserve,fetcher:sessionBoundFetch,clock});
+ return executeDirectText({provider,model,prompt,subject:session.subject,credential,approval:matches[0],enabled:true,consent,maxOutputTokens,attachment,reserve,fetcher:sessionBoundFetch,clock,workspace:provider==="alibaba"?env.GATEWAY_NATIVE_ALIBABA_WORKSPACE:undefined});
 }

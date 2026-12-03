@@ -1,35 +1,26 @@
 export const APP_URL = "https://elephantgateway.com/";
-
-const nodes = [
-  { x: 70, y: 82, name: "Reason" },
-  { x: 240, y: 42, name: "Research" },
-  { x: 410, y: 82, name: "Code" },
-  { x: 70, y: 232, name: "Review" },
-  { x: 410, y: 232, name: "Test" },
-];
-
-export default function Hero() {
-  return <section className="hero wrap" aria-labelledby="hero-heading">
-    <div className="hero-copy">
-      <p className="eyebrow">Intelligence, orchestrated.</p>
-      <h1 id="hero-heading">One gateway.<br/><span>Limitless intelligence.</span></h1>
-      <p className="subhead">The intelligence you need. Working together.</p>
-      <p>Stop switching between AI platforms. Start making them work together. Model Gateway brings AI models, intelligent automation, independent verification and software engineering into one unified workspace. Choose your models or let the platform determine the most efficient way to accomplish your objective.</p>
-      <div className="actions"><a className="primary" href={APP_URL}>Get Started <span aria-hidden="true">↗</span></a><a className="secondary" href="#models">Explore Models</a></div>
-    </div>
-    <figure className="hero-visual">
-      <svg viewBox="0 0 480 370" role="img" aria-labelledby="graph-title graph-desc">
-        <title id="graph-title">Model Gateway coordinated intelligence</title><desc id="graph-desc">Reason, research, code, review and test roles connect to a central gateway and a consolidated result. Illustrative workflow, not an execution record.</desc>
-        <defs><radialGradient id="halo"><stop stopColor="#3768b1" stopOpacity=".32"/><stop offset="1" stopColor="#3768b1" stopOpacity="0"/></radialGradient><linearGradient id="cube"><stop stopColor="#b9d8ff"/><stop offset="1" stopColor="#628ee7"/></linearGradient></defs>
-        <circle cx="240" cy="160" r="145" fill="url(#halo)"/>
-        {[64,92,120].map(r=><circle key={r} cx="240" cy="160" r={r} fill="none" stroke="#294262" strokeDasharray="3 8"/>)}
-        {nodes.map(n=><g key={n.name}><path d={`M ${n.x} ${n.y} Q ${n.x} 160 240 160`} stroke="#577da9" strokeWidth="1.5" fill="none" strokeDasharray="5 5"/><rect x={n.x-55} y={n.y-19} width="110" height="38" rx="8" fill="#101e31" stroke="#496689"/><text x={n.x} y={n.y+5} fill="#e3edfc" textAnchor="middle" fontSize="14">{n.name}</text></g>)}
-        <path d="M240 211 V302" fill="none" stroke="#83afff" strokeWidth="2"/>
-        <circle cx="240" cy="160" r="51" fill="#12243b" stroke="#6fa4f0"/>
-        <path d="M240 125 270 142 270 178 240 195 210 178 210 142Z M210 142 240 160 270 142 M240 160V195" fill="#223d61" stroke="url(#cube)" strokeWidth="2.5" strokeLinejoin="round"/>
-        <rect x="145" y="302" width="190" height="42" rx="10" fill="#182f4c" stroke="#83afff"/><text x="240" y="328" fill="#e9f3ff" textAnchor="middle" fontSize="15">Consolidated result</text>
-      </svg>
-      <figcaption>Illustrative coordinated workflow</figcaption>
-    </figure>
-  </section>
+export function BrandMark(){return <svg viewBox="0 0 72 44" aria-hidden="true" fill="none"><path fill="#26c8f1" d="M2 31 8 26 14 13 24 9 33 8 42 5 51 7 57 6 63 11 68 19 70 22 67 25 63 24 61 21 59 28 58 33 55 37 52 38 49 35 52 34 54 35 56 32 57 27 55 24 51 22 50 29 51 40 44 40 42 25 37 29 35 40 28 40 31 26 22 29 21 40 15 40 13 30 11 35 10 40 4 40 8 28 4 32Z"/><path fill="#1267bd" d="M13 14 29 10 25 23 14 28 8 28Z"/><path fill="#50dcf8" d="M14 13 24 9 33 8 25 17 13 20Z"/><path fill="#0d4b9b" d="M14 28 25 23 22 29 21 40 15 40Z"/><path fill="#1387da" d="M8 28 14 28 13 30 10 40 4 40Z"/><path fill="#104fa9" d="M25 23 33 8 38 19 31 26 22 29Z"/><path fill="#1b9ee3" d="M33 8 42 5 51 7 45 15 38 19Z"/><path fill="#5bd9f2" d="M33 8 42 5 51 7 47 13 44 25 38 19Z"/><path fill="#0872c6" d="M38 19 44 25 37 29 35 40 28 40 31 26Z"/><path fill="#1b85d3" d="M47 13 51 7 57 6 63 11 68 19 70 22 67 25 63 24 59 20 54 22 50 20Z"/><path fill="#123c86" d="M47 13 50 20 54 22 51 22 50 29 51 40 44 40 42 25 44 25Z"/><path fill="#33ccf2" d="M59 20 63 24 61 30 58 35 55 38 52 38 49 35 52 34 54 35 56 32 57 27 55 24Z"/><path fill="#e4f7ff" d="M59 19 64 24 60 22Z"/><path fill="#e9f7ff" d="M55 14h2v1h-2Z"/></svg>}
+export function LineIcon({kind}:{kind:string}){return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{kind==="answer"?<path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4v-4H3V6a2 2 0 0 1 2-2Z"/>:kind==="fact-check"?<><path d="m12 3 8 3v6c0 5-4 8-8 10-4-2-8-5-8-10V6Z"/><path d="m8 12 3 3 5-6"/></>:kind==="develop"?<path d="m8 6-6 6 6 6m8-12 6 6-6 6m-3-15-2 18"/>:kind==="examine"?<><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></>:kind==="deliver"?<path d="M3 7h17m-5-5 5 5-5 5M21 17H4m5-5-5 5 5 5"/>:kind==="automate"?<><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></>:<path d="m12 3 10 5-10 5L2 8Zm-10 9 10 5 10-5M2 16l10 5 10-5"/>}</svg>}
+export default function Hero(){
+ return <section className="hero wrap" aria-labelledby="hero-heading">
+  <div className="hero-copy"><p className="eyebrow">The AI orchestration platform</p>
+   <h1 id="hero-heading">See the <span>whole picture.</span></h1>
+   <p className="hero-philosophy">Multiple perspectives lead to better understanding.</p><p className="subhead">Ask multiple AI models, compare independent answers, and coordinate research, coding and review in one workspace.</p>
+   <div className="actions"><a className="primary" href={APP_URL}>Get Started Free <span aria-hidden="true">→</span></a><a className="secondary" href="#models">Explore Models</a></div>
+   <ul className="hero-benefits"><li>Multiple models</li><li>Independent review</li><li>One workspace</li></ul>
+   <p className="hero-qualification">Free access varies by provider. No paid fallback.</p>
+  </div>
+  <figure className="hero-art"><img src={(process.env.GATEWAY_MARKETING_BASE_PATH || "") + "/brand/elephant-perspectives.webp"} width={642} height={250} fetchPriority="high" decoding="async" alt="Observers examine illuminated fragments of a faceted blue elephant, revealing the whole animal."/><figcaption className="sr-only">Different perspectives reveal a more complete picture.</figcaption></figure>
+  <figure className="hero-visual composer-demo">
+   <div className="demo-header"><span className="demo-brand"><BrandMark/> Elephant Gateway</span><div className="demo-window-tools" aria-hidden="true"><span>▣</span><span>☾</span><span>◉</span></div></div>
+   <div className="demo-modes">{["Answers","Fact check","Write code","Review code","Code handoff","Plan jobs","Workflow"].map((m,i)=><span className={i===0?"demo-active":""} key={m}><LineIcon kind={["answer","fact-check","develop","examine","deliver","automate","workflow"][i]}/>{m}</span>)}</div>
+   <div className="demo-picker"><span><LineIcon kind="workflow"/> Browse models ⌄</span><span>Model selection</span></div>
+   <div className="demo-composer"><span>Ask multiple models the same question…</span><div className="demo-composer-bottom"><span><span className="demo-add">+</span><LineIcon kind="workflow"/> Model selection</span><span className="demo-send">➤</span></div></div>
+   <figcaption>Illustration of available workspace controls · access varies</figcaption>
+  </figure>
+ </section>
 }
+
+// Family marks reuse the repository's pinned CC0 Simple Icons glyphs; not endorsements.
+const familyMarks={"Claude":{"d":"M17.3041 3.541h-3.6718l6.696 16.918H24Zm-10.6082 0L0 20.459h3.7442l1.3693-3.5527h7.0052l1.3693 3.5528h3.7442L10.5363 3.5409Zm-.3712 10.2232 2.2914-5.9456 2.2914 5.9456Z","color":"#d7a189"},"Llama":{"d":"M6.915 4.03c-1.968 0-3.683 1.28-4.871 3.113C.704 9.208 0 11.883 0 14.449c0 .706.07 1.369.21 1.973a6.624 6.624 0 0 0 .265.86 5.297 5.297 0 0 0 .371.761c.696 1.159 1.818 1.927 3.593 1.927 1.497 0 2.633-.671 3.965-2.444.76-1.012 1.144-1.626 2.663-4.32l.756-1.339.186-.325c.061.1.121.196.183.3l2.152 3.595c.724 1.21 1.665 2.556 2.47 3.314 1.046.987 1.992 1.22 3.06 1.22 1.075 0 1.876-.355 2.455-.843a3.743 3.743 0 0 0 .81-.973c.542-.939.861-2.127.861-3.745 0-2.72-.681-5.357-2.084-7.45-1.282-1.912-2.957-2.93-4.716-2.93-1.047 0-2.088.467-3.053 1.308-.652.57-1.257 1.29-1.82 2.05-.69-.875-1.335-1.547-1.958-2.056-1.182-.966-2.315-1.303-3.454-1.303zm10.16 2.053c1.147 0 2.188.758 2.992 1.999 1.132 1.748 1.647 4.195 1.647 6.4 0 1.548-.368 2.9-1.839 2.9-.58 0-1.027-.23-1.664-1.004-.496-.601-1.343-1.878-2.832-4.358l-.617-1.028a44.908 44.908 0 0 0-1.255-1.98c.07-.109.141-.224.211-.327 1.12-1.667 2.118-2.602 3.358-2.602zm-10.201.553c1.265 0 2.058.791 2.675 1.446.307.327.737.871 1.234 1.579l-1.02 1.566c-.757 1.163-1.882 3.017-2.837 4.338-1.191 1.649-1.81 1.817-2.486 1.817-.524 0-1.038-.237-1.383-.794-.263-.426-.464-1.13-.464-2.046 0-2.221.63-4.535 1.66-6.088.454-.687.964-1.226 1.533-1.533a2.264 2.264 0 0 1 1.088-.285z","color":"#60a5fa"},"Gemini":{"d":"M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81","color":"#9abaff"},"Mistral":{"d":"M17.143 3.429v3.428h-3.429v3.429h-3.428V6.857H6.857V3.43H3.43v13.714H0v3.428h10.286v-3.428H6.857v-3.429h3.429v3.429h3.429v-3.429h3.428v3.429h-3.428v3.428H24v-3.428h-3.43V3.429z","color":"#ffb74e"}} as Record<string,{d:string;color:string}>;
+export function FamilyMark({name,fallback}:{name:string;fallback:string}){const mark=familyMarks[name];return mark?<svg viewBox="0 0 24 24" aria-hidden="true"><path fill={mark.color} d={mark.d}/></svg>:<span aria-hidden="true">{fallback}</span>}

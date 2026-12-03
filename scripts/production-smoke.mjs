@@ -15,9 +15,9 @@ for(const engine of [chromium,webkit]){
    assert.equal(response.status(),200);
    for(let visit=0;visit<2;visit++){
     if(visit)await page.reload({waitUntil:"domcontentloaded"});
-    await page.getByRole("button",{name:"Open Model Gateway",exact:true}).waitFor();
+    await page.getByRole("button",{name:"Open Elephant Gateway",exact:true}).waitFor();
     const layout=await page.evaluate(()=>{
-     const targets=[...document.querySelectorAll(".account-grid button,.taskbar label,#prompt,#search,#output-title")].filter(e=>e.getClientRects().length);
+     const rail=document.querySelector(".task-rail"),rr=rail.getBoundingClientRect(),scrollRail=rail.clientWidth>0&&rail.scrollWidth>rail.clientWidth+1;const targets=[...document.querySelectorAll(".account-grid button,.taskbar label,#prompt,#search,#output-title")].filter(e=>e.getClientRects().length).filter(e=>{if(!scrollRail||!e.matches(".taskbar label"))return true;const b=e.getBoundingClientRect();return e.querySelector("input").checked||b.left>=rr.left-1&&b.right<=rr.right+1;});
      return {overflow:document.documentElement.scrollHeight-innerHeight,wide:document.documentElement.scrollWidth-innerWidth,clipped:targets.filter(e=>{const r=e.getBoundingClientRect();return r.top<0||r.bottom>innerHeight+1||r.left<0||r.right>innerWidth+1;}).length};
     });
     assert.ok(layout.overflow<=1&&layout.wide<=1&&!layout.clipped,JSON.stringify(layout));
@@ -30,7 +30,7 @@ for(const engine of [chromium,webkit]){
     await page.screenshot({path:"production-smoke/"+engine.name()+"-"+viewport.width+"-"+visit+"-accounts.png"});
     await page.locator("#provider-picker [data-close]").click();
     await page.locator("#bug-open").click();await page.locator("#bug-description").fill("Production UI smoke — not submitted");const submit=page.locator("#bug-submit");assert.ok(await submit.isEnabled());const sb=await submit.boundingBox();assert.ok(sb&&sb.y>=0&&sb.y+sb.height<=viewport.height+1);await page.locator("#bug-picker [data-close]").click();
-    await page.locator("#prompt").fill("Production preflight — not sent");await page.locator("#search").click();await page.getByRole("alert").filter({hasText:"Open Model Gateway to run approved models."}).waitFor();
+    await page.locator("#prompt").fill("Production preflight — not sent");await page.locator("#search").click();await page.getByRole("alert").filter({hasText:"Open Elephant Gateway to run approved models."}).waitFor();
     assert.equal(errors,0);
     records.push({engine:engine.name(),viewport,visit:visit?"returning":"fresh",layout,pageErrors:errors,passed:true});
    }

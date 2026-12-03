@@ -5,7 +5,7 @@ import {resolve,extname,sep} from 'node:path';
 import {chromium,webkit} from 'playwright';
 
 const root=resolve('../vercel-public');
-const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2','.txt':'text/plain; charset=utf-8'};
+const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.woff2':'font/woff2','.txt':'text/plain; charset=utf-8'};
 const server=createServer(async(req,res)=>{
   try {
     const url=new URL(req.url,'http://127.0.0.1');
@@ -21,6 +21,7 @@ const server=createServer(async(req,res)=>{
   }catch{res.writeHead(404).end('Not found');}
 });
 const results=[];
+const evidence={sourceCommit:process.env.GATEWAY_VISUAL_SOURCE_SHA||'local-unverified',reference:'elephant_gateway_see_the_whole_picture.png',referenceSha256:'beeb388d4f8e367b4ffb3189a82b654074a7e2ab3c63d4480529c7316216fd3e',capture:[]};
 let failed=false;
 await mkdir('test-results',{recursive:true});
 await new Promise((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',ok);});
@@ -35,25 +36,29 @@ async function marketing(page,name){
  page.on('pageerror',onError);page.on('response',onResponse);
  try{
    await page.goto(origin+'/marketing/',{waitUntil:'domcontentloaded'});
-   assert.equal(await page.title(),'Model Gateway | AI Orchestration, Model Discovery & Automation');
-   assert.equal(await page.locator('main > section').count(),11);
-   assert.match(await page.getByRole('heading',{level:1}).innerText(),/Limitless intelligence\./);
+   await page.locator('.hero-art img').evaluate(img=>img.decode());
+   await page.evaluate(()=>document.fonts.ready);
+   await page.screenshot({path:'test-results/'+name+'-hero-review.png',animations:'disabled',timeout:10000});
+   const layout=await page.evaluate(()=>Object.fromEntries(['.site-header','.hero-copy','.hero-art','.composer-demo','.value'].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return [s,{x:r.x,y:r.y,width:r.width,height:r.height}]})));evidence.capture.push({name,viewport:page.viewportSize(),layout,file:name+'-hero-review.png'});await writeFile('test-results/visual-evidence.json',JSON.stringify(evidence,null,2));
+   assert.equal(await page.title(),'Elephant Gateway | AI Orchestration, Model Discovery & Automation');
+   assert.equal(await page.locator('main > section').count(),12);
+   assert.match(await page.getByRole('heading',{level:1}).innerText(),/See the whole picture\./); await page.locator('.hero-art img').evaluate(img=>img.decode()); assert.equal(await page.locator('.hero-art img').evaluate(img=>img.naturalWidth),642); assert.equal(await page.locator('.hero-art img').evaluate(img=>img.naturalHeight),250);
    assert.equal(await page.locator('#capabilities article').count(),6);
    assert.equal(await page.getByRole('link',{name:'Get Started'}).getAttribute('href'),link);
-   for(const title of ['Explore the Model Library','Explore Developer Tools','Open Model Gateway']){
+   for(const title of ['Explore the Model Library','Explore Developer Tools','Open Elephant Gateway']){
      for(const item of await page.getByRole('link',{name:title,exact:true}).all())assert.equal(await item.getAttribute('href'),link);
    }
    await page.getByRole('link',{name:'Explore Models',exact:true}).click();
    await page.waitForURL(/#models$/,{timeout:5000});
    await visible(page.locator('#models'));
-   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=1),'Horizontal overflow');
+   const overflow=await page.evaluate(()=>({width:document.documentElement.scrollWidth,viewport:innerWidth,offenders:[...document.querySelectorAll('main *,header *')].map(el=>({tag:el.tagName,className:typeof el.className==='string'?el.className:'',right:el.getBoundingClientRect().right,left:el.getBoundingClientRect().left})).filter(e=>e.right>innerWidth+1||e.left < -1).slice(0,15)}));assert.ok(overflow.width-overflow.viewport<=1,JSON.stringify(overflow));
    await page.goto(origin+'/marketing/',{waitUntil:'domcontentloaded'});
    await page.keyboard.press('Tab');
    assert.ok(await page.getByRole('link',{name:'Skip to content'}).evaluate(el=>document.activeElement===el),'Skip link must receive keyboard focus');
    await page.keyboard.press('Enter');
    await page.waitForURL(/#main$/,{timeout:5000});
    assert.equal(await page.locator('.hero').evaluate(el=>getComputedStyle(el).display),'grid');
-   await page.getByRole('link',{name:'Model Gateway home'}).click();
+   await page.getByRole('link',{name:'Elephant Gateway home'}).click();
    await page.waitForURL(origin+'/marketing/',{timeout:5000});
    assert.deepEqual(errors,[]);assert.deepEqual(assets,[]);
    await page.screenshot({path:'test-results/'+name+'-marketing.png',fullPage:true,animations:'disabled',timeout:10000});
@@ -65,7 +70,7 @@ async function workspace(page,width,name){
  const policy=page.locator('.topbar .policy');
  assert.equal(await policy.textContent(),'No paid fallback');
  if(width>720)await visible(policy);
- await visible(page.getByRole('button',{name:'Open Model Gateway',exact:true}));
+ await visible(page.getByRole('button',{name:'Open Elephant Gateway',exact:true}));
  assert.equal(await page.locator('#account-status').textContent(),'Local only');
  assert.equal(await page.getByRole('button',{name:/OpenRouter/}).count(),0);
  await visible(page.getByRole('heading',{name:'Results',exact:true}));
@@ -77,17 +82,30 @@ async function workspace(page,width,name){
  await settings.getByRole('button',{name:'Done',exact:true}).click();
  await settings.waitFor({state:'hidden',timeout:5000});
  await page.locator('#prompt').fill('Retired static hosted task');await page.locator('#search').click();
- await visible(page.getByRole('alert').filter({hasText:'Open Model Gateway to run approved models.'}));
+ await visible(page.getByRole('alert').filter({hasText:'Open Elephant Gateway to run approved models.'}));
  await page.screenshot({path:'test-results/'+name+'-workspace.png',animations:'disabled',timeout:10000});
+ await page.locator('.taskbar label').filter({hasText:'Workflow'}).click();
+ await visible(page.getByRole('heading',{name:'Build workflow'}));
+ await visible(page.getByRole('heading',{name:'Execution overview'}));
+ await visible(page.locator('#search'));
+ await visible(page.locator('#routing-quick'));
+ await page.locator('#settings-open').click();
+ await page.locator('#workflow-preset').selectOption('implementation');
+ await page.locator('#task-settings [data-close]').click();
+ assert.equal(await page.locator('#workflow-preview .planned-stage').count(),4);
+ assert.equal(await page.locator('.taskbar label').count(),7);
+ assert.match(await page.locator('#workflow-preview .planned-stage').first().getAttribute('aria-label'),/^Configure stage 1: Draft · .+ · Independent stage · Auto$/);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth<=1),'Workflow horizontal overflow');
+ await page.screenshot({path:'test-results/'+name+'-workflow.png',animations:'disabled',timeout:10000});
 }
 try{
  for(const [engineName,engine] of [['chromium',chromium],['webkit',webkit]]){
    console.log('Launching '+engineName);
    const browser=await engine.launch({timeout:10000});
    try{
-     for(const width of [320,390,1280]){
+     for(const width of [320,390,1280,1672]){
        const name=engineName+'-'+width;
-       const context=await browser.newContext({viewport:{width,height:width===1280?900:844},isMobile:width!==1280,hasTouch:width!==1280});
+       const context=await browser.newContext({viewport:{width,height:width===1672?941:width===1280?900:844},isMobile:width<720,hasTouch:width<720});
        await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort('blockedbyclient'));
        const page=await context.newPage();page.setDefaultTimeout(7000);page.setDefaultNavigationTimeout(10000);
        try{
@@ -102,5 +120,5 @@ try{
    }finally{await browser.close();}
  }
 }finally{server.closeAllConnections();await new Promise(ok=>server.close(ok));}
-assert.equal(results.length,12,'Every browser/viewport/suite combination must run');
+assert.equal(results.length,16,'Every browser/viewport/suite combination must run');
 assert.equal(failed,false,'Browser checks failed; see results.json');

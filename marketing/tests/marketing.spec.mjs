@@ -15,12 +15,13 @@ test('marketing content, layout, links and keyboard navigation', async ({ page }
   page.on('response', r => { if (r.url().includes('/_next/') && r.status() >= 400) failedAssets.push(r.url()); });
   page.on('pageerror', e => errors.push(e.message));
   await page.goto(process.env.GATEWAY_COMBINED_QA ? '/marketing/' : '/', {waitUntil:'domcontentloaded'});
-  await expect(page).toHaveTitle('Model Gateway | AI Orchestration, Model Discovery & Automation');
-  await expect(page.locator('main > section')).toHaveCount(11);
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('Limitless intelligence.');
+  await expect(page).toHaveTitle('Elephant Gateway | AI Orchestration, Model Discovery & Automation');
+  await expect(page.locator('main > section')).toHaveCount(12);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('See the whole picture.'); await page.locator('.hero-art img').evaluate(img=>img.decode());
+  expect(await page.locator('.hero-art img').evaluate(img=>[img.naturalWidth,img.naturalHeight])).toEqual([642,250]);
   await expect(page.locator('#capabilities article')).toHaveCount(6);
   await expect(page.getByRole('link', { name: 'Get Started' })).toHaveAttribute('href', 'https://elephantgateway.com/');
-  for (const name of ['Explore the Model Library','Explore Developer Tools','Open Model Gateway']) {
+  for (const name of ['Explore the Model Library','Explore Developer Tools','Open Elephant Gateway']) {
     for (const link of await page.getByRole('link', { name, exact: true }).all()) {
       await expect(link).toHaveAttribute('href','https://elephantgateway.com/');
     }
@@ -38,7 +39,7 @@ test('marketing content, layout, links and keyboard navigation', async ({ page }
   expect(errors).toEqual([]);
   expect(failedAssets).toEqual([]);
   await expect(page.locator('.hero')).toHaveCSS('display','grid');
-  await page.getByRole('link', {name:'Model Gateway home'}).click();
+  await page.getByRole('link', {name:'Elephant Gateway home'}).click();
   await expect(page).toHaveURL(process.env.GATEWAY_COMBINED_QA ? /\/marketing\/$/ : /\/$/);
   await page.screenshot({path:testInfo.outputPath('marketing.png'),fullPage:true,animations:'disabled',timeout:10000});
 });
@@ -51,7 +52,7 @@ test('existing workspace remains at root', async ({ page }) => {
   const policy = page.locator('.topbar .policy');
   await expect(policy).toHaveText('No paid fallback');
   if (page.viewportSize().width > 720) await expect(policy).toBeVisible();
-  await expect(page.getByRole('button',{name:'Sign in to OpenRouter'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Open Elephant Gateway'})).toBeVisible();
   await expect(page.getByRole('heading',{name:'Results',exact:true})).toBeVisible();
   await expect(page.locator('.workspace')).toBeVisible();
   await page.getByRole('button', {name:'Account and privacy settings'}).click();

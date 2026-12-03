@@ -8,6 +8,7 @@ const origin="https://gateway.example.com";
 test("every native route has exactly one explicit Vercel rewrite and fixed destination",async()=>{
  const config=JSON.parse(await readFile(new URL("../vercel.json",import.meta.url),"utf8"));
  assert.equal(config.rewrites.length,NATIVE_ROUTES.length);
+ assert.ok(NATIVE_ROUTES.includes("workflow/retry"),"Saved-stage retry must be routable");
  for(const route of NATIVE_ROUTES){
   const matches=config.rewrites.filter(r=>r.source==="/api/gateway/native/"+route);
   assert.equal(matches.length,1);const u=new URL(matches[0].destination,origin);
@@ -28,10 +29,10 @@ test("rewritten protected routes still enforce session and origin before inferen
  const env={GATEWAY_ORIGIN:origin,GITHUB_CLIENT_ID:"fixture",GITHUB_CLIENT_SECRET:"fixture",GATEWAY_VAULT_KEY:randomBytes(32).toString("base64")};
  let calls=0;const store={read:async()=>null};
  const handler=makeHandler({env,store,fetcher:async()=>{calls++;throw Error("network forbidden");}});
- for(const route of ["models","project/list","account","media","workflow/capabilities"]){
+ for(const route of ["models","access","project/list","account","media","workflow/capabilities"]){
   const r=await handler(normalizeNativeRequest(new Request(origin+"/api/gateway/dispatch?__gw_native="+encodeURIComponent(route))));assert.equal(r.status,401);assert.equal(r.headers.get("cache-control"),"no-store");
  }
- for(const route of ["infer","project/read","workflow/status","media/start"]){
+ for(const route of ["infer","project/read","workflow/status","workflow/retry","media/start"]){
   const r=await handler(normalizeNativeRequest(new Request(origin+"/api/gateway/dispatch?__gw_native="+encodeURIComponent(route),{method:"POST",headers:{Origin:"https://evil.example","Content-Type":"application/json"},body:"{}"})));assert.equal(r.status,403);assert.equal(r.headers.get("cache-control"),"no-store");
  }
  assert.equal(calls,0);

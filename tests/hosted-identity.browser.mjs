@@ -7,8 +7,9 @@ for(const origin of origins)for(const engine of [chromium,webkit]){
  const browser=await engine.launch();
  try{
   for(const viewport of [{width:390,height:844},{width:1280,height:800}]){
+   console.log("Hosted identity browser QA:",origin,engine.name(),viewport.width,viewport.height);
    const page=await browser.newPage({viewport});let signed=false,loginCount=0,inferences=0,mediaEnabled=false,mediaCalls=0,unexpected=[],saved=null,savedDispatches=0;const errors=[];
-   await page.addInitScript(()=>{Object.defineProperty(globalThis,"LanguageModel",{configurable:true,value:{availability:async()=>"available",create:async()=>({prompt:async p=>"Local fixture: "+p,destroy(){}})}});});
+   await page.addInitScript(()=>{globalThis.__qaLocalAvailable=false;Object.defineProperty(globalThis,"LanguageModel",{configurable:true,value:{availability:async()=>globalThis.__qaLocalAvailable?"available":"unavailable",create:async()=>{if(!globalThis.__qaLocalAvailable)throw Error("Local model not available");return {prompt:async p=>"Local fixture: "+p,destroy(){}};}}});});
    page.on("pageerror",e=>errors.push(e.message));
    await page.route("**/*",async r=>{
     const u=new URL(r.request().url()),path=u.pathname;
@@ -32,7 +33,8 @@ for(const origin of origins)for(const engine of [chromium,webkit]){
      if(action==="capabilities")return r.fulfill({json:{enabled:true,manualOnly:true,retentionHours:24}});
      const data=r.request().postDataJSON();
      if(action==="start"){assert.equal(data.persistConsent,true);assert.equal(data.consent,true);assert.equal(data.workflow.steps[0].model,model);assert.equal(data.workflow.mode,"manual");saved={schema:"gateway.hosted-workflow.v1",id:data.id,revision:1,expires:Date.now()+86400000,status:"awaiting-approval",task:data.task,workflow:data.workflow,stages:[],dispatchAttempts:0,nextStage:"s1",validation:"not-executed",delivery:"not-sent"};}
-     else{assert.equal(data.id,saved.id);if(action==="advance"){assert.equal(data.revision,saved.revision);assert.equal(data.stageId,"s1");assert.equal(data.approve,true);savedDispatches++;saved={...saved,revision:3,status:"review-required",nextStage:null,dispatchAttempts:1,stages:[{id:"s1",answer:"Saved workflow fixture answer"}]};}
+     else{assert.equal(data.id,saved.id);if(action==="advance"){assert.equal(data.revision,saved.revision);assert.equal(data.stageId,"s1");assert.equal(data.approve,true);savedDispatches++;saved={...saved,revision:3,status:"blocked",nextStage:null,retryStage:"s1",dispatchAttempts:1,stages:[{id:"s1",retryable:true,status:"blocked-provider"}]};}
+      if(action==="retry"){assert.equal(data.revision,saved.revision);assert.equal(data.stageId,"s1");assert.equal(data.approve,true);savedDispatches++;saved={...saved,revision:5,status:"review-required",retryStage:null,dispatchAttempts:2,retryHistory:saved.stages,stages:[{id:"s1",answer:"Saved workflow fixture answer",receipt:{schema:"gateway.execution-receipt.v1"}}]};}
       if(action==="delete"){saved=null;return r.fulfill({json:{deleted:true,id:data.id}});}}
      return r.fulfill({json:saved});
     }
@@ -43,14 +45,17 @@ for(const origin of origins)for(const engine of [chromium,webkit]){
     return r.fulfill({contentType:name.endsWith(".mjs")?"text/javascript":name.endsWith(".css")?"text/css":"text/html",body:await readFile(new URL("../site/fact-check/"+name,import.meta.url))});
    });
    await page.goto(origin+"/");
-   const login=page.getByRole("button",{name:"Sign in to Model Gateway",exact:true});await login.waitFor();
-   await page.locator("#prompt").fill("No session");await page.locator("#search").click();await page.getByRole("alert").filter({hasText:"Sign in to Model Gateway"}).waitFor();
+   const login=page.getByRole("button",{name:"Sign in to Elephant Gateway",exact:true});await login.waitFor();
+   // Explicitly test a signed-out hosted request with no installed local model.
+   await page.locator("#prompt").fill("No session");await page.locator("#search").click();await page.getByRole("alert").filter({hasText:"Sign in to Elephant Gateway"}).waitFor();assert.equal(inferences,0);assert.equal(loginCount,0);
+   // A local-only answer must NOT require a hosted session or send inference.
+   await page.evaluate(()=>{globalThis.__qaLocalAvailable=true;});await page.locator("#prompt").fill("Private local answer");await page.locator("#search").click();await page.getByText("Local fixture: Private local answer",{exact:true}).first().waitFor();assert.equal(inferences,0);assert.equal(loginCount,0);await login.waitFor();await page.evaluate(()=>{globalThis.__qaLocalAvailable=false;});
    await page.locator("#prompt").fill("");await login.click();
-   await page.getByRole("button",{name:"Sign out of Model Gateway",exact:true}).waitFor();
+   await page.getByRole("button",{name:"Sign out of Elephant Gateway",exact:true}).waitFor();
    await page.locator("#pick-models").click();const choice=page.locator('#models input[value="'+model+'"]');await choice.waitFor();await choice.check();await page.locator("#done-models").click();
    assert.equal(await page.locator("input[type=password]").count(),0);
    await page.locator("#prompt").fill("First request");await page.locator("#consent").check();await page.locator("#search").click();await page.getByText("Native fixture answer",{exact:true}).first().waitFor();
-   await page.reload();await page.getByRole("button",{name:"Sign out of Model Gateway",exact:true}).waitFor();
+   await page.reload();await page.getByRole("button",{name:"Sign out of Elephant Gateway",exact:true}).waitFor();
    await page.locator("#pick-models").click();await page.locator('#models input[value="'+model+'"]').waitFor();await page.locator("#done-models").click();
    await page.locator("#prompt").fill("Second request");await page.locator("#consent").check();await page.locator("#search").click();await page.getByText("Native fixture answer",{exact:true}).first().waitFor();
    assert.equal(loginCount,1);assert.equal(inferences,2);
@@ -68,22 +73,22 @@ for(const origin of origins)for(const engine of [chromium,webkit]){
    await page.locator("#durable-start").waitFor({state:"visible"});await page.locator("#durable-consent").check();await page.locator("#durable-start").click();
    await page.locator("#durable-message").filter({hasText:"awaiting-approval"}).waitFor({state:"visible",timeout:15000});
    const savedId=await page.locator("#durable-id").inputValue();assert.match(savedId,/^[a-f0-9]{32}$/);assert.equal(savedDispatches,0);
-   await page.reload();await page.getByRole("button",{name:"Sign out of Model Gateway",exact:true}).waitFor();
+   await page.reload();await page.getByRole("button",{name:"Sign out of Elephant Gateway",exact:true}).waitFor();
    await page.locator(".taskbar label").filter({hasText:"Workflow"}).click();await page.locator("#settings-open").click();
    await page.locator("#durable-id").fill(savedId);await page.locator("#durable-status").click();
    await page.locator("#durable-message").filter({hasText:"awaiting-approval"}).waitFor({state:"visible",timeout:15000});
    page.once("dialog",d=>d.accept());await page.locator("#durable-advance").click();
-   await page.locator("#durable-result").filter({hasText:"Saved workflow fixture answer"}).waitFor({state:"visible",timeout:15000});assert.equal(savedDispatches,1);
+   await page.locator("#durable-message").filter({hasText:"Safe retry available for s1"}).waitFor({state:"visible",timeout:15000});assert.equal(savedDispatches,1);assert.equal(await page.locator("#durable-advance").innerText(),"Retry stage s1");page.once("dialog",d=>d.accept());await page.locator("#durable-advance").click();await page.locator("#durable-result").filter({hasText:"Saved workflow fixture answer"}).waitFor({state:"visible",timeout:15000});assert.equal(savedDispatches,2);assert.match(await page.locator("#durable-message").innerText(),/1 recorded provider receipts/);
    page.once("dialog",d=>d.accept());await page.locator("#durable-delete").click();
    await page.locator("#durable-message").filter({hasText:/^Saved run deleted\.$/}).waitFor({state:"visible",timeout:15000});assert.equal(saved,null);
    await page.locator("#task-settings [data-close]").click();
-   mediaEnabled=true;await page.reload();await page.getByRole("button",{name:"Sign out of Model Gateway",exact:true}).waitFor();
+   mediaEnabled=true;await page.reload();await page.getByRole("button",{name:"Sign out of Elephant Gateway",exact:true}).waitFor();
    await page.locator("#providers-open").click();if(!(await page.locator("#provider-picker details").getAttribute("open"))&&!(await page.locator("#provider-picker details").evaluate(el=>el.open)))await page.getByText("Specialist tools",{exact:true}).click();
    await page.locator("#attachment-model option[value=\"native::gemini::media-fixture\"]").waitFor({state:"attached"});
    await page.locator("#attachment-model").selectOption("native::gemini::media-fixture");await page.locator("#specialist-prompt").fill("Describe the image");await page.locator("#attachment-file").setInputFiles({name:"fixture.png",mimeType:"image/png",buffer:Buffer.from("iVBORw0KGgo=","base64")});await page.locator("#attachment-consent").check();await page.locator("#attachment-run").click();await page.getByText("Media fixture answer",{exact:true}).first().waitFor();assert.equal(mediaCalls,1);
-   await page.getByRole("button",{name:"Sign out of Model Gateway",exact:true}).click();await login.waitFor();
+   await page.getByRole("button",{name:"Sign out of Elephant Gateway",exact:true}).click();await login.waitFor();
    await page.locator("#pick-models").click();await page.locator('#models [data-model="registry::hf-hub::fixture/vision"]').waitFor();assert.equal(await page.locator("#models input").count(),0);await page.locator("#done-models").click();
-   await page.locator("#providers-open").click();if(!(await page.locator("#provider-picker details").getAttribute("open"))&&!(await page.locator("#provider-picker details").evaluate(el=>el.open)))await page.getByText("Specialist tools",{exact:true}).click();await page.locator("#specialist-prompt").fill("private task");await page.locator("#local-run").click();await page.getByText("Local fixture: private task",{exact:true}).first().waitFor();assert.equal(inferences,2);assert.equal(mediaCalls,1);
+   await page.evaluate(()=>{globalThis.__qaLocalAvailable=true;});await page.locator("#providers-open").click();if(!(await page.locator("#provider-picker details").getAttribute("open"))&&!(await page.locator("#provider-picker details").evaluate(el=>el.open)))await page.getByText("Specialist tools",{exact:true}).click();await page.locator("#specialist-prompt").fill("private task");await page.locator("#local-run").click();await page.getByText("Local fixture: private task",{exact:true}).first().waitFor();assert.equal(inferences,2);assert.equal(mediaCalls,1);
    assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
    await page.close();
   }

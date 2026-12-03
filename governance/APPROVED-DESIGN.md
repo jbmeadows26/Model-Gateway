@@ -1,0 +1,19 @@
+# SUPERSEDED VISUAL TARGET
+
+The binding design is now [Elephant Gateway — canonical visual source of truth](./ELEPHANT-GATEWAY-DESIGN.md). Earlier visual decisions below are retained only as historical QA context; they must not override the approved Elephant Gateway reference.
+
+# Approved design — December 2, 2026
+The user approved desktop and mobile workspace concepts and a separate marketing concept. Graphite surfaces, violet accents, compact navigation, a two-panel desktop workflow and stacked mobile workflow are the intended visual direction. Preserve the existing app route and marketing route, seven modes, sign-in, complete model discovery, consent and no-paid-fallback policy.
+
+The images were illustrative, not executable specifications or evidence of real model access, model counts, quality, approvals or timing. Implement from real catalog and report data; never seed demo outputs in production. The marketing preview must be identified as an illustration. At small heights preserve 44px primary controls; optional stage detail may be opened with Stages. The model catalog is informational in workflow mode; exact assignments are made by stage. A test plan is not an executed test.
+
+Release gates: run existing Chromium/WebKit browser suites and retain screenshots; review the workspace in answer and workflow modes, signed out and signed in with fixtures, at desktop and mobile sizes; compare rendered screenshots against the approved images before production visual acceptance. No claim of pixel-level equivalence until that comparison is completed. The mockups remain in the approval conversation, not in this repository. No provider or billing changes are included.
+
+## Second visual pass
+Previous head b8d5882 failed visual acceptance. The revised layout adds synchronized inline routing/priority/sharing, real per-stage response cards, a compact mobile header, all four standard stages on 390×844 and desktop, and an honest composer illustration and ecosystem strip on marketing. Smaller viewports keep full stage configuration in the existing options dialog. Fixture-only completed screenshots must be compared to the approved concepts; pass status does not establish fidelity. No merge until visual acceptance.
+
+## Visual refinement after f12ce3d
+All functional checks passed but screenshots were not accepted. This pass moves model browsing into the mobile workflow header, prioritizes recorded metrics and consolidated response in mobile results, increases desktop stage hierarchy, uses accurate response-received styling, compacts trace/cards, and adds consistent line icons and existing CC0 family marks to marketing. No claims of approval, live availability or verification are synthesized. A new mobile visual gate requires the complete recorded outcome metrics to fit in the visible results scrollport. Compare fresh screenshots before accepting.
+
+## Canonical screenshot reconstruction
+The three user-uploaded Dec 2 images are literal visual targets. Rebuilt the composition: top bar, four prominent mobile tabs in a directly swipeable seven-mode strip, header model browse, real stage assignment chips, labeled routing/priority/sharing controls, numbered connected stage cards, gradient run action, three principal result cards with other stage responses retained in an expandable section, real result metrics and trace, and the public hero with its distinct chevron mark and orbital glow. Actual authorization, explicit consent, model selection and verification limitations remain visible; do not invent the sample email, approval count, timings, model count or multi-model stage assignments. The mobile mode rail exposes all seven actions via touch or keyboard; tests must still activate each and verify the active one. No root page scroll. Visual acceptance remains dependent on fresh actual browser screenshots.

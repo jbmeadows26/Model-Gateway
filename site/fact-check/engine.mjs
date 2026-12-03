@@ -143,6 +143,16 @@ export async function ask(model,messages,key,fetcher=fetch,tokens=1200,session={
       if(raw.provider!==r.provider||raw.model!==r.model)throw Error("Returned model identity differs from requested model");
       if(!["answered","incomplete"].includes(raw.status)||typeof raw.answer!=="string"||!raw.answer.trim())throw Error("Invalid native output");
       result.model=model;result.answer=raw.answer;result.status=raw.status;result.usage=raw.usage;result.finishReason=raw.finishReason;result.accountCostVerified=false;
+      // Keep only the server receipt's documented fields. No credentials, raw
+      // provider payloads, hidden reasoning or invented usage measurements.
+      const e=raw.receipt;
+      if(e?.schema==="gateway.execution-receipt.v1"&&e.provider===r.provider&&e.requestedModel===r.model&&e.reportedModel===r.model&&e.status===raw.status&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(e.executionId||"")&&/^[0-9a-f]{64}$/.test(e.promptSha256||"")&&/^[0-9a-f]{64}$/.test(e.outputSha256||"")){
+        const token=n=>Number.isSafeInteger(n)&&n>=0?n:null;
+        const iso=s=>typeof s==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(s)?s:null;
+        result.receipt={schema:e.schema,executionId:e.executionId,provider:r.provider,requestedModel:r.model,reportedModel:r.model,status:raw.status,
+          startedAt:iso(e.startedAt),finishedAt:iso(e.finishedAt),durationMs:token(e.durationMs),providerResponseId:typeof e.providerResponseId==="string"&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(e.providerResponseId)?e.providerResponseId:null,
+          promptSha256:e.promptSha256,outputSha256:e.outputSha256,maxOutputTokens:token(e.maxOutputTokens),usage:{input:token(e.usage?.input),output:token(e.usage?.output)},finishReason:typeof e.finishReason==="string"?e.finishReason.slice(0,80):null,evidenceBasis:"provider-response-through-configured-transport",paidFallback:false,billingVerified:false,qualityVerified:false};
+      }
     }catch(e){result.reason=/^(HTTP \d+|Native request blocked \(HTTP \d+\)|Unexpected reported cost|Native context limit exceeded|Returned model identity differs from requested model|No native session|Invalid native output)$/.test(e.message)?e.message:"Network, timeout, or invalid response";if(e.retryEligible===true&&e.message==="Native request blocked (HTTP 429)")result.retryEligible=true;}
     result.finishedAt=new Date().toISOString();return result;
   }

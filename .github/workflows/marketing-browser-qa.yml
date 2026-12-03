@@ -1,5 +1,6 @@
 name: Marketing browser QA
 on:
+  workflow_dispatch:
   pull_request:
     paths: ['marketing/**', 'vercel.json', 'scripts/build-vercel-public.mjs', 'site/fact-check/**', '.github/workflows/marketing-browser-qa.yml']
   push:
@@ -41,6 +42,7 @@ jobs:
         run: timeout --kill-after=10s 200s node tests/marketing.browser.mjs
         env:
           GATEWAY_COMBINED_QA: '1'
+          GATEWAY_VISUAL_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

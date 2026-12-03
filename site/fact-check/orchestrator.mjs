@@ -168,7 +168,7 @@ async function executeWorkflow(config,out,fetcher,progress){
     const r=await run({prompt,models:[id],mode:"answer",available:config.available,key:config.key,session:config.session,consent:true,signal:config.signal},fetcher);
     const answer=r.answers[0];if(!answer){record.status="cancelled";break;}
     out.answers.push({...answer,stageId:s.id,attempt:n+1});
-    record.attempts.push({model:id,status:answer.status,reason:answer.reason??null});
+    record.attempts.push({model:id,status:answer.status,reason:answer.reason??null,...(answer.receipt?{receipt:answer.receipt}:{})});
     if(!out.models.includes(id))out.models.push(id);
     if(/Unexpected reported cost|Returned model identity differs/.test(answer.reason||""))stop=true;
     if(answer.status==="answered"&&!answer.reason){record.status="responses-received";record.answer=answer.answer;if(s.role==="develop")out.candidate=answer.answer;break;}

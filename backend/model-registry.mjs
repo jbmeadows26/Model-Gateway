@@ -10,6 +10,7 @@ export const PROVIDERS = Object.freeze({
   cerebras: {url:"https://api.cerebras.ai/v1/models",env:"CEREBRAS_API_KEY",docs:"https://inference-docs.cerebras.ai/api-reference/models/list-models"},
   together: {url:"https://api.together.xyz/v1/models",env:"TOGETHER_API_KEY",docs:"https://docs.together.ai/docs/serverless/models"},
   fireworks: {url:"https://api.fireworks.ai/v1/accounts/fireworks/models?pageSize=200",env:"FIREWORKS_API_KEY",docs:"https://docs.fireworks.ai/api-reference/list-models",pagination:"fireworks"},
+  alibaba: {url:"https://maas.aliyuncs.com/api/v1/models",env:"DASHSCOPE_API_KEY",docs:"https://docs.modelstudio.console.alibabacloud.com/en/model-studio/list-models",pagination:"alibaba"},
   "hf-router": {url:"https://router.huggingface.co/v1/models",docs:"https://huggingface.co/docs/inference-providers/hub-api"},
   "hf-hub": {url:"https://huggingface.co/api/models?inference_provider=all&limit=500",docs:"https://huggingface.co/docs/inference-providers/hub-api",pagination:"link"}
 });
@@ -31,24 +32,29 @@ const tasks = {
   "private-local":{tags:[],tools:["device capability probe","local runtime","license check"],evaluation:"on-device execution"}
 };
 export const TASKS = Object.freeze(tasks);
+// Only a server-owned workspace identifier; no arbitrary endpoint or user URL.
+export function alibabaWorkspaceOrigin(workspace){
+  return typeof workspace==="string"&&/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(workspace)?"https://"+workspace+".ap-southeast-1.maas.aliyuncs.com":null;
+}
 const validId=x=>typeof x==="string" && /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,255}$/.test(x);
 const validTags=x=>Array.isArray(x)?x.filter(v=>typeof v==="string"&&/^[a-z0-9-]{1,80}$/.test(v)):[];
 const positive=x=>Number.isSafeInteger(x)&&x>0?x:null;
 const money=x=>typeof x==="number"&&Number.isFinite(x)&&x>=0?x:null;
 function normalize(provider,row){
   if(!row||typeof row!=="object")return null;
-  const id=provider==="gemini"?row.name?.replace(/^models\//,""):provider==="fireworks"?row.name:row.id;
+  const id=provider==="alibaba"?row.model:provider==="gemini"?row.name?.replace(/^models\//,""):provider==="fireworks"?row.name:row.id;
   if(!validId(id))return null;
   const tags=validTags([row.pipeline_tag]);
   if(provider==="together"&&row.type==="chat")tags.push("text-generation");
   if(provider==="together"&&row.type==="image")tags.push("text-to-image");
   const methods=Array.isArray(row.supportedGenerationMethods)?row.supportedGenerationMethods.filter(x=>typeof x==="string"&&/^[A-Za-z]{1,50}$/.test(x)):[];
   if(methods.includes("embedContent"))tags.push("feature-extraction");
-  const input=validTags(row.architecture?.input_modalities),output=validTags(row.architecture?.output_modalities);
+  const modality=x=>Array.isArray(x)?x.filter(v=>["Text","Image","Audio","Video"].includes(v)).map(v=>v.toLowerCase()):[];
+  const input=provider==="alibaba"?modality(row.inference_metadata?.request_modality):validTags(row.architecture?.input_modalities),output=provider==="alibaba"?modality(row.inference_metadata?.response_modality):validTags(row.architecture?.output_modalities);
   if(output.includes("text")&&input.includes("text"))tags.push("text-generation");
   if(output.includes("text")&&input.includes("image"))tags.push("image-text-to-text");
   const routes=provider==="hf-router"&&Array.isArray(row.providers)?row.providers.filter(x=>validId(x?.provider)).map(x=>({provider:x.provider,status:x.status==="live"?"listed-live":"unknown",contextLength:positive(x.context_length),reportedPricing:{input:money(x.pricing?.input),output:money(x.pricing?.output)},supportsTools:x.supports_tools===true,supportsStructuredOutput:x.supports_structured_output===true,executionAuthorized:false})):[];
-  return {key:provider+":"+id,provider,id,tags:[...new Set(tags)],inputModalities:input,outputModalities:output,reportedMethods:methods,contextLength:positive(row.inputTokenLimit),routes,discoveryStatus:"listed-not-inference-tested",billingStatus:"unknown",commercialStatus:"unreviewed",executionAuthorized:false};
+  return {key:provider+":"+id,provider,id,tags:[...new Set(tags)],inputModalities:input,outputModalities:output,reportedMethods:methods,contextLength:positive(provider==="alibaba"?row.model_info?.context_window:row.inputTokenLimit),routes,discoveryStatus:"listed-not-inference-tested",billingStatus:"unknown",commercialStatus:"unreviewed",executionAuthorized:false};
 }
 async function readJSON(response){
   if(!response.ok)throw Error("http-"+response.status);
@@ -58,15 +64,17 @@ async function readJSON(response){
   try{for(;;){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>8_000_000)throw Error("response-limit");raw+=decoder.decode(value,{stream:true});}return JSON.parse(raw+decoder.decode());}
   finally{await reader.cancel().catch(()=>{});}
 }
-export async function discoverProvider(provider,{credentials={},fetcher=fetch,maxPages=10}={}){
+export async function discoverProvider(provider,{credentials={},workspaces={},fetcher=fetch,maxPages=10}={}){
   if(!Object.hasOwn(PROVIDERS,provider))throw Error("Unknown provider");
   if(!Number.isInteger(maxPages)||maxPages<1||maxPages>20)throw Error("Invalid page limit");
   const spec=PROVIDERS[provider],key=spec.env?credentials[provider]:null;
   const base={provider,source:spec.docs,models:[],pages:0};
   if(spec.env&&(typeof key!=="string"||!key.trim()))return {...base,status:"authorization-required"};
+  const workspaceOrigin=provider==="alibaba"?alibabaWorkspaceOrigin(workspaces.alibaba):null;
+  if(provider==="alibaba"&&!workspaceOrigin)return {...base,status:"authorization-required"};
   const headers={Accept:"application/json"};
   if(key){if(provider==="anthropic"){headers["x-api-key"]=key;headers["anthropic-version"]="2023-06-01";}else if(provider==="gemini")headers["x-goog-api-key"]=key;else headers.Authorization="Bearer "+key;}
-  const origin=new URL(spec.url),seen=new Set(),models=new Map();
+  const origin=new URL(provider==="alibaba"?workspaceOrigin+"/api/v1/models?page_no=1&page_size=20":spec.url),seen=new Set(),models=new Map();
   let url=new URL(origin),pages=0;
   try{
     while(url&&pages<maxPages){
@@ -74,12 +82,18 @@ export async function discoverProvider(provider,{credentials={},fetcher=fetch,ma
       seen.add(url.href);
       const res=await fetcher(url.href,{method:"GET",headers,redirect:"error",signal:AbortSignal.timeout(15000)});
       const data=await readJSON(res);
-      const rows=provider==="hf-hub"?data:provider==="gemini"||provider==="fireworks"?data.models:provider==="together"&&Array.isArray(data)?data:data.data;
+      const rows=provider==="alibaba"?data?.output?.models:provider==="hf-hub"?data:provider==="gemini"||provider==="fireworks"?data.models:provider==="together"&&Array.isArray(data)?data:data.data;
       if(!Array.isArray(rows))throw Error("invalid-catalog");
+      if(provider==="alibaba"){
+        const out=data.output,page=Number(url.searchParams.get("page_no"));
+        if(data.success!==true||!Number.isSafeInteger(out.total)||out.total<0||out.page_no!==page||out.page_size!==20||rows.length>20||rows.length!==Math.min(20,Math.max(0,out.total-(page-1)*20)))throw Error("invalid-pagination");
+      }
       for(const row of rows){const model=normalize(provider,row);if(model)models.set(model.key,model);}
       pages++;
       let next=null;
-      if(spec.pagination==="anthropic"&&data.has_more===true){
+      if(spec.pagination==="alibaba"&&data.output.page_no*20<data.output.total){
+        next=new URL(origin);next.searchParams.set("page_no",String(data.output.page_no+1));
+      }else if(spec.pagination==="anthropic"&&data.has_more===true){
         if(!validId(data.last_id))throw Error("invalid-pagination");
         next=new URL(origin);next.searchParams.set("after_id",data.last_id);
       }else if(["gemini","fireworks"].includes(spec.pagination)&&data.nextPageToken){
@@ -101,7 +115,7 @@ export function assessCoverage(sources){
     return {task,candidateRouteCount:candidates.length,distinctListedIds:new Set(candidates.map(m=>m.id)).size,listedProviders:[...new Set(candidates.map(m=>m.provider))],requiredTools:spec.tools,evaluation:spec.evaluation,verifiedExecutableOptions:0,status:"verification-required"};
   });
 }
-export async function discoverRegistry({credentials={},fetcher=fetch,providers=Object.keys(PROVIDERS),maxPages=10}={}){
-  const sources=await Promise.all([...new Set(providers)].map(p=>discoverProvider(p,{credentials,fetcher,maxPages})));
+export async function discoverRegistry({credentials={},workspaces={},fetcher=fetch,providers=Object.keys(PROVIDERS),maxPages=10}={}){
+  const sources=await Promise.all([...new Set(providers)].map(p=>discoverProvider(p,{credentials,workspaces,fetcher,maxPages})));
   return {schema:"model-gateway.independent-registry.v1",checkedAt:new Date().toISOString(),policy:{inference:false,additionalSpendLimit:0,paidFallback:false},sources,coverage:assessCoverage(sources),limitations:["Catalog metadata is not account entitlement, pricing approval, benchmark or inference evidence.","Model IDs are provider-qualified; identical names across providers are not proof of identical weights.","Coverage measures only reported task tags; unknown capabilities require evaluation.","No model is enabled for dispatch by this registry."]};
 }
