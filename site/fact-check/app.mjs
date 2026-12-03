@@ -265,6 +265,23 @@ $("workflow-import").onchange=async()=>{
   $("workflow-template-status").textContent="Template loaded. Review models, conditions and consent before running.";
  }catch(e){$("workflow-template-status").textContent=e.message;}finally{input.value="";}
 };
+// One set of real controls. Keep the fixed mobile toolbar outside the
+// composer scroll container; restore the original desktop DOM on mode/size change.
+const executionRailMedia=matchMedia("(max-width:720px)");
+const executionRail=document.querySelector(".action-row");
+const executionWorkspace=document.querySelector(".workspace");
+const executionComposer=document.querySelector(".composer");
+function measureExecutionRail(){
+ if(executionRail.parentElement===executionWorkspace)document.documentElement.style.setProperty("--mobile-rail-height",Math.ceil(executionRail.getBoundingClientRect().height)+"px");
+ else document.documentElement.style.removeProperty("--mobile-rail-height");
+}
+function syncExecutionRail(){
+ const host=executionRailMedia.matches&&executionWorkspace.dataset.mode==="workflow"?executionWorkspace:executionComposer;
+ if(executionRail.parentElement!==host)host.append(executionRail);
+ measureExecutionRail();
+}
+executionRailMedia.addEventListener("change",syncExecutionRail);
+if(typeof ResizeObserver==="function")new ResizeObserver(measureExecutionRail).observe(executionRail);
 function updateMobileExecution(){
  const status=$("mobile-execution-state");if(!status)return;
  const result=report?.mode==="workflow"?report:null,e=result?.workflow?.execution;
@@ -274,7 +291,7 @@ function setMode(){
  const m=mode(),engineering=MODES.includes(m),local=m==="deliver"||m==="automate";
  $("engineering-settings").hidden=!engineering||m==="workflow";
  $("workflow-settings").hidden=m!=="workflow";
- $("routing-inline").hidden=m!=="workflow";$("inline-workflow").hidden=m!=="workflow";$("workflow-model-strip").hidden=m!=="workflow";$("run-state").hidden=true;document.querySelector(".workspace").dataset.mode=m;revealTab(document.querySelector("input[name=mode]:checked"));$("empty-title").textContent=m==="workflow"?"Planned workflow · not run":"No results yet";
+ $("routing-inline").hidden=m!=="workflow";$("inline-workflow").hidden=m!=="workflow";$("workflow-model-strip").hidden=m!=="workflow";$("run-state").hidden=true;document.querySelector(".workspace").dataset.mode=m;syncExecutionRail();revealTab(document.querySelector("input[name=mode]:checked"));$("empty-title").textContent=m==="workflow"?"Planned workflow · not run":"No results yet";
  if(m==="workflow")renderWorkflow();
  $("share-label").hidden=m!=="develop";
  $("hosted-consent").hidden=local;
