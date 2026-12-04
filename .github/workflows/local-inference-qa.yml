@@ -15,7 +15,7 @@ concurrency:
 jobs:
   actual-inference:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 35
     container:
       image: mcr.microsoft.com/playwright:v1.64.0-noble
       options: --ipc=host
@@ -23,6 +23,7 @@ jobs:
       fail-fast: false
       matrix:
         engine: [chromium, webkit]
+        candidate: [smollm2, qwen-coder]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,6 +40,8 @@ jobs:
           cat /etc/os-release
           node --version
       - name: Build isolated model lab
+        env:
+          GATEWAY_LOCAL_CANDIDATE: ${{ matrix.candidate }}
         run: node scripts/build-local-lab.mjs
       - name: Execute actual browser model with network disabled after install
         env:
@@ -47,7 +50,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: local-inference-evidence-${{ matrix.engine }}
+          name: local-inference-evidence-${{ matrix.candidate }}-${{ matrix.engine }}
           path: local-lab-evidence/
           if-no-files-found: warn
           retention-days: 7
