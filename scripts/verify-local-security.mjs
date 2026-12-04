@@ -13,7 +13,7 @@ const expectedWeight="ecc1a19eece6494e2963cf74f78ace35916e8d0b803168ddd41db00979
 const sha256=b=>createHash("sha256").update(b).digest("hex");
 const sri=b=>"sha512-"+createHash("sha512").update(b).digest("base64");
 const runtimeName=n=>/^(transformers\.min\.js|ort-wasm[^/]+\.(mjs|wasm))$/.test(n);
-const get=async(url)=>{const r=await fetch(url,{signal:AbortSignal.timeout(120000),credentials:"omit"});assert(r.ok,"Source unavailable: "+url);return r;};
+import {fetchEvidence as get} from "./fetch-security-evidence.mjs";
 
 export function verifyRuntime(manifest,assets,upstream){
  const names=[...upstream.keys()].sort();

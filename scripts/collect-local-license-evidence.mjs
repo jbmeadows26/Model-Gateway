@@ -7,7 +7,7 @@ import {execFileSync} from "node:child_process";
 const model="HuggingFaceTB/SmolLM2-135M-Instruct",revision="12fd25f77366fa6b3b4b768ec3050bf629380bac";
 const root="local-license-evidence";
 const digest=b=>createHash("sha256").update(b).digest("hex");
-const get=async url=>{const r=await fetch(url,{signal:AbortSignal.timeout(120000),credentials:"omit"});assert(r.ok,"Unavailable: "+url);return r;};
+import {fetchEvidence as get} from "./fetch-security-evidence.mjs";
 const base="https://huggingface.co/"+model+"/resolve/"+revision+"/";
 await mkdir(root,{recursive:true});
 const card=Buffer.from(await (await get(base+"README.md")).arrayBuffer());
@@ -34,10 +34,32 @@ try{
   const notices=[];
   for(const entry of await readdir(join(dir,"package"),{withFileTypes:true})){
    if(!entry.isFile()||!/^(?:licen[sc]e|notice|third[-_ ]?party|copying)/i.test(entry.name))continue;
-   const b=await readFile(join(dir,"package",entry.name));await writeFile(join(root,slug+"-"+entry.name),b);notices.push({path:entry.name,sha256:digest(b)});
+   const b=await readFile(join(dir,"package",entry.name));await writeFile(join(root,slug+"-"+entry.name),b);notices.push({path:entry.name,sha256:digest(b),source:"verified npm tarball"});
+  }
+  let sourceRevision=null;
+  if(name==="onnxruntime-web"){
+   const repo=typeof reg.repository==="string"?reg.repository:reg.repository?.url;
+   assert.match(repo||"",/^(?:git\+)?https:\/\/github\.com\/microsoft\/onnxruntime(?:\.git)?$/i,"Unexpected upstream repository");
+   const suffix=version.match(/-dev\.\d{8}-([a-f0-9]{7,40})$/i)?.[1];
+   const gitHead=reg.gitHead;
+   if(gitHead)assert.match(gitHead,/^[a-f0-9]{40}$/i);
+   if(suffix&&gitHead)assert(gitHead.startsWith(suffix),"Package source revision mismatch");
+   const ref=gitHead||suffix;
+   assert(ref,"Exact ONNX Runtime source revision unavailable");
+   const commit=await(await get("https://api.github.com/repos/microsoft/onnxruntime/commits/"+ref)).json();
+   assert.match(commit.sha,/^[a-f0-9]{40}$/i);assert(commit.sha.startsWith(ref),"Source revision resolution mismatch");
+   sourceRevision=commit.sha;
+   for(const path of ["LICENSE","ThirdPartyNotices.txt"]){
+    const source="https://raw.githubusercontent.com/microsoft/onnxruntime/"+sourceRevision+"/"+path;
+    const b=Buffer.from(await(await get(source)).arrayBuffer());
+    if(path==="LICENSE"){assert.match(b.toString(),/MIT License/i);assert.match(b.toString(),/Microsoft Corporation/i);}
+    else assert(b.length>1000,"Unexpected upstream third-party notice");
+    await writeFile(join(root,slug+"-upstream-"+path),b);
+    notices.push({path,sha256:digest(b),source});
+   }
   }
   assert(notices.some(x=>/^licen[sc]e/i.test(x.path)),"Missing package license: "+name);
-  records.push({name,version,license:expectedLicense,integrity:reg.dist.integrity,notices,dependencies:pkg.dependencies||{}});
+  records.push({name,version,license:expectedLicense,integrity:reg.dist.integrity,sourceRevision,notices,dependencies:pkg.dependencies||{}});
   return pkg;
  }
  const transformers=await collect("@huggingface/transformers","3.8.1","Apache-2.0");
