@@ -1,8 +1,9 @@
 import {chromium,webkit} from "playwright";
 import {createServer} from "node:http";
-import {readFile,stat,mkdir,writeFile} from "node:fs/promises";
+import {readFile,stat,mkdir,writeFile,mkdtemp,rm} from "node:fs/promises";
 import {resolve,extname,sep} from "node:path";
 import assert from "node:assert/strict";
+import {tmpdir,cpus,totalmem,platform,arch} from "node:os";
 const root=resolve(".local-lab-build");
 const candidate=process.env.GATEWAY_LOCAL_CANDIDATE||"smollm2",reasoning=candidate==="deepseek-reasoning";
 const installTimeout=reasoning?600000:300000,inferenceTimeout=reasoning?600000:180000;
@@ -23,7 +24,8 @@ const server=createServer(async(req,res)=>{
 await new Promise(r=>server.listen(0,"127.0.0.1",r));
 const origin="http://127.0.0.1:"+server.address().port,engine=process.env.LOCAL_QA_ENGINE==="webkit"?"webkit":"chromium";
 const browser=await (engine==="webkit"?webkit:chromium).launch();
-let page;const diagnostics=[];
+let page,persistent,profile,storageEvidence;const diagnostics=[];
+const reference={cpu:cpus()[0]?.model,logicalCpus:cpus().length,memoryBytes:totalmem(),os:platform(),arch:arch(),browserVersion:browser.version(),profile:reasoning?"persistent":"ephemeral",physicalDevice:false};
 async function reloadControls(){
  const results=[];
  for(const mode of ["online","offline-no-worker","offline-cache-worker"]){
@@ -47,7 +49,9 @@ async function reloadControls(){
 
 try{
  await reloadControls();
- const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+ const opts={viewport:{width:390,height:844},isMobile:true,hasTouch:true};
+ if(reasoning){profile=await mkdtemp(resolve(tmpdir(),"eg-deepseek-profile-"));persistent=await (engine==="webkit"?webkit:chromium).launchPersistentContext(profile,opts);}
+ const context=persistent??await browser.newContext(opts);
  page=await context.newPage();const outbound=[];
  page.on("console",m=>diagnostics.push({type:m.type(),message:m.text().slice(0,500)}));
  page.on("pageerror",e=>diagnostics.push({type:"pageerror",message:e.message}));
@@ -58,7 +62,18 @@ try{
  assert(await page.locator("#install").isDisabled());
  await page.locator("#consent").check();await page.locator("#install").click();
  await page.waitForFunction(()=>{const s=document.querySelector("#status").textContent;return s==="Download verified. Ready for local execution."||(document.querySelector("#cancel").disabled&&!s.startsWith("Downloading "));},{},{timeout:installTimeout});
+ storageEvidence=JSON.parse(await page.locator("#status").getAttribute("data-storage-evidence")??"null");
  assert.equal(await page.locator("#status").innerText(),"Download verified. Ready for local execution.");
+ const installEvidence=JSON.parse(await page.locator("#status").getAttribute("data-install-evidence"));
+ if(reasoning){
+  assert.equal(installEvidence.model,"onnx-community/DeepSeek-R1-Distill-Qwen-1.5B-ONNX");
+  assert.equal(installEvidence.revision,"90c5edf28c2538b20f85a3c83e6413810b7579ee");
+  assert.equal(installEvidence.files.length,6);
+  const weight=installEvidence.files.find(f=>f.path==="onnx/model_quantized.onnx");
+  assert.equal(weight.hash,"15dd5ad2182a32e1bdffa4e2855d535ca5fd0d60b6ece5e673d104d10f8038af");
+  assert.equal(weight.size,1845367473);
+  for(const f of installEvidence.files)assert.equal(f.sourceUrl,"https://huggingface.co/"+installEvidence.model+"/resolve/"+installEvidence.revision+"/"+f.path);
+ }
  const chunkEvidence=await page.evaluate(async()=>{
   const manifest=await (await fetch("./manifest.json")).json(),weight=manifest.files.find(f=>f.path.endsWith(".onnx"));
   const cacheName=(await caches.keys()).find(x=>x.startsWith("eg-local-model-v1-"));
@@ -72,10 +87,11 @@ try{
  assert.equal(chunkEvidence.storedChunks,chunkEvidence.count);
  privatePhase=true;await context.setOffline(true);
  const answers=[];
+ async function metrics(){const m=JSON.parse(await page.locator("#answer").getAttribute("data-performance")??"null");if(reasoning){assert(m&&Number.isFinite(m.ttftMs)&&m.ttftMs>0&&m.generatedTokens>0&&Number.isFinite(m.totalMs));if(m.generatedTokens>1)assert(Number.isFinite(m.decodeTokensPerSecond)&&m.decodeTokensPerSecond>0);}return m;}
  for(const prompt of reasoning?["A box has 3 red balls and 2 blue balls. How many balls are in the box? Give the final number."]:["Reply with the word hello.","Name one color."]){
   await page.locator("#prompt").fill(prompt);await page.locator("#run").click();
   await page.getByText("Local response received; quality not certified.",{exact:true}).waitFor({timeout:inferenceTimeout});
-  const answer=(await page.locator("#answer").innerText()).trim();assert(answer);answers.push({prompt,answer});
+  const answer=(await page.locator("#answer").innerText()).trim();assert(answer);answers.push({prompt,answer,performance:await metrics()});
  }
  assert.deepEqual(outbound,[]);
  await page.reload();await page.getByText("Model stored on this device.",{exact:true}).waitFor({timeout:30000});
@@ -84,21 +100,21 @@ try{
  await page.locator("#prompt").fill(reloadPrompt);await page.locator("#run").click();
  await page.getByText("Local response received; quality not certified.",{exact:true}).waitFor({timeout:inferenceTimeout});
  const reloadAnswer=(await page.locator("#answer").innerText()).trim();assert(reloadAnswer);
- answers.push({prompt:reloadPrompt,answer:reloadAnswer,afterOfflineReload:true});
+ answers.push({prompt:reloadPrompt,answer:reloadAnswer,performance:await metrics(),afterOfflineReload:true});
  assert.deepEqual(outbound,[]);
  await page.locator("#remove").click();await page.getByText("Model removed.",{exact:true}).waitFor();
  assert(await page.locator("#run").isDisabled());
  assert.equal(await page.evaluate(async()=>(await caches.keys()).filter(x=>x.startsWith("eg-local-model-v1-")).length),0);
  await mkdir("local-lab-evidence",{recursive:true});
- await writeFile("local-lab-evidence/"+engine+".json",JSON.stringify({engine,viewport:"390x844 emulation",candidate,actualModelOutputs:answers,reasoningFixtureEvidence:reasoning?{expectedAnswers:[5,8],rawOutputsRecorded:true,qualityCertified:false}:null,chunkEvidence,offline:true,externalRequests:outbound,realPhone:false,sha:process.env.GITHUB_SHA??null},null,2));
+ await writeFile("local-lab-evidence/"+engine+".json",JSON.stringify({engine,viewport:"390x844 emulation",candidate,reference,storageEvidence,installEvidence,actualModelOutputs:answers,reasoningFixtureEvidence:reasoning?{expectedAnswers:[5,8],rawOutputsRecorded:true,qualityCertified:false}:null,chunkEvidence,offline:true,externalRequests:outbound,realPhone:false,sha:process.env.GITHUB_SHA??null},null,2));
  await page.screenshot({path:"local-lab-evidence/"+engine+".png"});
  console.log("Actual offline browser model output recorded; not physical-device certification.");
  }catch(error){
  await mkdir("local-lab-evidence",{recursive:true});
  const status=await page?.locator("#status").innerText({timeout:3000}).catch(()=>null);
- const evidence={engine,status,diagnostics:diagnostics.slice(-100),error:String(error),sha:process.env.GITHUB_SHA??null};
+ const evidence={engine,candidate,reference,storageEvidence,status,diagnostics:diagnostics.slice(-100),error:String(error),sha:process.env.GITHUB_SHA??null};
  console.error(JSON.stringify(evidence));
  await writeFile("local-lab-evidence/"+engine+"-failure.json",JSON.stringify(evidence,null,2));
  await page?.screenshot({path:"local-lab-evidence/"+engine+"-failure.png",timeout:5000}).catch(()=>{});
  throw error;
-}finally{await browser.close();server.close();}
+}finally{await persistent?.close();await browser.close();if(profile)await rm(profile,{recursive:true,force:true});server.close();}

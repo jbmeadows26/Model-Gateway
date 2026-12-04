@@ -23,7 +23,13 @@ jobs:
       fail-fast: false
       matrix:
         engine: [chromium, webkit]
-        candidate: [smollm2, qwen-coder, deepseek-reasoning]
+        candidate: [smollm2, qwen-coder]
+        include:
+          - engine: chromium
+            candidate: deepseek-reasoning
+          - engine: webkit
+            candidate: deepseek-reasoning
+            full_only: true
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,16 +46,21 @@ jobs:
           cat /etc/os-release
           node --version
       - name: Build isolated model lab
+        if: ${{ !matrix.full_only || github.event_name == 'workflow_dispatch' }}
+        timeout-minutes: 5
         env:
+          GATEWAY_DEEPSEEK_EVALUATION_ONLY: 'true'
           GATEWAY_LOCAL_CANDIDATE: ${{ matrix.candidate }}
         run: node scripts/build-local-lab.mjs
       - name: Execute actual browser model with network disabled after install
+        if: ${{ !matrix.full_only || github.event_name == 'workflow_dispatch' }}
+        timeout-minutes: 30
         env:
           LOCAL_QA_ENGINE: ${{ matrix.engine }}
           GATEWAY_LOCAL_CANDIDATE: ${{ matrix.candidate }}
         run: node tests/local-lab.browser.mjs
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ always() && (!matrix.full_only || github.event_name == 'workflow_dispatch') }}
         with:
           name: local-inference-evidence-${{ matrix.candidate }}-${{ matrix.engine }}
           path: local-lab-evidence/

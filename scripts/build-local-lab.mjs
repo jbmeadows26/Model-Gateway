@@ -7,12 +7,17 @@ import assert from "node:assert/strict";
 const candidate=process.env.GATEWAY_LOCAL_CANDIDATE||"smollm2";
 assert(["smollm2","qwen-coder","deepseek-reasoning"].includes(candidate),"Unknown isolated model candidate");
 const coding=candidate==="qwen-coder",reasoning=candidate==="deepseek-reasoning";
+if(reasoning)assert.equal(process.env.GATEWAY_DEEPSEEK_EVALUATION_ONLY,"true","DeepSeek redistribution is blocked; local evaluation only");
 const model=reasoning?"onnx-community/DeepSeek-R1-Distill-Qwen-1.5B-ONNX":coding?"onnx-community/Qwen2.5-Coder-0.5B-Instruct":"HuggingFaceTB/SmolLM2-135M-Instruct";
 const revision=reasoning?"90c5edf28c2538b20f85a3c83e6413810b7579ee":coding?"604bb1988ff789d5024d589c63cf9ae81c0c8ab5":"12fd25f77366fa6b3b4b768ec3050bf629380bac",runtime="3.8.1";
 const weightHash=reasoning?"15dd5ad2182a32e1bdffa4e2855d535ca5fd0d60b6ece5e673d104d10f8038af":coding?"cb62cac8484892079798a70b791d9f1b178735e0456e904011cce52ecd3c8787":"ecc1a19eece6494e2963cf74f78ace35916e8d0b803168ddd41db00979f18e39";
 const names=["config.json","generation_config.json","tokenizer.json","tokenizer_config.json","special_tokens_map.json","onnx/model_quantized.onnx"];
 const out=resolve(".local-lab-build"),temp=mkdtempSync(join(tmpdir(),"eg-local-runtime-"));
 try{
+ if(reasoning){
+  const identity=await fetch("https://huggingface.co/api/models/"+model+"/revision/"+revision,{signal:AbortSignal.timeout(30000)});assert(identity.ok,"Exact revision unavailable");
+  const metadata=await identity.json();assert.equal(metadata.id,model);assert.equal(metadata.sha,revision);
+ }
  const response=await fetch("https://huggingface.co/api/models/"+model+"/tree/"+revision+"?recursive=true&expand=false",{signal:AbortSignal.timeout(30000)});
  if(!response.ok)throw Error("Pinned model metadata unavailable");
  const tree=await response.json();assert(Array.isArray(tree));
@@ -54,10 +59,11 @@ try{
   for(const name of ["lab.mjs","worker.mjs","sw.js","index.html"]){
    const target=join(out,name);
    const source=readFileSync(target,"utf8").replaceAll("HuggingFaceTB/SmolLM2-135M-Instruct",model).replaceAll("12fd25f77366fa6b3b4b768ec3050bf629380bac",revision).replaceAll("eg-local-model-v1-smollm2","eg-local-model-v1-"+candidate).replaceAll("eg-local-shell-v1","eg-local-shell-v1-"+candidate).replaceAll("SmolLM2 135M Instruct · lightweight",reasoning?"DeepSeek R1 Distill Qwen 1.5B · high-memory experimental":"Qwen 2.5 Coder 0.5B · experimental").replaceAll('value="smollm2"','value="'+candidate+'"');
-   const adapted=reasoning?source.replaceAll("Apache-2.0 · ","Upstream MIT; conversion review pending · ").replaceAll("max_new_tokens:48","max_new_tokens:96"):source;
+   let adapted=reasoning?source.replaceAll("Apache-2.0 · ","Upstream MIT; redistribution BLOCKED · ").replaceAll("max_new_tokens:48","max_new_tokens:96"):source;
+   if(reasoning&&name==="lab.mjs")adapted=adapted.replace('async function init(){','async function init(){\n if(!["127.0.0.1","localhost","[::1]"].includes(location.hostname))throw Error("DeepSeek redistribution blocked: local evaluation only.");');
    writeFileSync(target,adapted);
   }
  }
- writeFileSync(join(out,"manifest.json"),JSON.stringify({model,revision,runtime,license:reasoning?"MIT (upstream; conversion review pending)":"Apache-2.0",candidate,productionApproved:false,runtimeIntegrity:integrity,files,runtimeFiles},null,2));
+ writeFileSync(join(out,"manifest.json"),JSON.stringify({model,revision,runtime,license:reasoning?"MIT (upstream; conversion review pending)":"Apache-2.0",candidate,productionApproved:false,redistributionApproved:false,distributionMode:reasoning?"localhost-direct-upstream-evaluation-only":"isolated-evaluation",runtimeIntegrity:integrity,files,runtimeFiles},null,2));
  console.log("Isolated browser candidate built; artifact review and actual inference still required.");
 }finally{rmSync(temp,{recursive:true,force:true});}

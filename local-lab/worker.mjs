@@ -1,5 +1,5 @@
 import './model-cache.js';
-import {env,pipeline} from "./vendor/transformers.min.js";
+import {env,pipeline,TextStreamer} from "./vendor/transformers.min.js";
 env.allowRemoteModels=false;
 env.allowLocalModels=true;
 env.localModelPath=new URL("./models/",import.meta.url).href;
@@ -39,14 +39,21 @@ self.onmessage=async({data})=>{
  try{
   if(env.version!=="3.8.1"||typeof data?.prompt!=="string"||!data.prompt.trim()||data.prompt.length>2000)throw Error("Unsupported runtime or prompt.");
   self.postMessage({type:"progress",message:"Initializing private CPU/WASM model…"});
+  const started=performance.now();
   await prepareRuntime();
   pipe=await pipeline("text-generation","HuggingFaceTB/SmolLM2-135M-Instruct",{device:"wasm",dtype:"q8",local_files_only:true});
   self.postMessage({type:"progress",message:"Generating locally…"});
-  const out=await pipe([{role:"user",content:data.prompt}],{max_new_tokens:48,do_sample:false,return_full_text:false});
+  const generationStarted=performance.now();let first=null,last=null,tokens=0;
+  const streamer=new TextStreamer(pipe.tokenizer,{skip_prompt:true,callback_function:()=>{},token_callback_function:ids=>{
+   const now=performance.now();if(first===null)first=now;last=now;tokens+=ids.length;
+  }});
+  const out=await pipe([{role:"user",content:data.prompt}],{max_new_tokens:48,do_sample:false,return_full_text:false,streamer});
+  const elapsed=performance.now()-started;
+  const metrics={loadMs:generationStarted-started,ttftMs:first===null?null:first-started,generationTtftMs:first===null?null:first-generationStarted,generatedTokens:tokens,decodeTokensPerSecond:tokens>1&&last>first?(tokens-1)*1000/(last-first):null,totalMs:elapsed};
   const raw=out?.[0]?.generated_text;
   const answer=typeof raw==="string"?raw:Array.isArray(raw)&&raw.at(-1)?.role==="assistant"?raw.at(-1).content:null;
   if(typeof answer!=="string"||!answer.trim())throw Error("No local response.");
-  self.postMessage({type:"result",answer});
+  self.postMessage({type:"result",answer,performance:metrics});
  }catch(e){self.postMessage({type:"error",message:String(e.message||e).slice(0,240)});}
  finally{await pipe?.dispose?.();running=false;}
 };
