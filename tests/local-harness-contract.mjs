@@ -63,10 +63,10 @@ export function compactQuestion(fixture){return fixture.question+DEEPSEEK_FORMAT
 export function scoreCompactFixture(fixture,output){
  const raw=typeof output?.output==='string'?output.output.trim():'';
  // The exact native GGUF prompt already ends in <think>\\n. The response must close that marker once; no additional markers are allowed.
- const markers=raw.match(/<\\/?think>/gi)??[];
+ const markers=raw.match(/<\/?think>/gi)??[];
  const reasoningClosed=markers.length===1&&markers[0].toLowerCase()==='</think>';
  const visible=reasoningClosed?raw.slice(raw.toLowerCase().indexOf('</think>')+8):'';
- const final=visible.trim().match(/(?:^|\\n)FINAL:\\s*(-?\\d+)\\s*$/i);
+ const final=visible.trim().match(/(?:^|\n)FINAL:\s*(-?\d+)\s*$/i);
  const parsedFinal=final?Number(final[1]):null;
  const termination=checkTermination(output);
  const budgetValid=output?.tokenBudget===256&&Number.isSafeInteger(output.sampledTokens)&&output.sampledTokens>0&&output.sampledTokens<256&&output.sampledTokens===output.generatedTokens+1&&output.tokenLimitReached===false;
