@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'scripts/verify-local-security.mjs'
+      - 'tests/local-cache-integrity.mjs'
       - 'scripts/build-local-lab.mjs'
       - 'local-lab/**'
       - '.github/workflows/local-security-gate.yml'
@@ -25,7 +26,9 @@ jobs:
         with:
           node-version: '24'
       - name: Negative integrity regressions
-        run: node scripts/verify-local-security.mjs --self-test
+        run: |
+          node scripts/verify-local-security.mjs --self-test
+          node tests/local-cache-integrity.mjs
       - name: Build exact browser lab
         run: node scripts/build-local-lab.mjs
       - name: Validate against publisher artifacts

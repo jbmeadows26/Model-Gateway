@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {verifiedArtifact} from '../local-lab/security-integrity.mjs';
+const bytes = Buffer.from('trusted');
+const metadata = {size: bytes.length, kind: 'sha256', hash: createHash('sha256').update(bytes).digest('hex')};
+assert.equal(await (await verifiedArtifact(new Response(bytes), metadata)).text(), 'trusted');
+await assert.rejects(verifiedArtifact(new Response('changed'), metadata), /digest mismatch/);
+await assert.rejects(verifiedArtifact(new Response('short'), metadata), /size mismatch/);
+await assert.rejects(verifiedArtifact(undefined, metadata), /Missing/);
+await assert.rejects(verifiedArtifact(new Response(bytes, {status: 404}), metadata), /Missing/);
+await assert.rejects(verifiedArtifact(new Response(bytes), {...metadata, hash: 'not-a-hash'}), /Invalid/);
+const git = {...metadata, kind: 'git-sha1', hash: createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex')};
+assert.equal(await (await verifiedArtifact(new Response(bytes), git)).text(), 'trusted');
+console.log('7 cache-integrity assertions passed');
