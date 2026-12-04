@@ -112,7 +112,7 @@ jobs:
           import { createHash } from 'node:crypto';
           import { readdirSync, readFileSync, lstatSync, mkdirSync, copyFileSync, writeFileSync } from 'node:fs';
           const root='site/fact-check', out='public-release';
-          const expected=['app.mjs','engine.mjs','index.html','orchestrator.mjs','style.css'];
+          const expected=['app.mjs','engine.mjs','index.html','local-executor.mjs','orchestrator.mjs','style.css'];
           assert.deepEqual(readdirSync(root).sort(), expected);
           const manifest=JSON.parse(readFileSync('upstream-release.json','utf8'));
           assert.deepEqual(Object.keys(manifest.assets).sort(),expected);
