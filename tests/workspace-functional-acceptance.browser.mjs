@@ -118,6 +118,25 @@ try {
  });
  await execute('Name one planet.');
  record('successful-run-after-failed-task');
+ // The next acceptance gate checks the main workspace's actual result/export contract.
+ // Preserve independent lifecycle evidence even if the unified-report gate fails.
+ try {
+  const actual=evidence.outputs.at(-1);
+  const standard=page.locator('#results');
+  assert(await standard.isVisible(),'Unified workspace results are not visible after real local inference.');
+  assert((await standard.innerText()).includes(actual.answer),'Unified workspace results do not contain the observed real worker answer.');
+  record('unified-real-execution-results');
+  const exportButton=page.locator('#export');
+  assert(await exportButton.isEnabled(),'Main workspace export is disabled after genuine local inference.');
+  const [download]=await Promise.all([page.waitForEvent('download',{timeout:15000}),exportButton.click()]);
+  const data=JSON.parse(await readFile(await download.path(),'utf8'));
+  assert.equal(data.prompt,actual.task,'Exported report prompt does not match the actual submitted task.');
+  assert(data.answers?.some(a=>a.answer===actual.answer&&a.status==='answered'),'Export does not include the actual successful local model answer.');
+  record('actual-execution-results-export');
+ } catch(e) {
+  evidence.checks.push({name:'unified-results-and-export',passed:false,error:String(e)});
+ }
+
  assert(!requests.slice(baseline).some(r=>r.method!=='GET'||r.path.includes('/infer')));
  assert.deepEqual(external,[]);
  record('no-hosted-inference-requests');
@@ -134,6 +153,7 @@ try {
  await page.waitForFunction(()=>document.querySelector('#private-model-result')?.dataset.state==='error',null,{timeout:30000});
  assert.equal(await result.textContent(),'Install the private model first.');
  record('workspace-rejects-removed-model');
+ assert(evidence.checks.every(c=>c.passed),'One or more required acceptance checks failed. See independent evidence checks.');
  evidence.passed=true;
 } catch(e){evidence.passed=false;evidence.failure=String(e);throw e;}
 finally{
