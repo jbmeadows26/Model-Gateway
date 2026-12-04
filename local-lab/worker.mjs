@@ -15,19 +15,20 @@ env.customCache={
  },
  async put(){throw Error("Runtime cannot modify verified model cache.");}
 };
-// Materialize the cached runtime assets as worker-local blob URLs.
-// This avoids WebKit's failed offline dynamic module and WASM requests.
+// Preload the exact same-origin ONNX module before offline execution.
+// WASM bytes are read directly from the installed shell cache.
+const runtimeModule=new URL("./vendor/ort-wasm-simd-threaded.jsep.mjs",import.meta.url).href;
+const runtimeReady=import(runtimeModule).then(()=>true,()=>false);
 let runtimeAssets;
 async function prepareRuntime(){
  if(runtimeAssets)return;
+ if(!await runtimeReady)throw Error("ONNX module preload failed.");
  const cache=await caches.open("eg-local-shell-v1");
- const base=new URL("./vendor/",import.meta.url);
- const paths=["ort-wasm-simd-threaded.jsep.mjs","ort-wasm-simd-threaded.jsep.wasm"];
- const responses=await Promise.all(paths.map(p=>cache.match(new URL(p,base).href)));
- if(responses.some(r=>!r))throw Error("Cached ONNX runtime assets missing.");
- const urls=await Promise.all(responses.map(async(r,i)=>URL.createObjectURL(new Blob([await r.arrayBuffer()],{type:i===0?"text/javascript":"application/wasm"}))));
- runtimeAssets={mjs:urls[0],wasm:urls[1]};
- env.backends.onnx.wasm.wasmPaths=runtimeAssets;
+ const response=await cache.match(new URL("./vendor/ort-wasm-simd-threaded.jsep.wasm",import.meta.url).href);
+ if(!response)throw Error("Cached ONNX WASM missing.");
+ env.backends.onnx.wasm.wasmPaths={mjs:runtimeModule};
+ env.backends.onnx.wasm.wasmBinary=await response.arrayBuffer();
+ runtimeAssets=true;
 }
 env.backends.onnx.wasm.numThreads=1;
 let running=false;
