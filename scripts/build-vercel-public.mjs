@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -42,3 +42,59 @@ function compare(source, target) {
 }
 compare(workspace, output);
 console.log('Marketing export staged at /; workspace at /workspace, original workspace assets byte-identical.');
+
+// Explicit opt-in for isolated integration previews only; production remains unchanged.
+if (process.env.GATEWAY_LOCAL_LAB_PREVIEW === '1') {
+  execFileSync(process.execPath, [path.join(root, 'scripts/build-local-lab.mjs')], {cwd:root, env, stdio:'inherit'});
+  const target=path.join(output,'local-lab');
+  assert(!existsSync(target),'Local lab asset collision');
+  cpSync(path.join(root,'.local-lab-build'),target,{recursive:true,force:false,errorOnExist:true});
+  assert(existsSync(path.join(target,'manifest.json')),'Local runtime manifest missing');
+  const entry=path.join(output,'workspace.html');
+  const workspaceHtml=readFileSync(entry,'utf8');
+  const anchor='<p id="workspace-subtitle"';
+  assert(workspaceHtml.includes(anchor),'Workspace integration anchor missing');
+  writeFileSync(entry,workspaceHtml.replace(anchor,'<p class="note"><a href="/local-lab/">Install or manage private on-device AI</a></p>'+anchor));
+  const bridge=path.join(output,'local-workspace.mjs');
+  writeFileSync(bridge,`const button=document.createElement("button");
+button.type="button";button.id="private-model-run";button.textContent="Run installed private model";
+const prompt=document.getElementById("prompt");
+const result=document.createElement("pre");result.id="private-model-result";result.dataset.state="idle";result.setAttribute("aria-live","polite");
+const cancel=document.createElement("button");cancel.type="button";cancel.id="private-model-cancel";cancel.textContent="Cancel private run";cancel.disabled=true;
+let worker,sequence=0;
+button.onclick=async()=>{
+ if(worker||button.disabled)return;
+ const task=prompt.value.trim();if(!task||task.length>2000){result.textContent="Enter a task of 1–2000 characters.";return;}
+ button.disabled=true;cancel.disabled=false;const run=++sequence;result.dataset.state="verifying";result.textContent="Verifying installed model…";
+ try{
+ const response=await (await caches.open("eg-local-shell-v1")).match(new URL("/local-lab/manifest.json",location.origin).href);
+ if(!response?.ok)throw Error("Install the private model first.");
+ const m=await response.json();
+ if(m.model!=="HuggingFaceTB/SmolLM2-135M-Instruct"||m.revision!=="12fd25f77366fa6b3b4b768ec3050bf629380bac"||m.runtime!=="3.8.1"||m.files.length!==6)throw Error("Unexpected private runtime manifest.");
+ const cache=await caches.open("eg-local-model-v1-smollm2");
+ for(const f of m.files){
+ if(run!==sequence)return;
+ const entry=await cache.match(new URL("/local-lab/models/"+m.model+"/"+f.path,location.origin).href);
+ if(!entry)throw Error("Install the private model first.");
+ const bytes=await entry.arrayBuffer();
+ const data=f.kind==="git-sha1"?await new Blob([new TextEncoder().encode("blob "+bytes.byteLength+"\\0"),bytes]).arrayBuffer():bytes;
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest(f.kind==="git-sha1"?"SHA-1":"SHA-256",data)),b=>b.toString(16).padStart(2,"0")).join("");
+ if(bytes.byteLength!==f.size||hash!==f.hash)throw Error("Stored model integrity failed. Reinstall it.");
+ }
+ if(run!==sequence)return;
+ worker=new Worker("/local-lab/worker.mjs",{type:"module"});
+ cancel.disabled=false;
+ const finish=()=>{worker?.terminate();worker=null;button.disabled=false;cancel.disabled=true;};
+ worker.onmessage=({data})=>{if(run!==sequence)return;result.dataset.state=data.type==="result"?"complete":data.type==="progress"?"running":"error";result.textContent=data.type==="result"?data.answer:data.message||"Private execution failed.";if(data.type!=="progress")finish();};
+ worker.onerror=()=>{if(run!==sequence)return;result.dataset.state="error";result.textContent="Private runtime failed.";finish();};
+ result.dataset.state="running";result.textContent="Running on device…";worker.postMessage({prompt:task});
+ }catch(e){if(run!==sequence)return;result.dataset.state="error";result.textContent=e.message;worker?.terminate();worker=null;button.disabled=false;cancel.disabled=true;}
+};
+cancel.onclick=()=>{sequence++;worker?.terminate();worker=null;button.disabled=false;cancel.disabled=true;result.dataset.state="cancelled";result.textContent="Private execution cancelled.";};
+document.getElementById("prompt").after(button,cancel,result);
+`);
+  const previewHtml=readFileSync(entry,'utf8');
+  assert(previewHtml.includes('</body>'),'Workspace script anchor missing');
+  writeFileSync(entry,previewHtml.replace('</body>','<script type="module" src="/local-workspace.mjs"></script></body>'));
+  console.log('Isolated local model lab staged at /local-lab/; no hosted inference activation.');
+}
