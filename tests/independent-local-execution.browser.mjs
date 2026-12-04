@@ -43,12 +43,13 @@ try{
  context.on('request',req=>{if(privatePhase&&!own.has(new URL(req.url()).origin)&&!req.url().startsWith('blob:'))evidence.externalRequests.push(req.url().split('?')[0]);});
  await context.addInitScript(()=>{
   window.__localRuns=[];
-  const post=Worker.prototype.postMessage,observed=new WeakSet();
+  const post=Worker.prototype.postMessage;
   Worker.prototype.postMessage=function(data,...args){
-   if(typeof data?.prompt==='string'&&!observed.has(this)){
-    observed.add(this);
+   if(typeof data?.prompt==='string'){
     const run={prompt:data.prompt,started:Date.now(),terminal:null};window.__localRuns.push(run);
-    this.addEventListener('message',e=>{if(['result','error'].includes(e.data?.type)&&!run.terminal){run.ended=Date.now();run.terminal=e.data;}});
+    const worker=this;
+    const observe=e=>{if(['result','error'].includes(e.data?.type)){run.ended=Date.now();run.terminal=e.data;worker.removeEventListener('message',observe);}};
+    worker.addEventListener('message',observe);
    }
    return Reflect.apply(post,this,[data,...args]);
   };
