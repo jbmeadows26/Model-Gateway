@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const marketing = path.join(root, 'marketing');
@@ -62,6 +63,8 @@ const prompt=document.getElementById("prompt");
 const result=document.createElement("pre");result.id="private-model-result";result.dataset.state="idle";result.setAttribute("aria-live","polite");
 const cancel=document.createElement("button");cancel.type="button";cancel.id="private-model-cancel";cancel.textContent="Cancel private run";cancel.disabled=true;
 let worker,sequence=0;
+// Preview-only service worker; caches public shell assets, never account or API responses.
+if(navigator.onLine!==false&&navigator.serviceWorker)navigator.serviceWorker.register("/workspace-offline-sw.js",{scope:"/"}).catch(error=>console.warn("Offline workspace preparation failed",error));
 button.onclick=async()=>{
  if(worker||button.disabled)return;
  const task=prompt.value.trim();if(!task||task.length>2000){result.textContent="Enter a task of 1–2000 characters.";return;}
@@ -96,5 +99,37 @@ document.getElementById("prompt").after(button,cancel,result);
   const previewHtml=readFileSync(entry,'utf8');
   assert(previewHtml.includes('</body>'),'Workspace script anchor missing');
   writeFileSync(entry,previewHtml.replace('</body>','<script type="module" src="/local-workspace.mjs"></script></body>'));
+  // Cache only the explicitly enumerated public workspace shell; no user data, API responses or marketing pages.
+  const assets=['/workspace','/style.css?v=elephant-14','/app.mjs?v=elephant-marketing-entry-1','/engine.mjs','/orchestrator.mjs','/local-workspace.mjs'];
+  const manifest=JSON.parse(readFileSync(path.join(target,'manifest.json'),'utf8'));
+  const labAssets=['worker.mjs','manifest.json',...manifest.runtimeFiles].map(f=>'/local-lab/'+f);
+  const hash=createHash('sha256');
+  for(const url of [...assets,...labAssets]) {
+    const file=url==='/workspace'?'workspace.html':url.slice(1).split('?')[0];
+    hash.update(url);hash.update(readFileSync(path.join(output,file)));
+  }
+  const revision=hash.digest('hex').slice(0,24);
+  writeFileSync(path.join(output,'workspace-offline-sw.js'),`const cacheName="eg-workspace-shell-${revision}";
+const workspaceAssets=new Set(${JSON.stringify(assets)}),labAssets=new Set(${JSON.stringify(labAssets)});
+const key=u=>u.pathname+u.search;
+self.addEventListener("install",event=>event.waitUntil((async()=>{
+ const cache=await caches.open(cacheName);
+ await cache.addAll([...workspaceAssets].map(p=>new Request(p,{cache:"reload",credentials:"omit"})));
+ await self.skipWaiting();
+})()));
+self.addEventListener("activate",event=>event.waitUntil((async()=>{
+ await Promise.all((await caches.keys()).filter(name=>name.startsWith("eg-workspace-shell-")&&name!==cacheName).map(name=>caches.delete(name)));
+ await self.clients.claim();
+})()));
+self.addEventListener("fetch",event=>{
+ const req=event.request,u=new URL(req.url);
+ if(req.method!=="GET"||u.origin!==self.location.origin)return;
+ if(workspaceAssets.has(key(u))){
+  event.respondWith((async()=>await (await caches.open(cacheName)).match(u.href)||fetch(req))());return;
+ }
+ // The lab installs and validates its own runtime; share only exact public runtime asset URLs.
+ if(labAssets.has(key(u)))event.respondWith((async()=>await (await caches.open("eg-local-shell-v1")).match(u.href)||fetch(req))());
+});
+`);
   console.log('Isolated local model lab staged at /local-lab/; no hosted inference activation.');
 }
