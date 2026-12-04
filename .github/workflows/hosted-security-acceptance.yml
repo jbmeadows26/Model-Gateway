@@ -1,0 +1,35 @@
+name: Hosted security acceptance
+on:
+  pull_request:
+    paths:
+      - 'backend/**'
+      - 'tests/hosted-security-acceptance.test.mjs'
+      - 'tests/direct-execution.test.mjs'
+      - 'tests/hosted-workflow.test.mjs'
+      - '.github/workflows/hosted-security-acceptance.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  negative-security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Run service-boundary and workflow regressions with synthetic transport
+        run: |
+          set -o pipefail
+          mkdir -p hosted-security-evidence
+          node --test tests/hosted-security-acceptance.test.mjs tests/direct-execution.test.mjs tests/hosted-workflow.test.mjs | tee hosted-security-evidence/test-results.tap
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hosted-security-acceptance
+          path: hosted-security-evidence/
+          if-no-files-found: error
