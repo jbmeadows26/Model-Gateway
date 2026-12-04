@@ -1,17 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "buildCommand": "node --check backend/gateway.mjs && node --check backend/neon-store.mjs && node scripts/build-vercel-public.mjs",
+  "buildCommand": "node scripts/build-testing-alpha.mjs",
   "outputDirectory": "vercel-public",
-  "regions": [
-    "iad1"
-  ],
-  "functions": {
-    "api/gateway/[...path].mjs": {
-      "maxDuration": 60
-    },
-    "api/gateway/dispatch.mjs": {
-      "maxDuration": 60
+  "git": {
+    "deploymentEnabled": {
+      "**": false
     }
   },
   "headers": [
@@ -29,113 +23,47 @@
         {
           "key": "X-Frame-Options",
           "value": "DENY"
+        },
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
+      "source": "/local-lab/worker.mjs",
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'self' blob:"
+        }
+      ]
+    },
+    {
+      "source": "/local-coder/worker.mjs",
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'self' blob:"
         }
       ]
     }
   ],
-  "git": {
-    "deploymentEnabled": {
-      "**": false,
-      "main": true
-    }
-  },
   "rewrites": [
     {
       "source": "/workspace",
       "destination": "/workspace.html"
     },
     {
-      "source": "/api/gateway/native/models",
-      "destination": "/api/gateway/dispatch?__gw_native=models"
+      "source": "/local-lab/",
+      "destination": "/local-lab/index.html"
     },
     {
-      "source": "/api/gateway/native/infer",
-      "destination": "/api/gateway/dispatch?__gw_native=infer"
-    },
-    {
-      "source": "/api/gateway/native/access",
-      "destination": "/api/gateway/dispatch?__gw_native=access"
-    },
-    {
-      "source": "/api/gateway/native/account",
-      "destination": "/api/gateway/dispatch?__gw_native=account"
-    },
-    {
-      "source": "/api/gateway/native/media",
-      "destination": "/api/gateway/dispatch?__gw_native=media"
-    },
-    {
-      "source": "/api/gateway/native/media/start",
-      "destination": "/api/gateway/dispatch?__gw_native=media%2Fstart"
-    },
-    {
-      "source": "/api/gateway/native/media/status",
-      "destination": "/api/gateway/dispatch?__gw_native=media%2Fstatus"
-    },
-    {
-      "source": "/api/gateway/native/workflow/capabilities",
-      "destination": "/api/gateway/dispatch?__gw_native=workflow%2Fcapabilities"
-    },
-    {
-      "source": "/api/gateway/native/workflow/start",
-      "destination": "/api/gateway/dispatch?__gw_native=workflow%2Fstart"
-    },
-    {
-      "source": "/api/gateway/native/workflow/status",
-      "destination": "/api/gateway/dispatch?__gw_native=workflow%2Fstatus"
-    },
-    {
-      "source": "/api/gateway/native/workflow/advance",
-      "destination": "/api/gateway/dispatch?__gw_native=workflow%2Fadvance"
-    },
-    {
-      "source": "/api/gateway/native/workflow/retry",
-      "destination": "/api/gateway/dispatch?__gw_native=workflow%2Fretry"
-    },
-    {
-      "source": "/api/gateway/native/workflow/cancel",
-      "destination": "/api/gateway/dispatch?__gw_native=workflow%2Fcancel"
-    },
-    {
-      "source": "/api/gateway/native/workflow/delete",
-      "destination": "/api/gateway/dispatch?__gw_native=workflow%2Fdelete"
-    },
-    {
-      "source": "/api/gateway/native/project/list",
-      "destination": "/api/gateway/dispatch?__gw_native=project%2Flist"
-    },
-    {
-      "source": "/api/gateway/native/project/read",
-      "destination": "/api/gateway/dispatch?__gw_native=project%2Fread"
-    },
-    {
-      "source": "/api/gateway/native/project/put",
-      "destination": "/api/gateway/dispatch?__gw_native=project%2Fput"
-    },
-    {
-      "source": "/api/gateway/native/project/remove",
-      "destination": "/api/gateway/dispatch?__gw_native=project%2Fremove"
-    },
-    {
-      "source": "/api/gateway/native/project/delete",
-      "destination": "/api/gateway/dispatch?__gw_native=project%2Fdelete"
-    },
-    {
-      "source": "/api/gateway/native/development/gemini",
-      "destination": "/api/gateway/dispatch?__gw_native=development%2Fgemini"
+      "source": "/local-coder/",
+      "destination": "/local-coder/index.html"
     }
   ],
   "redirects": [
-    {
-      "source": "/marketing",
-      "destination": "/",
-      "permanent": false
-    },
-    {
-      "source": "/marketing/",
-      "destination": "/",
-      "permanent": false
-    },
     {
       "source": "/workspace/",
       "destination": "/workspace",
