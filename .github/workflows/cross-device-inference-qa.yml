@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     container:
-      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      image: mcr.microsoft.com/playwright:v1.65.2-noble
       options: --ipc=host
     strategy:
       fail-fast: false
@@ -32,7 +32,7 @@ jobs:
         with:
           node-version: '24'
       - name: Install pinned test runner
-        run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+        run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.65.2
       - name: Install branded Microsoft Edge (not Chromium substitute)
         if: matrix.engine == 'edge'
         run: npx playwright install msedge
@@ -42,6 +42,7 @@ jobs:
           node scripts/build-local-lab.mjs
       - name: Execute model offline and check viewport geometry
         env:
+          HOME: /root
           CROSS_DEVICE_ENGINE: ${{ matrix.engine }}
           QA_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node tests/cross-device-inference.browser.mjs
