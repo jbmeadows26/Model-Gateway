@@ -152,7 +152,14 @@ try{
    try{
     await cold.goto(origin+"/workspace",{timeout:30000});
     await cold.getByRole("button",{name:"Run installed private model",exact:true}).waitFor({timeout:15000});
-    await cold.locator("#catalog-status").getByText("Offline — installed private models remain available.",{exact:true}).waitFor({timeout:15000});
+    // The catalog status lives inside a closed dialog. Open it as a user would.
+    await cold.waitForFunction(()=>document.querySelector("#catalog-status")?.textContent==="Offline — installed private models remain available.",null,{timeout:15000});
+    await cold.locator("#pick-models").click();
+    await cold.locator("#model-picker").waitFor({state:"visible",timeout:10000});
+    await cold.locator("#catalog-status").getByText("Offline — installed private models remain available.",{exact:true}).waitFor({timeout:10000});
+    evidence.offline.catalogNoticeVisible=true;
+    await cold.locator("#done-models").click();
+    await cold.locator("#model-picker").waitFor({state:"hidden",timeout:10000});
     assert.equal(await cold.evaluate(()=>navigator.serviceWorker.controller?.scriptURL),origin+"/workspace-offline-sw.js");
     const old=page;page=cold;
     // Locators above belong to the original page; use explicit cold-page locators here.
