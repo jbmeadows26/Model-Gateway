@@ -55,7 +55,19 @@ try{
  await page.getByText("Ready to download.",{exact:true}).waitFor({timeout:120000});
  assert(await page.locator("#install").isDisabled());
  await page.locator("#consent").check();await page.locator("#install").click();
- await page.getByText("Download verified. Ready for local execution.",{exact:true}).waitFor({timeout:300000});
+ await page.waitForFunction(()=>{const s=document.querySelector("#status").textContent;return s==="Download verified. Ready for local execution."||(document.querySelector("#cancel").disabled&&!s.startsWith("Downloading "));},{},{timeout:300000});
+ assert.equal(await page.locator("#status").innerText(),"Download verified. Ready for local execution.");
+ const chunkEvidence=await page.evaluate(async()=>{
+  const manifest=await (await fetch("./manifest.json")).json(),weight=manifest.files.find(f=>f.path.endsWith(".onnx"));
+  const cacheName=(await caches.keys()).find(x=>x.startsWith("eg-local-model-v1-"));
+  const cache=await caches.open(cacheName),url=new URL("models/"+manifest.model+"/"+weight.path,location.href).href;
+  const index=await cache.match(url);
+  const count=Number(index?.headers.get("X-EG-Chunk-Count"));
+  const keys=(await cache.keys()).filter(k=>k.url.startsWith(url+"?__eg_chunk="));
+  return {weightBytes:weight.size,count,storedChunks:keys.length};
+ });
+ assert.equal(chunkEvidence.count,Math.ceil(chunkEvidence.weightBytes/(16*1024*1024)));
+ assert.equal(chunkEvidence.storedChunks,chunkEvidence.count);
  privatePhase=true;await context.setOffline(true);
  const answers=[];
  for(const prompt of ["Reply with the word hello.","Name one color."]){
@@ -74,8 +86,9 @@ try{
  assert.deepEqual(outbound,[]);
  await page.locator("#remove").click();await page.getByText("Model removed.",{exact:true}).waitFor();
  assert(await page.locator("#run").isDisabled());
+ assert.equal(await page.evaluate(async()=>(await caches.keys()).filter(x=>x.startsWith("eg-local-model-v1-")).length),0);
  await mkdir("local-lab-evidence",{recursive:true});
- await writeFile("local-lab-evidence/"+engine+".json",JSON.stringify({engine,viewport:"390x844 emulation",actualModelOutputs:answers,offline:true,externalRequests:outbound,realPhone:false,sha:process.env.GITHUB_SHA??null},null,2));
+ await writeFile("local-lab-evidence/"+engine+".json",JSON.stringify({engine,viewport:"390x844 emulation",actualModelOutputs:answers,chunkEvidence,offline:true,externalRequests:outbound,realPhone:false,sha:process.env.GITHUB_SHA??null},null,2));
  await page.screenshot({path:"local-lab-evidence/"+engine+".png"});
  console.log("Actual offline browser model output recorded; not physical-device certification.");
  }catch(error){

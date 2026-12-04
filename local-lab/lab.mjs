@@ -1,3 +1,4 @@
+import './model-cache.js';
 const $=id=>document.getElementById(id);
 const scope=new URL("./",location.href), cacheName="eg-local-model-v1-smollm2";
 let manifest,controller,worker,busy=false,installed=false;
@@ -19,7 +20,7 @@ function controls(){
 async function check(){
  if(!manifest)return;
  const cache=await caches.open(cacheName);
- installed=(await Promise.all(manifest.files.map(f=>cache.match(local(f.path))))).every(Boolean);
+ installed=(await Promise.all(manifest.files.map(f=>globalThis.egModelCache.match(cache,local(f.path))))).every(Boolean);
  controls();
 }
 async function init(){
@@ -50,7 +51,7 @@ $("install").onclick=async()=>{
    const bytes=await res.arrayBuffer();
    if(bytes.byteLength!==f.size||await digest(bytes,f.kind)!==f.hash)throw Error("Model integrity check failed: "+f.path);
    controller.signal.throwIfAborted();
-   try{await cache.put(local(f.path),new Response(new Blob([bytes]),{headers:{"Content-Type":f.path.endsWith(".json")?"application/json":"application/octet-stream"}}));}catch(error){throw Error("Storage write failed for "+f.path+" ("+f.size+" bytes): "+error.message);}
+   try{await globalThis.egModelCache.put(cache,local(f.path),bytes,controller.signal);}catch(error){throw Error("Storage write failed for "+f.path+" ("+f.size+" bytes): "+error.message);}
   }
   await check();status(installed?"Download verified. Ready for local execution.":"Installation incomplete.");
  }catch(e){await caches.delete(cacheName);installed=false;status(e.name==="AbortError"?"Download cancelled.":e.message);}

@@ -1,3 +1,4 @@
+import './model-cache.js';
 import {env,pipeline} from "./vendor/transformers.min.js";
 env.allowRemoteModels=false;
 env.allowLocalModels=true;
@@ -11,7 +12,7 @@ env.customCache={
   const url=new URL(typeof request==="string"?request:request.url,self.location.href);
   const base=new URL(env.localModelPath);
   if(url.origin!==base.origin||!url.pathname.startsWith(base.pathname))return undefined;
-  return (await caches.open("eg-local-model-v1-smollm2")).match(url.href);
+  return globalThis.egModelCache.match(await caches.open("eg-local-model-v1-smollm2"),url.href);
  },
  async put(){throw Error("Runtime cannot modify verified model cache.");}
 };
