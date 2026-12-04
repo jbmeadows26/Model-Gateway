@@ -56,6 +56,16 @@ if (process.env.GATEWAY_LOCAL_LAB_PREVIEW === '1') {
   const anchor='<p id="workspace-subtitle"';
   assert(workspaceHtml.includes(anchor),'Workspace integration anchor missing');
   writeFileSync(entry,workspaceHtml.replace(anchor,'<p class="note"><a href="/local-lab/">Install or manage private on-device AI</a></p>'+anchor));
+  // Keep the preview's real workspace app offline-aware without changing the production source
+  // or another active workstream's files. Fail the build if the integration anchors drift.
+  const appEntry=path.join(output,'app.mjs');
+  const appSource=readFileSync(appEntry,'utf8');
+  const identityAnchor='async function refreshGatewayIdentity(){\n if(!hostedRuntime)return;';
+  const catalogAnchor='async function refreshCatalog(){\n if(busy||authPending)return;';
+  assert(appSource.includes(identityAnchor)&&appSource.includes(catalogAnchor),'Offline workspace network guards require review');
+  const offlineIdentity='async function refreshGatewayIdentity(){\n if(!hostedRuntime)return;\n if(navigator.onLine===false){gatewaySignedIn=false;gatewayIdentityState="unavailable";nativeAccount=false;nativeRows=[];clearMedia();clearDurable();authUI();return;}';
+  const offlineCatalog='async function refreshCatalog(){\n if(busy||authPending)return;\n if(navigator.onLine===false){++discovery;independentState="unavailable";nativeRows=[];nativeAccount=false;renderCatalog([]);showStates({openrouter:"unavailable"});$("inventory-total").textContent="Offline";$("catalog-status").textContent="Offline — installed private models remain available."; $("load").disabled=false;return;}';
+  writeFileSync(appEntry,appSource.replace(identityAnchor,offlineIdentity).replace(catalogAnchor,offlineCatalog));
   const bridge=path.join(output,'local-workspace.mjs');
   writeFileSync(bridge,`const button=document.createElement("button");
 button.type="button";button.id="private-model-run";button.textContent="Run installed private model";
