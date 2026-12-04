@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     container:
-      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      image: mcr.microsoft.com/playwright:v1.65.2-noble
       options: --ipc=host
     strategy:
       fail-fast: false
@@ -33,7 +33,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+      - run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.65.2
       - if: matrix.engine == 'edge'
         run: npx playwright install msedge
       - name: Build actual opt-in workspace preview
@@ -44,6 +44,7 @@ jobs:
           node scripts/build-vercel-public.mjs
       - name: Verify installed private model from workspace across device viewports
         env:
+          HOME: /root
           QA_ENGINE: ${{ matrix.engine }}
           QA_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node tests/workspace-cross-device.browser.mjs
