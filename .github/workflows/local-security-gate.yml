@@ -1,0 +1,39 @@
+name: Local security provenance gate
+on:
+  pull_request:
+    paths:
+      - 'scripts/verify-local-security.mjs'
+      - 'scripts/build-local-lab.mjs'
+      - 'local-lab/**'
+      - '.github/workflows/local-security-gate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: local-security-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  provenance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Negative integrity regressions
+        run: node scripts/verify-local-security.mjs --self-test
+      - name: Build exact browser lab
+        run: node scripts/build-local-lab.mjs
+      - name: Validate against publisher artifacts
+        run: node scripts/verify-local-security.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: local-security-provenance
+          path: local-security-evidence.json
+          if-no-files-found: warn
+          retention-days: 14
