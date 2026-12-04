@@ -50,14 +50,16 @@ self.onmessage=async({data})=>{
   const defaultBudget=48;
   const qualityMode=data.evaluationMode==="reasoning-correctness"&&["127.0.0.1","localhost","[::1]"].includes(self.location.hostname)&&pipe.model?.config?.model_type==="qwen2"&&defaultBudget===96;
   const tokenBudget=qualityMode?256:defaultBudget;
-  phase="generation";const out=await pipe([{role:"user",content:data.prompt}],{max_new_tokens:tokenBudget,do_sample:false,return_full_text:false,streamer});
+  // Vendor-recommended sampling is an explicitly separate quality experiment. Keep performance fixtures greedy.
+  const decoding=qualityMode?{do_sample:true,temperature:0.6,top_p:0.95}:{do_sample:false};
+  phase="generation";const out=await pipe([{role:"user",content:data.prompt}],{max_new_tokens:tokenBudget,...decoding,return_full_text:false,streamer});
   const elapsed=performance.now()-started;
   const toIds=v=>(Array.isArray(v)?v:v==null?[]:[v]).map(Number).filter(Number.isSafeInteger);
   const generationEos=toIds(pipe.model?.generation_config?.eos_token_id),modelEos=toIds(pipe.model?.config?.eos_token_id),tokenizerEos=toIds(pipe.tokenizer?.eos_token_id);
   const effectiveEos=generationEos.length?generationEos:modelEos.length?modelEos:tokenizerEos;
   const observedEos=lastTokenId!==null&&effectiveEos.includes(lastTokenId);
   const termination=observedEos?"configured-eos-observed":tokens>=tokenBudget?"budget-exhausted":"unknown-early-stop";
-  const metrics={loadMs:generationStarted-started,ttftMs:first===null?null:first-started,generationTtftMs:first===null?null:first-generationStarted,generatedTokens:tokens,tokenBudget,tokenLimitReached:tokens>=tokenBudget,completionStatus:tokens>=tokenBudget?"budget-exhausted":"stopped-before-budget",termination:{classification:termination,lastTokenId,generationEos,modelEos,tokenizerEos,observedEos},decodeTokensPerSecond:tokens>1&&last>first?(tokens-1)*1000/(last-first):null,totalMs:elapsed};
+  const metrics={loadMs:generationStarted-started,ttftMs:first===null?null:first-started,generationTtftMs:first===null?null:first-generationStarted,generatedTokens:tokens,decoding,tokenBudget,tokenLimitReached:tokens>=tokenBudget,completionStatus:tokens>=tokenBudget?"budget-exhausted":"stopped-before-budget",termination:{classification:termination,lastTokenId,generationEos,modelEos,tokenizerEos,observedEos},decodeTokensPerSecond:tokens>1&&last>first?(tokens-1)*1000/(last-first):null,totalMs:elapsed};
   const raw=out?.[0]?.generated_text;
   const answer=typeof raw==="string"?raw:Array.isArray(raw)&&raw.at(-1)?.role==="assistant"?raw.at(-1).content:null;
   if(typeof answer!=="string"||!answer.trim())throw Error("No local response.");

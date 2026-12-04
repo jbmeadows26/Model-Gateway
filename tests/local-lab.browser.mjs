@@ -133,7 +133,7 @@ try{
    await waitForResult();
    const answer=(await page.locator("#answer").innerText()).trim(),m=await metrics();
    const final=answer.match(/(?:^|\n)FINAL:\s*(-?\d+)\s*$/i);
-   const completed=m.tokenBudget===256&&m.tokenLimitReached===false&&!(/<think>(?![\s\S]*<\/think>)/i.test(answer));
+   const completed=m.tokenBudget===256&&m.decoding?.do_sample===true&&m.decoding?.temperature===0.6&&m.decoding?.top_p===0.95&&m.tokenLimitReached===false&&!(/<think>(?![\s\S]*<\/think>)/i.test(answer));
    const formatPassed=!!final,parsedFinal=final?Number(final[1]):null,mathStatus=!formatPassed?"unscored-format-failure":parsedFinal===fixture.expected?"correct":"incorrect";
    const {evidenceComplete:terminationEvidenceComplete,accepted:terminationAccepted}=checkTermination(m);
    const outcome={id:fixture.id,prompt:fixture.prompt,expected:fixture.expected,answer,performance:m,completed,formatPassed,mathStatus,parsedFinal,terminationEvidenceComplete,terminationAccepted,passed:completed&&formatPassed&&mathStatus==="correct"&&terminationAccepted};
