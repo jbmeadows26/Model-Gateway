@@ -25,7 +25,7 @@ const origin='http://127.0.0.1:'+server.address().port;
 const engine=process.env.LOCAL_QA_ENGINE==='webkit'?'webkit':'chromium';
 const browser=await (engine==='webkit'?webkit:chromium).launch();
 const evidence={engine,sha:process.env.GATEWAY_TEST_SHA??null,physicalDevice:false,isolatedPreview:true,checks:[],outputs:[],errors:[]};
-let page;
+let page,lab;
 try {
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
  let privatePhase=false;
@@ -38,16 +38,25 @@ try {
   if(!privatePhase&&(/(^|\.)hf\.co$|(^|\.)huggingface\.co$/.test(new URL(u).hostname)))return r.continue();
   return r.abort();
  });
- // Observe real worker messages without replacing worker implementation or model output.
+ // Observe native workers without subclassing the browser's Worker constructor.
+ // Attach before the first posted prompt; never substitute model output.
  await context.addInitScript(()=>{
-  const RealWorker=window.Worker;
   window.__acceptanceMessages=[];
-  window.Worker=class extends RealWorker{
-   constructor(url,options){super(url,options);if(String(url).includes('/local-lab/worker.mjs'))this.addEventListener('message',e=>window.__acceptanceMessages.push(e.data));}
+  const post=Worker.prototype.postMessage, observed=new WeakSet();
+  Worker.prototype.postMessage=function(data,...args){
+   if(typeof data?.prompt==='string'&&!observed.has(this)){
+    observed.add(this);
+    this.addEventListener('message',e=>window.__acceptanceMessages.push(e.data));
+   }
+   return Reflect.apply(post,this,[data,...args]);
   };
  });
- page=await context.newPage();
- page.on('pageerror',e=>evidence.errors.push(e.message));
+ const attach=tab=>{
+  tab.on('pageerror',e=>evidence.errors.push(e.message));
+  tab.on('console',m=>{if(m.type()==='error'||m.type()==='warning')evidence.errors.push(m.type()+': '+m.text().slice(0,400));});
+ };
+ context.on('requestfailed',r=>{if(r.url().startsWith(origin+'/local-lab/'))evidence.errors.push('local asset: '+r.url().split('?')[0]+' '+r.failure()?.errorText);});
+ page=await context.newPage();attach(page);
  const run=page.locator('#private-model-run');
  const cancel=page.locator('#private-model-cancel');
  const prompt=page.locator('#prompt');
@@ -60,14 +69,18 @@ try {
  await page.waitForFunction(()=>document.querySelector('#private-model-result')?.dataset.state==='error',null,{timeout:30000});
  assert.equal(await result.textContent(),'Install the private model first.');
  record('missing-install-rejected');
- await page.getByRole('link',{name:'Install or manage private on-device AI'}).click();
- await page.getByText('Ready to download.',{exact:true}).waitFor({timeout:120000});
- assert(await page.locator('#install').isDisabled());
- await page.locator('#consent').check();
- await page.locator('#install').click();
- await page.getByText('Download verified. Ready for local execution.',{exact:true}).waitFor({timeout:300000});
+ const installLink=await page.getByRole('link',{name:'Install or manage private on-device AI'}).getAttribute('href');
+ assert.equal(installLink,'/local-lab/');
+ // Keep the installed lab document alive, matching #66's verified WebKit lifecycle.
+ lab=await context.newPage();attach(lab);
+ await lab.goto(origin+installLink);
+ await lab.getByText('Ready to download.',{exact:true}).waitFor({timeout:120000});
+ assert(await lab.locator('#install').isDisabled());
+ await lab.locator('#consent').check();
+ await lab.locator('#install').click();
+ await lab.getByText('Download verified. Ready for local execution.',{exact:true}).waitFor({timeout:300000});
  record('consented-real-installation');
- await page.goto(origin+'/workspace');
+ await page.reload();
  await run.waitFor();
  // Test the online shell with hosted inference disabled, not offline workspace navigation.
  privatePhase=true;
@@ -75,9 +88,13 @@ try {
  async function execute(task){
   const start=await page.evaluate(()=>window.__acceptanceMessages.length);
   await prompt.fill(task);await run.click();
-  await page.waitForFunction(n=>window.__acceptanceMessages.slice(n).some(m=>m.type==='result'||m.type==='error'),start,{timeout:180000});
+  // Wait on the actual application terminal state first, so pre-worker failures
+  // are reported immediately rather than looking like an inference timeout.
+  await page.waitForFunction(()=>['complete','error'].includes(document.querySelector('#private-model-result')?.dataset.state),null,{timeout:180000});
+  assert.equal(await result.getAttribute('data-state'),'complete',await result.textContent());
   const messages=await page.evaluate(n=>window.__acceptanceMessages.slice(n),start);
   const terminal=messages.find(m=>m.type==='result'||m.type==='error');
+  assert(terminal,'No native worker terminal message recorded: '+JSON.stringify(messages));
   assert.equal(terminal.type,'result',JSON.stringify(terminal));
   assert.equal(typeof terminal.answer,'string');assert(terminal.answer.trim());
   await page.waitForFunction(()=>!Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Run installed private model')?.disabled);
@@ -141,11 +158,11 @@ try {
  assert.deepEqual(external,[]);
  record('no-hosted-inference-requests');
  privatePhase=false;
- await page.goto(origin+'/local-lab/');
- await page.getByText('Model stored on this device.',{exact:true}).waitFor({timeout:30000});
- await page.locator('#remove').click();
- await page.getByText('Model removed.',{exact:true}).waitFor();
- assert(await page.locator('#run').isDisabled());
+ await lab.reload();
+ await lab.getByText('Model stored on this device.',{exact:true}).waitFor({timeout:30000});
+ await lab.locator('#remove').click();
+ await lab.getByText('Model removed.',{exact:true}).waitFor();
+ assert(await lab.locator('#run').isDisabled());
  record('actual-model-removal');
  await page.goto(origin+'/workspace');
  await run.waitFor();
@@ -155,7 +172,9 @@ try {
  record('workspace-rejects-removed-model');
  assert(evidence.checks.every(c=>c.passed),'One or more required acceptance checks failed. See independent evidence checks.');
  evidence.passed=true;
-} catch(e){evidence.passed=false;evidence.failure=String(e);throw e;}
+} catch(e){evidence.passed=false;evidence.failure=String(e);
+ evidence.terminal=await page?.evaluate(()=>({state:document.querySelector('#private-model-result')?.dataset.state,text:document.querySelector('#private-model-result')?.textContent,progress:document.querySelector('#progress')?.textContent,messages:window.__acceptanceMessages})).catch(()=>null);
+ throw e;}
 finally{
  await mkdir('functional-acceptance-evidence',{recursive:true});
  await writeFile('functional-acceptance-evidence/'+engine+'.json',JSON.stringify(evidence,null,2));
