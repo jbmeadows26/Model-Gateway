@@ -12,6 +12,9 @@ export const REQUIRED = Object.freeze([
   'Exact browser-local model inference QA',
   'Browser local model candidate qualification',
   'Workspace functional acceptance',
+  'Cross-device inference QA',
+  'Local security provenance gate',
+  'Production release preflight regression',
 ]);
 export const MANUAL = Object.freeze([
   'ownerVisualAcceptance', 'providerEntitlementAndZeroCharge',
