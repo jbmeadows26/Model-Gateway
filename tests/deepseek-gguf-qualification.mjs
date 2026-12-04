@@ -6,7 +6,7 @@ import {join,resolve,extname} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
-import {checkpoint,evaluatePerformance,DEEPSEEK_FIXTURES,compactQuestion,scoreCompactFixture,compactQualityGate} from './local-harness-contract.mjs';
+import {checkpoint,evaluatePerformance,DEEPSEEK_FIXTURES,compactQuestion,scoreCompactFixture,compactQualityGate,compactScreenAllowsRemaining} from './local-harness-contract.mjs';
 const candidate={repo:'bartowski/DeepSeek-R1-Distill-Qwen-1.5B-GGUF',revision:'167848c66784dbc93fe6c5e1d01fbaa168aaa758',file:'DeepSeek-R1-Distill-Qwen-1.5B-Q2_K.gguf',sha256:'902a0f3910078db0fdb1cf58686d36160794b96e4698eae577fb18b35f2b0d87',runtime:'@wllama/wllama@2.3.7',redistributionApproved:false};
 const engine=process.env.LOCAL_QA_ENGINE==='chromium'?'chromium':'webkit';
 const thresholds=Object.freeze({loadMsMax:60000,ttftMsMax:75000,decodeTokensPerSecondMin:2,totalMsMax:150000,minGeneratedTokens:2});
@@ -55,6 +55,11 @@ try{
    const result=scoreCompactFixture(fixture,output);evidence.qualityResults.push(result);
    evidence.qualityGate=compactQualityGate(evidence.qualityResults);assert.deepEqual(external,[]);await report();
    console.log('Compact fixture disposition: '+JSON.stringify({id:result.id,completed:result.completed,formatPassed:result.formatPassed,mathStatus:result.mathStatus,terminationAccepted:result.terminationAccepted,passed:result.passed}));
+   if(evidence.qualityResults.length===1&&!compactScreenAllowsRemaining(evidence.qualityResults)){
+    evidence.qualityNotRunReason='First original fixture failed; remaining cases unverified, no retry';
+    evidence.unverifiedFixtures=DEEPSEEK_FIXTURES.slice(1).map(f=>f.id);
+    await report();break;
+   }
   }
  }else{evidence.qualityNotRunReason='performance gate failed';}
  evidence.activeFixture=null;

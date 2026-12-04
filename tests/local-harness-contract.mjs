@@ -58,7 +58,7 @@ export const DEEPSEEK_FIXTURES=[
    {id:"two-step",question:"A shop has 4 boxes with 6 pens in each. It sells 5 pens. How many pens remain?",expected:19},
    {id:"negative",question:"The temperature is 2 degrees and falls by 7 degrees. What is the new temperature in degrees?",expected:-5}
   ];
-export const DEEPSEEK_FORMAT_SUFFIX="\nOutput format requirement: after any private reasoning, the visible answer must end with a separate plain-text line FINAL: <integer>. Replace <integer> with your calculated answer. Do not use Markdown, LaTeX, boxed numbers, or any text after that final line.";
+export const DEEPSEEK_FORMAT_SUFFIX="\nSolve briefly. End with a separate plain-text line FINAL: <integer>.";
 export function compactQuestion(fixture){return fixture.question+DEEPSEEK_FORMAT_SUFFIX;}
 export function scoreCompactFixture(fixture,output){
  const raw=typeof output?.output==='string'?output.output.trim():'';
@@ -76,3 +76,5 @@ export function scoreCompactFixture(fixture,output){
  return {id:fixture.id,expected:fixture.expected,prompt:compactQuestion(fixture),output,reasoningClosed,completed,formatPassed,parsedFinal,mathStatus,terminationEvidenceComplete:termination.evidenceComplete,terminationAccepted:termination.accepted,passed:completed&&formatPassed&&mathStatus==='correct'};
 }
 export function compactQualityGate(results){const ids=DEEPSEEK_FIXTURES.map(f=>f.id);return {required:ids.length,completed:results.filter(r=>r.completed===true).length,formatPasses:results.filter(r=>r.formatPassed===true).length,terminationPasses:results.filter(r=>r.terminationAccepted===true).length,compositePasses:results.filter(r=>r.passed===true).length,passed:results.length===ids.length&&ids.every(id=>results.filter(r=>r.id===id&&r.passed===true).length===1)};}
+
+export function compactScreenAllowsRemaining(results){return results.length===1&&results[0].id==='original-add'&&results[0].passed===true;}
