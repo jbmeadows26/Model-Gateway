@@ -62,10 +62,12 @@ $("install").onclick=async()=>{
  finally{controller=null;busy=false;controls();}
 };
 $("remove").onclick=async()=>{if(busy)return;busy=true;controls();try{worker?.terminate();worker=null;await caches.delete(cacheName);installed=false;$("answer").textContent="";status("Model removed.");}catch(e){status(e.message);}finally{busy=false;controls();}};
-$("run").onclick=()=>{
+$("run").onclick=async()=>{
  const prompt=$("prompt").value.trim();if(busy||!installed||!prompt)return;
- busy=true;controls();$("answer").textContent="";status("Loading local model…");
- const current=prepareWorker();
+ busy=true;controls();$("answer").textContent="";status("Checking local model integrity…");
+ let current;
+ try{await check();if(!installed)throw Error("Stored model missing or corrupted. Reinstall before running.");current=prepareWorker();}catch(e){busy=false;status(e.message);controls();return;}
+ status("Loading local model…");
  const finish=(failed=false)=>{if(failed){current.terminate();if(worker===current)worker=null;}busy=false;controls();};
  current.onmessage=e=>{if(worker!==current)return;if(e.data.type==="progress"){status(e.data.message);return;}if(e.data.type==="result"){$("answer").textContent=e.data.answer;status("Local response received; quality not certified.");}else status(e.data.message||"Local execution failed.");finish(e.data.type!=="result");};
  current.onerror=()=>{if(worker!==current)return;status("Local runtime unavailable or device memory exhausted.");finish(true);};
