@@ -1,0 +1,23 @@
+name: Post-launch template tests
+on:
+  pull_request:
+    paths:
+      - 'scripts/post-launch/workflow-templates.mjs'
+      - 'tests/post-launch-workflow-templates.test.mjs'
+      - 'site/fact-check/orchestrator.mjs'
+      - 'site/fact-check/engine.mjs'
+      - '.github/workflows/post-launch-template-tests.yml'
+permissions:
+  contents: read
+jobs:
+  template-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/post-launch-workflow-templates.test.mjs
