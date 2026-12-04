@@ -1,0 +1,31 @@
+name: Local license evidence
+on:
+  pull_request:
+    paths:
+      - 'scripts/collect-local-license-evidence.mjs'
+      - '.github/workflows/local-license-evidence.yml'
+      - 'scripts/build-local-lab.mjs'
+      - 'local-lab/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node scripts/collect-local-license-evidence.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: local-license-evidence
+          path: local-license-evidence/
+          if-no-files-found: error
+          retention-days: 14
