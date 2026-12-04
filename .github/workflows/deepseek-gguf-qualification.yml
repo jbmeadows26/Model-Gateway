@@ -1,7 +1,16 @@
 name: DeepSeek compact GGUF isolated acceptance
 on:
   workflow_dispatch:
+    inputs:
+      strict_retest:
+        description: 'Explicitly authorize strict raw qualification after architecture review'
+        type: boolean
+        default: false
   workflow_call:
+    inputs:
+      strict_retest:
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -16,9 +25,56 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test tests/local-harness-contract.test.mjs
-  compact-qualification:
+      - run: node --test tests/local-harness-contract.test.mjs tests/deepseek-watchdog.test.mjs tests/deepseek-watchdog.worker.test.mjs
+  watchdog-browser:
+    name: Model-free watchdog fault injection
     needs: harness-contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+      - name: Run actual browser workers without model weights
+        env:
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+        run: |
+          set -o pipefail
+          mkdir -p watchdog-evidence
+          node tests/deepseek-watchdog.browser.mjs 2>&1 | tee watchdog-evidence/result.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: deepseek-watchdog-${{ matrix.engine }}
+          path: watchdog-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+  strict-scope:
+    name: Strict DeepSeek acceptance — explicitly blocked pending architecture decision
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Reject release while prior strict qualification is failed
+        env:
+          APPROVED_RETEST: ${{ inputs.strict_retest }}
+        run: |
+          if [ "$APPROVED_RETEST" != "true" ]; then
+            echo "::error::Strict DeepSeek qualification remains FAILED (59cc70a, run 47426211163). Prompt-only repair closed; no blind model retry. Watchdog tests do not certify inference."
+            exit 1
+          fi
+  compact-qualification:
+    needs: [harness-contract, watchdog-browser, strict-scope]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     container:
