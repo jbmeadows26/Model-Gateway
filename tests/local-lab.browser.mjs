@@ -7,7 +7,9 @@ const root=resolve(".local-lab-build");
 const types={".html":"text/html",".mjs":"text/javascript",".js":"text/javascript",".css":"text/css",".json":"application/json",".wasm":"application/wasm"};
 const server=createServer(async(req,res)=>{
  try{
-  const u=new URL(req.url,"http://localhost");if(!u.pathname.startsWith("/local-lab/")){res.writeHead(404).end();return;}
+  const u=new URL(req.url,"http://localhost");
+  if(u.pathname==="/control/"){res.setHeader("Content-Type","text/html");res.end('<!doctype html><title>Reload control</title><p>control</p>');return;}
+  if(u.pathname==="/control/sw.js"){res.setHeader("Content-Type","text/javascript");res.end("self.addEventListener('install',e=>e.waitUntil(caches.open('reload-control').then(c=>c.add('/control/')).then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',e=>{if(e.request.mode==='navigate')e.respondWith(caches.match('/control/').then(r=>r||fetch(e.request)));});");return;}if(!u.pathname.startsWith("/local-lab/")){res.writeHead(404).end();return;}
   let p=resolve(root,"."+decodeURIComponent(u.pathname.slice("/local-lab".length)));
   if(p!==root&&!p.startsWith(root+sep)){res.writeHead(403).end();return;}
   if((await stat(p)).isDirectory())p=resolve(p,"index.html");
@@ -20,7 +22,29 @@ await new Promise(r=>server.listen(0,"127.0.0.1",r));
 const origin="http://127.0.0.1:"+server.address().port,engine=process.env.LOCAL_QA_ENGINE==="webkit"?"webkit":"chromium";
 const browser=await (engine==="webkit"?webkit:chromium).launch();
 let page;const diagnostics=[];
+async function reloadControls(){
+ const results=[];
+ for(const mode of ["online","offline-no-worker","offline-cache-worker"]){
+  const ctx=await browser.newContext();
+  try{
+   const tab=await ctx.newPage();
+   await tab.goto(origin+"/control/");
+   if(mode==="offline-cache-worker"){
+    await tab.evaluate(async()=>{await navigator.serviceWorker.register("/control/sw.js");await navigator.serviceWorker.ready;if(!navigator.serviceWorker.controller)await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error("control worker activation timeout")),10000);navigator.serviceWorker.addEventListener("controllerchange",()=>{clearTimeout(timer);resolve();},{once:true});if(navigator.serviceWorker.controller){clearTimeout(timer);resolve();}});});
+   }
+   if(mode!=="online")await ctx.setOffline(true);
+   await tab.reload({timeout:15000});
+   results.push({mode,loaded:true,title:await tab.title()});
+  }catch(e){results.push({mode,loaded:false,error:String(e)});}
+  finally{await ctx.close();}
+ }
+ await mkdir("local-lab-evidence",{recursive:true});
+ await writeFile("local-lab-evidence/"+engine+"-reload-controls.json",JSON.stringify({engine,sha:process.env.GITHUB_SHA??null,results},null,2));
+ console.log("Reload controls: "+JSON.stringify(results));
+}
+
 try{
+ await reloadControls();
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
  page=await context.newPage();const outbound=[];
  page.on("console",m=>diagnostics.push({type:m.type(),message:m.text().slice(0,500)}));
