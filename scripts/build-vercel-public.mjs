@@ -56,7 +56,7 @@ if (process.env.GATEWAY_LOCAL_LAB_PREVIEW === '1') {
   assert(workspaceHtml.includes(anchor),'Workspace integration anchor missing');
   writeFileSync(entry,workspaceHtml.replace(anchor,'<p class="note"><a href="/local-lab/">Install or manage private on-device AI</a></p>'+anchor));
   const bridge=path.join(output,'local-workspace.mjs');
-  writeFileSync(bridge,`const button=document.createElement("button");
+  writeFileSync(bridge,`export function mountPrivateWorkspace({begin,complete,fail}){\nconst button=document.createElement("button");
 button.type="button";button.id="private-model-run";button.textContent="Run installed private model";
 const prompt=document.getElementById("prompt");
 const result=document.createElement("pre");result.id="private-model-result";result.dataset.state="idle";result.setAttribute("aria-live","polite");
@@ -65,7 +65,7 @@ let worker,sequence=0;
 button.onclick=async()=>{
  if(worker||button.disabled)return;
  const task=prompt.value.trim();if(!task||task.length>2000){result.textContent="Enter a task of 1–2000 characters.";return;}
- button.disabled=true;cancel.disabled=false;const run=++sequence;result.dataset.state="verifying";result.textContent="Verifying installed model…";
+ if(!begin(task)){result.textContent="Another task is active.";return;}\n button.disabled=true;cancel.disabled=false;const run=++sequence;result.dataset.state="verifying";result.textContent="Verifying installed model…";
  try{
  const response=await (await caches.open("eg-local-shell-v1")).match(new URL("/local-lab/manifest.json",location.origin).href);
  if(!response?.ok)throw Error("Install the private model first.");
@@ -85,13 +85,41 @@ button.onclick=async()=>{
  worker=new Worker("/local-lab/worker.mjs",{type:"module"});
  cancel.disabled=false;
  const finish=()=>{worker?.terminate();worker=null;button.disabled=false;cancel.disabled=true;};
- worker.onmessage=({data})=>{if(run!==sequence)return;result.dataset.state=data.type==="result"?"complete":data.type==="progress"?"running":"error";result.textContent=data.type==="result"?data.answer:data.message||"Private execution failed.";if(data.type!=="progress")finish();};
- worker.onerror=()=>{if(run!==sequence)return;result.dataset.state="error";result.textContent="Private runtime failed.";finish();};
+ worker.onmessage=({data})=>{if(run!==sequence)return;if(data.type==="progress"){result.dataset.state="running";result.textContent=data.message;return;}\n if(data.type==="result"&&typeof data.answer==="string"&&data.answer.trim()){\n  try{complete(task,data.answer,m);result.dataset.state="complete";result.textContent=data.answer;}catch(e){result.dataset.state="error";result.textContent="Private report could not be created.";fail(result.textContent);}\n }else{result.dataset.state="error";result.textContent=data.message||"Private execution failed.";fail(result.textContent);}\n finish();};
+ worker.onerror=()=>{if(run!==sequence)return;result.dataset.state="error";result.textContent="Private runtime failed.";fail(result.textContent);finish();};
  result.dataset.state="running";result.textContent="Running on device…";worker.postMessage({prompt:task});
- }catch(e){if(run!==sequence)return;result.dataset.state="error";result.textContent=e.message;worker?.terminate();worker=null;button.disabled=false;cancel.disabled=true;}
+ }catch(e){if(run!==sequence)return;result.dataset.state="error";result.textContent=e.message;fail(result.textContent);worker?.terminate();worker=null;button.disabled=false;cancel.disabled=true;}
 };
-cancel.onclick=()=>{sequence++;worker?.terminate();worker=null;button.disabled=false;cancel.disabled=true;result.dataset.state="cancelled";result.textContent="Private execution cancelled.";};
-document.getElementById("prompt").after(button,cancel,result);
+cancel.onclick=()=>{sequence++;worker?.terminate();worker=null;button.disabled=false;cancel.disabled=true;result.dataset.state="cancelled";result.textContent="Private execution cancelled.";fail(result.textContent);};
+document.getElementById("prompt").after(button,cancel,result);\n}\n`);
+  // Wire the preview-only bridge directly to the existing report state and export handler.
+  // No DOM event can masquerade as a worker response; the production app remains untouched.
+  const appEntry=path.join(output,'app.mjs');
+  assert(existsSync(appEntry),'Workspace report module missing');
+  writeFileSync(appEntry,readFileSync(appEntry,'utf8')+`
+import {mountPrivateWorkspace} from "./local-workspace.mjs";
+let privateStartedAt=null;
+mountPrivateWorkspace({
+ begin(task){
+  if(busy||durableBusy||authPending)return false;
+  busy=true;privateStartedAt=new Date().toISOString();report=null;original=null;
+  $("results").replaceChildren();$("results").hidden=true;$("empty-state").hidden=false;
+  $("export").disabled=true;$("progress").textContent="Running installed model privately…";authUI();
+  return true;
+ },
+ complete(task,answer,manifest){
+  const model=manifest.model;
+  const response={requestedModel:model,model,provider:"on-device",revision:manifest.revision,runtime:manifest.runtime,status:"answered",answer,costBasis:"Local CPU/WASM inference; no hosted inference request."};
+  report={schema:"ea.fact-check.v1",mode:"answer",prompt:task,models:[model],answers:[response],sourceStatus:"not-requested",createdAt:privateStartedAt,completedAt:new Date().toISOString()};
+  original={prompt:task,model,answer};
+  render(report);$("export").textContent="Download results";$("progress").textContent="On-device response complete · no hosted inference";
+  busy=false;privateStartedAt=null;authUI();updateMobileExecution();
+ },
+ fail(message){
+  report=null;original=null;$("export").disabled=true;
+  showTaskError(message);busy=false;privateStartedAt=null;authUI();updateMobileExecution();
+ }
+});
 `);
   const previewHtml=readFileSync(entry,'utf8');
   assert(previewHtml.includes('</body>'),'Workspace script anchor missing');
