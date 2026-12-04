@@ -51,12 +51,17 @@ try{
  await run.waitFor({timeout:30000});
  await prompt.fill("Reply with hello.");await run.click();
  await result.getByText("Install the private model first.",{exact:true}).waitFor({timeout:30000});
- const lab=await context.newPage();allowDownloads=true;
- await lab.goto(origin+"/local-lab/");
+ const lab=page;allowDownloads=true;
+ await page.getByRole("link",{name:"Install or manage private on-device AI",exact:true}).click();
  await lab.getByText("Ready to download.",{exact:true}).waitFor({timeout:120000});
  await lab.locator("#consent").check();await lab.locator("#install").click();
  await lab.getByText("Download verified. Ready for local execution.",{exact:true}).waitFor({timeout:300000});
- allowDownloads=false;await lab.close();
+ allowDownloads=false;
+ await lab.getByRole("link",{name:"Elephant Gateway",exact:true}).click();
+ await run.waitFor({timeout:30000});
+ // Verify the actual workspace-to-lab-to-workspace navigation, not a synthetic parallel-tab handoff.
+ const cacheProbe=await page.evaluate(async()=>{const c=await caches.open("eg-local-model-v1-smollm2");return (await c.keys()).length;});
+ evidence.workspaceCachedArtifactCount=cacheProbe;assert.equal(cacheProbe,6,"Installed artifacts not visible in returned workspace");
  for(const [width,height] of (mobile?[[390,844],[844,390],[768,1024],[1024,768]]:[[1440,900],[1280,720]])){
   await page.setViewportSize({width,height});
   const metrics=await page.evaluate(()=>{const p=document.querySelector("#prompt"),b=p.nextElementSibling,c=b.nextElementSibling;return {width:innerWidth,height:innerHeight,scrollWidth:document.documentElement.scrollWidth,controls:[p,b,c].map(e=>{const r=e.getBoundingClientRect();return {width:r.width,height:r.height,left:r.left,right:r.right};})};});
@@ -69,7 +74,8 @@ try{
   await page.setViewportSize({width,height});
   const previous=await page.evaluate(()=>window.__qaWorkerResults.length);
   await prompt.fill("Name one color.");await run.click();
-  await page.waitForFunction(n=>window.__qaWorkerResults.length>n,previous,{timeout:180000});
+  await page.waitForFunction(n=>{const b=document.querySelector("#prompt + button");return window.__qaWorkerResults.length>n||(b&&!b.disabled);},previous,{timeout:180000});
+ assert(await page.evaluate(n=>window.__qaWorkerResults.length>n,previous),"Private inference returned without worker result: "+await result.innerText());
   const answer=await page.evaluate(()=>window.__qaWorkerResults.at(-1));
   assert(typeof answer==="string"&&answer.trim());
   assert.equal((await result.innerText()).trim(),answer.trim());
@@ -78,12 +84,13 @@ try{
  }
  assert(!apiRequests.slice(start).some(x=>x.method!=="GET"||/infer|dispatch|workflow\/start/.test(x.path)),"Hosted execution attempted");
  assert(!blocked.slice(externalStart).some(x=>x.method!=="GET"),"External write attempted");
- const removal=await context.newPage();await removal.goto(origin+"/local-lab/");
+ const removal=page;await page.getByRole("link",{name:"Install or manage private on-device AI",exact:true}).click();
  await removal.getByText("Model stored on this device.",{exact:true}).waitFor({timeout:30000});
  await removal.locator("#remove").click();await removal.getByText("Model removed.",{exact:true}).waitFor();
+ await removal.getByRole("link",{name:"Elephant Gateway",exact:true}).click();await run.waitFor({timeout:30000});
  await prompt.fill("Name one animal.");await run.click();await result.getByText("Install the private model first.",{exact:true}).waitFor({timeout:30000});
  evidence.passed=true;evidence.browserVersion=browser.version();
-}catch(e){evidence.passed=false;evidence.error=String(e);throw e;}
+}catch(e){evidence.passed=false;evidence.error=String(e);evidence.visibleResult=await page?.locator("#prompt + button + button + pre").innerText({timeout:2000}).catch(()=>null);console.error(JSON.stringify({...evidence,diagnostics,workerEvidence}));throw e;}
 finally{
  await mkdir("workspace-cross-device-evidence",{recursive:true});
  await writeFile("workspace-cross-device-evidence/"+engine+".json",JSON.stringify({...evidence,layouts,workerEvidence,apiRequests,blocked,diagnostics},null,2));
