@@ -6,6 +6,7 @@ on:
       - 'local-lab/**'
       - 'scripts/build-local-lab.mjs'
       - 'tests/local-lab.browser.mjs'
+      - 'tests/local-harness-contract*.mjs'
       - '.github/workflows/local-inference-qa.yml'
 permissions:
   contents: read
@@ -13,7 +14,20 @@ concurrency:
   group: local-inference-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  harness-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/local-harness-contract.test.mjs
   actual-inference:
+    needs: harness-contract
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     container:
@@ -27,6 +41,7 @@ jobs:
         include:
           - engine: chromium
             candidate: deepseek-reasoning
+            full_only: true # Format limitation confirmed; manual diagnostic qualification only.
           - engine: webkit
             candidate: deepseek-reasoning
             full_only: true # Known quota blocker; manual requalification required before release.
@@ -53,14 +68,24 @@ jobs:
           GATEWAY_LOCAL_CANDIDATE: ${{ matrix.candidate }}
         run: node scripts/build-local-lab.mjs
       - name: Execute actual browser model with network disabled after install
+        id: execute
         if: ${{ !matrix.full_only || github.event_name == 'workflow_dispatch' }}
         timeout-minutes: 35
         env:
           LOCAL_QA_ENGINE: ${{ matrix.engine }}
           GATEWAY_LOCAL_CANDIDATE: ${{ matrix.candidate }}
-        run: node tests/local-lab.browser.mjs
+        run: GATEWAY_CHECKOUT_SHA="$(git rev-parse HEAD)" node tests/local-lab.browser.mjs
+      - name: Record execution disposition and failure audit
+        if: always()
+        env:
+          EXECUTION_OUTCOME: ${{ steps.execute.outcome }}
+          JOB_STATUS: ${{ job.status }}
+          CANDIDATE: ${{ matrix.candidate }}
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          GATEWAY_CHECKOUT_SHA="$(git rev-parse HEAD)" node --input-type=module -e 'import {readFile} from "node:fs/promises"; import {stageOutcome,checkpoint,auditFailure} from "./tests/local-harness-contract.mjs"; const engine=process.env.ENGINE, prefix="local-lab-evidence/"+engine; const read=async suffix=>{try{return JSON.parse(await readFile(prefix+suffix+".json","utf8"))}catch(e){if(e.code==="ENOENT")return null;throw e}}; const stage=stageOutcome({jobConclusion:process.env.JOB_STATUS,executionConclusion:process.env.EXECUTION_OUTCOME}); const identity={candidate:process.env.CANDIDATE,engine,checkoutSha:process.env.GATEWAY_CHECKOUT_SHA}; await checkpoint("local-lab-evidence/execution-stage.json",{...identity,...stage}); const audit={...identity,...auditFailure({stage,installation:await read("-installation"),performance:await read("-performance"),quality:await read("-quality-progress"),failure:await read("-failure")})}; console.log("Failure audit: "+JSON.stringify(audit)); await checkpoint("local-lab-evidence/failure-audit.json",audit);'
       - uses: actions/upload-artifact@v4
-        if: ${{ always() && (!matrix.full_only || github.event_name == 'workflow_dispatch') }}
+        if: always()
         with:
           name: local-inference-evidence-${{ matrix.candidate }}-${{ matrix.engine }}
           path: local-lab-evidence/

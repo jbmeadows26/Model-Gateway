@@ -3,6 +3,7 @@ import {createServer} from "node:http";
 import {readFile,stat,mkdir,writeFile,mkdtemp,rm} from "node:fs/promises";
 import {resolve,extname,sep} from "node:path";
 import assert from "node:assert/strict";
+import {waitForExecution,checkTermination,evaluatePerformance,checkpoint} from "./local-harness-contract.mjs";
 import {tmpdir,cpus,totalmem,platform,arch} from "node:os";
 const root=resolve(".local-lab-build");
 const candidate=process.env.GATEWAY_LOCAL_CANDIDATE||"smollm2",reasoning=candidate==="deepseek-reasoning";
@@ -26,7 +27,8 @@ const server=createServer(async(req,res)=>{
 await new Promise(r=>server.listen(0,"127.0.0.1",r));
 const origin="http://127.0.0.1:"+server.address().port,engine=process.env.LOCAL_QA_ENGINE==="webkit"?"webkit":"chromium";
 const browser=await (engine==="webkit"?webkit:chromium).launch();
-let page,persistent,profile,storageEvidence,installFailure,activeFixture=null,phase="setup";const diagnostics=[];
+let page,persistent,profile,storageEvidence,installFailure,activeFixture=null,phase="setup";
+const checkoutSha=process.env.GATEWAY_CHECKOUT_SHA??null;const diagnostics=[];
 const reference={cpu:cpus()[0]?.model,logicalCpus:cpus().length,memoryBytes:totalmem(),os:platform(),arch:arch(),browserVersion:browser.version(),profile:reasoning?"persistent":"ephemeral",physicalDevice:false};
 async function reloadControls(){
  const results=[];
@@ -45,7 +47,7 @@ async function reloadControls(){
   finally{await ctx.close();}
  }
  await mkdir("local-lab-evidence",{recursive:true});
- await writeFile("local-lab-evidence/"+engine+"-reload-controls.json",JSON.stringify({engine,sha:process.env.GITHUB_SHA??null,results},null,2));
+ await writeFile("local-lab-evidence/"+engine+"-reload-controls.json",JSON.stringify({engine,sha:checkoutSha,workflowSha:process.env.GITHUB_SHA??null,results},null,2));
  console.log("Reload controls: "+JSON.stringify(results));
 }
 
@@ -77,6 +79,7 @@ try{
   assert.equal(weight.size,1845367473);
   for(const f of installEvidence.files)assert.equal(f.sourceUrl,"https://huggingface.co/"+installEvidence.model+"/resolve/"+installEvidence.revision+"/"+f.path);
  }
+ await checkpoint("local-lab-evidence/"+engine+"-installation.json",{candidate,engine,checkoutSha,storageEvidence,installEvidence});
  const chunkEvidence=await page.evaluate(async()=>{
   const manifest=await (await fetch("./manifest.json")).json(),weight=manifest.files.find(f=>f.path.endsWith(".onnx"));
   const cacheName=(await caches.keys()).find(x=>x.startsWith("eg-local-model-v1-"));
@@ -90,7 +93,7 @@ try{
  assert.equal(chunkEvidence.storedChunks,chunkEvidence.count);
  phase="offline-inference";privatePhase=true;await context.setOffline(true);
  const answers=[];
- async function waitForResult(){await page.waitForFunction(()=>["succeeded","failed","cancelled"].includes(document.querySelector("#status")?.dataset.executionState),{},{timeout:inferenceTimeout});const state=await page.locator("#status").getAttribute("data-execution-state");const failure=await page.locator("#status").getAttribute("data-execution-failure");assert.equal(state,"succeeded","Local runtime terminal state: "+state+" "+(failure??""));assert.equal(await page.locator("#status").innerText(),"Local response received; quality not certified.");}
+ async function waitForResult(){const result=await waitForExecution({timeoutMs:inferenceTimeout,read:async timeout=>page.locator("#status").evaluate(el=>({state:el.dataset.executionState??null,status:el.textContent,failure:el.dataset.executionFailure?JSON.parse(el.dataset.executionFailure):null}),null,{timeout})});assert.equal(result.state,"succeeded","Local runtime terminal state: "+result.state+" "+JSON.stringify(result.failure??null));}
  async function metrics(){const m=JSON.parse(await page.locator("#answer").getAttribute("data-performance")??"null");if(reasoning){assert(m&&Number.isFinite(m.ttftMs)&&m.ttftMs>0&&m.generatedTokens>0&&Number.isFinite(m.totalMs));if(m.generatedTokens>1)assert(Number.isFinite(m.decodeTokensPerSecond)&&m.decodeTokensPerSecond>0);}return m;}
  for(const prompt of reasoning?["A box has 3 red balls and 2 blue balls. How many balls are in the box? Give the final number."]:["Reply with the word hello.","Name one color."]){
   await page.locator("#prompt").fill(prompt);await page.locator("#run").click();
@@ -106,6 +109,9 @@ try{
  const reloadAnswer=(await page.locator("#answer").innerText()).trim();assert(reloadAnswer);
  answers.push({prompt:reloadPrompt,answer:reloadAnswer,performance:await metrics(),afterOfflineReload:true});
  assert.deepEqual(outbound,[]);
+ const performanceGate=reasoning?{...evaluatePerformance(answers.map(a=>a.performance),thresholds),referenceScope:"Linux x64 hosted CI desktop-class baseline; no physical-device claim"}:null;
+ await checkpoint("local-lab-evidence/"+engine+"-performance.json",{candidate,engine,checkoutSha,reference,actualModelOutputs:answers,performanceGate,offline:true,externalRequests:outbound});
+ if(performanceGate)console.log("DeepSeek performance checkpoint: "+JSON.stringify({reference,performanceGate}));
  const qualityResults=[];
  if(reasoning){
   phase="reasoning-correctness";
@@ -129,26 +135,21 @@ try{
    const final=answer.match(/(?:^|\n)FINAL:\s*(-?\d+)\s*$/i);
    const completed=m.tokenBudget===256&&m.tokenLimitReached===false&&!(/<think>(?![\s\S]*<\/think>)/i.test(answer));
    const formatPassed=!!final,parsedFinal=final?Number(final[1]):null,mathStatus=!formatPassed?"unscored-format-failure":parsedFinal===fixture.expected?"correct":"incorrect";
-   const t=m.termination;
-   const eosIds=t?.generationEos?.length?t.generationEos:t?.modelEos?.length?t.modelEos:t?.tokenizerEos;
-   const terminationEvidenceComplete=!!t&&Number.isSafeInteger(t.lastTokenId)&&t.lastTokenId>=0&&[t.generationEos,t.modelEos,t.tokenizerEos].every(a=>Array.isArray(a)&&a.every(Number.isSafeInteger))&&Array.isArray(eosIds)&&eosIds.length>0&&typeof t.observedEos==="boolean"&&["configured-eos-observed","budget-exhausted","unknown-early-stop"].includes(t.classification);
-   const terminationAccepted=terminationEvidenceComplete&&t.classification==="configured-eos-observed"&&t.observedEos===true&&eosIds.includes(t.lastTokenId)&&m.tokenLimitReached===false;
+   const {evidenceComplete:terminationEvidenceComplete,accepted:terminationAccepted}=checkTermination(m);
    const outcome={id:fixture.id,prompt:fixture.prompt,expected:fixture.expected,answer,performance:m,completed,formatPassed,mathStatus,parsedFinal,terminationEvidenceComplete,terminationAccepted,passed:completed&&formatPassed&&mathStatus==="correct"&&terminationAccepted};
    qualityResults.push(outcome);
    // Only fixed public synthetic prompts are logged; no real user content.
    console.log("DeepSeek synthetic fixture evidence: "+JSON.stringify(outcome));
    await mkdir("local-lab-evidence",{recursive:true});
-   await writeFile("local-lab-evidence/"+engine+"-quality-progress.json",JSON.stringify({candidate,engine,qualityResults},null,2));
+   await checkpoint("local-lab-evidence/"+engine+"-quality-progress.json",{candidate,engine,checkoutSha,qualityResults});
   }
   assert.deepEqual(outbound,[]);
  }
  activeFixture=null;phase="removal";await page.locator("#remove").click();await page.getByText("Model removed.",{exact:true}).waitFor();
  assert(await page.locator("#run").isDisabled());
  assert.equal(await page.evaluate(async()=>(await caches.keys()).filter(x=>x.startsWith("eg-local-model-v1-")).length),0);
- const performanceGate=reasoning?{thresholds,referenceScope:"Linux x64 hosted CI desktop-class baseline; no physical-device claim",results:answers.map(({performance:m})=>({passed:m.loadMs<=thresholds.loadMsMax&&m.ttftMs<=thresholds.ttftMsMax&&m.generatedTokens>=thresholds.minGeneratedTokens&&Number.isFinite(m.decodeTokensPerSecond)&&m.decodeTokensPerSecond>=thresholds.decodeTokensPerSecondMin&&m.totalMs<=thresholds.totalMsMax,metrics:m}))}:null;
- if(performanceGate)performanceGate.passed=performanceGate.results.every(r=>r.passed);
  await mkdir("local-lab-evidence",{recursive:true});
- await writeFile("local-lab-evidence/"+engine+".json",JSON.stringify({engine,viewport:"390x844 emulation",candidate,reference,storageEvidence,installEvidence,technicalExecutionPassed:true,performanceGate,actualModelOutputs:answers,reasoningFixtureEvidence:reasoning?{performanceFixtures:answers.map(a=>({tokenBudget:a.performance.tokenBudget,tokenLimitReached:a.performance.tokenLimitReached,completionStatus:a.performance.completionStatus})),qualityResults,qualityGatePassed:qualityResults.length===6&&qualityResults.every(r=>r.passed),generalQualityCertified:false}:null,chunkEvidence,offline:true,externalRequests:outbound,realPhone:false,sha:process.env.GITHUB_SHA??null},null,2));
+ await writeFile("local-lab-evidence/"+engine+".json",JSON.stringify({engine,viewport:"390x844 emulation",candidate,reference,storageEvidence,installEvidence,technicalExecutionPassed:true,performanceGate,actualModelOutputs:answers,reasoningFixtureEvidence:reasoning?{performanceFixtures:answers.map(a=>({tokenBudget:a.performance.tokenBudget,tokenLimitReached:a.performance.tokenLimitReached,completionStatus:a.performance.completionStatus})),qualityResults,qualityGatePassed:qualityResults.length===6&&qualityResults.every(r=>r.passed),generalQualityCertified:false}:null,chunkEvidence,offline:true,externalRequests:outbound,realPhone:false,sha:checkoutSha,workflowSha:process.env.GITHUB_SHA??null},null,2));
  await page.screenshot({path:"local-lab-evidence/"+engine+".png"});
  console.log("Actual offline browser model output recorded; not physical-device certification.");
  if(performanceGate){console.log("DeepSeek performance gate: "+JSON.stringify({reference,performanceGate}));phase="performance-acceptance";assert.equal(performanceGate.passed,true,"Technical inference passed; desktop evaluation performance threshold failed");phase="reasoning-correctness";console.log("DeepSeek correctness gate: "+JSON.stringify(qualityResults.map(({id,expected,completed,formatPassed,mathStatus,parsedFinal,terminationEvidenceComplete,terminationAccepted,passed,performance})=>({id,expected,completed,formatPassed,mathStatus,parsedFinal,terminationEvidenceComplete,terminationAccepted,passed,tokenBudget:performance.tokenBudget,tokenLimitReached:performance.tokenLimitReached,termination:performance.termination}))));assert(qualityResults.length===6&&qualityResults.every(r=>r.passed),"Technical inference passed; completed reasoning fixture correctness failed");}
@@ -157,7 +158,7 @@ try{
  const status=await page?.locator("#status").innerText({timeout:3000}).catch(()=>null);
  const failure=await page?.locator("#status").getAttribute("data-install-failure",{timeout:3000}).catch(()=>null);
  const executionFailure=await page?.locator("#status").getAttribute("data-execution-failure",{timeout:3000}).catch(()=>null);
- const evidence={engine,candidate,reference,phase,activeFixture,executionFailure:executionFailure?JSON.parse(executionFailure):null,installFailure:installFailure??(failure?JSON.parse(failure):null),storageEvidence,status,diagnostics:diagnostics.slice(-100),error:String(error),sha:process.env.GITHUB_SHA??null};
+ const evidence={engine,candidate,reference,phase,activeFixture,executionFailure:executionFailure?JSON.parse(executionFailure):null,installFailure:installFailure??(failure?JSON.parse(failure):null),storageEvidence,status,diagnostics:diagnostics.slice(-100),error:String(error),sha:checkoutSha,workflowSha:process.env.GITHUB_SHA??null};
  console.error(JSON.stringify(evidence));
  await writeFile("local-lab-evidence/"+engine+"-failure.json",JSON.stringify(evidence,null,2));
  await page?.screenshot({path:"local-lab-evidence/"+engine+"-failure.png",timeout:5000}).catch(()=>{});
