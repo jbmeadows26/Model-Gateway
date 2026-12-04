@@ -68,13 +68,14 @@ $("install").onclick=async()=>{
 $("remove").onclick=async()=>{if(busy)return;busy=true;controls();try{await caches.delete(cacheName);installed=false;$("answer").textContent="";status("Model removed.");}catch(e){status(e.message);}finally{busy=false;controls();}};
 $("run").onclick=()=>{
  const prompt=$("prompt").value.trim();if(busy||!installed||!prompt)return;
- busy=true;controls();$("answer").textContent="";delete $("answer").dataset.performance;status("Loading local model…");
- const current=prepareWorker();
- const finish=(failed=false)=>{if(failed){current.terminate();if(worker===current)worker=null;}busy=false;controls();};
- current.onmessage=e=>{if(worker!==current)return;if(e.data.type==="progress"){status(e.data.message);return;}if(e.data.type==="result"){$("answer").textContent=e.data.answer;$("answer").dataset.performance=JSON.stringify(e.data.performance??null);status("Local response received; quality not certified.");}else status(e.data.message||"Local execution failed.");finish(e.data.type!=="result");};
- current.onerror=()=>{if(worker!==current)return;status("Local runtime unavailable or device memory exhausted.");finish(true);};
+ busy=true;controls();$("answer").textContent="";delete $("answer").dataset.performance;delete $("status").dataset.executionFailure;$("status").dataset.executionState="running";status("Loading local model…");
+ let current;
+ try{current=prepareWorker();}catch(e){$("status").dataset.executionFailure=JSON.stringify({phase:"worker-start",message:String(e?.message??e)});$("status").dataset.executionState="failed";status("Local runtime unavailable.");busy=false;controls();return;}
+ const finish=(failed=false)=>{if(failed||manifest.candidate==="deepseek-reasoning"){current.terminate();if(worker===current)worker=null;}$("status").dataset.executionState=failed?"failed":"succeeded";busy=false;controls();};
+ current.onmessage=e=>{if(worker!==current)return;if(e.data.type==="progress"){status(e.data.message);return;}if(e.data.type==="result"){$("answer").textContent=e.data.answer;$("answer").dataset.performance=JSON.stringify(e.data.performance??null);status("Local response received; quality not certified.");}else{$("status").dataset.executionFailure=JSON.stringify(e.data.failure??{phase:"worker",message:e.data.message||"Local execution failed."});status(e.data.message||"Local execution failed.");}finish(e.data.type!=="result");};
+ current.onerror=e=>{if(worker!==current)return;$("status").dataset.executionFailure=JSON.stringify({phase:"worker-error",message:e.message||"Local runtime unavailable or device memory exhausted."});status("Local runtime unavailable or device memory exhausted.");finish(true);};
  const evaluationMode=manifest.candidate==="deepseek-reasoning"&&["127.0.0.1","localhost","[::1]"].includes(location.hostname)&&new URL(location.href).searchParams.get("evaluation")==="reasoning-correctness"?"reasoning-correctness":null;
- current.postMessage({prompt,evaluationMode});
+ try{current.postMessage({prompt,evaluationMode});}catch(e){$("status").dataset.executionFailure=JSON.stringify({phase:"worker-message",message:String(e?.message??e)});status("Local execution failed.");finish(true);}
 };
-$("cancel").onclick=()=>{if(controller){controller.abort();return;}if(worker){worker.terminate();worker=null;busy=false;status("Local execution cancelled.");controls();}};
+$("cancel").onclick=()=>{if(controller){controller.abort();return;}if(worker){worker.terminate();worker=null;busy=false;$("status").dataset.executionState="cancelled";status("Local execution cancelled.");controls();}};
 init().catch(e=>{manifest=null;status(e.message);controls();});

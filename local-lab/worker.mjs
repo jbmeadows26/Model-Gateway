@@ -35,13 +35,13 @@ env.backends.onnx.wasm.numThreads=1;
 let running=false;
 self.onmessage=async({data})=>{
  if(running)return;running=true;
- let pipe;
+ let pipe,phase="validation",reply;
  try{
   if(env.version!=="3.8.1"||typeof data?.prompt!=="string"||!data.prompt.trim()||data.prompt.length>2000)throw Error("Unsupported runtime or prompt.");
   self.postMessage({type:"progress",message:"Initializing private CPU/WASM model…"});
   const started=performance.now();
-  await prepareRuntime();
-  pipe=await pipeline("text-generation","HuggingFaceTB/SmolLM2-135M-Instruct",{device:"wasm",dtype:"q8",local_files_only:true});
+  phase="runtime-init";await prepareRuntime();
+  phase="model-load";pipe=await pipeline("text-generation","HuggingFaceTB/SmolLM2-135M-Instruct",{device:"wasm",dtype:"q8",local_files_only:true});
   self.postMessage({type:"progress",message:"Generating locally…"});
   const generationStarted=performance.now();let first=null,last=null,tokens=0,lastTokenId=null;
   const streamer=new TextStreamer(pipe.tokenizer,{skip_prompt:true,callback_function:()=>{},token_callback_function:ids=>{
@@ -50,7 +50,7 @@ self.onmessage=async({data})=>{
   const defaultBudget=48;
   const qualityMode=data.evaluationMode==="reasoning-correctness"&&["127.0.0.1","localhost","[::1]"].includes(self.location.hostname)&&pipe.model?.config?.model_type==="qwen2"&&defaultBudget===96;
   const tokenBudget=qualityMode?256:defaultBudget;
-  const out=await pipe([{role:"user",content:data.prompt}],{max_new_tokens:tokenBudget,do_sample:false,return_full_text:false,streamer});
+  phase="generation";const out=await pipe([{role:"user",content:data.prompt}],{max_new_tokens:tokenBudget,do_sample:false,return_full_text:false,streamer});
   const elapsed=performance.now()-started;
   const toIds=v=>(Array.isArray(v)?v:v==null?[]:[v]).map(Number).filter(Number.isSafeInteger);
   const generationEos=toIds(pipe.model?.generation_config?.eos_token_id),modelEos=toIds(pipe.model?.config?.eos_token_id),tokenizerEos=toIds(pipe.tokenizer?.eos_token_id);
@@ -61,7 +61,7 @@ self.onmessage=async({data})=>{
   const raw=out?.[0]?.generated_text;
   const answer=typeof raw==="string"?raw:Array.isArray(raw)&&raw.at(-1)?.role==="assistant"?raw.at(-1).content:null;
   if(typeof answer!=="string"||!answer.trim())throw Error("No local response.");
-  self.postMessage({type:"result",answer,performance:metrics});
- }catch(e){self.postMessage({type:"error",message:String(e.message||e).slice(0,240)});}
- finally{await pipe?.dispose?.();running=false;}
+  reply={type:"result",answer,performance:metrics};
+ }catch(e){const message=String(e?.message??e).slice(0,240);reply={type:"error",message,failure:{phase,kind:typeof e,name:e?.name??null,message}};}
+ finally{try{await pipe?.dispose?.();}catch(e){const message=String(e?.message??e).slice(0,240);if(reply?.type!=="error")reply={type:"error",message,failure:{phase:"dispose",kind:typeof e,name:e?.name??null,message}};}running=false;self.postMessage(reply); }
 };

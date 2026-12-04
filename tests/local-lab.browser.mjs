@@ -26,7 +26,7 @@ const server=createServer(async(req,res)=>{
 await new Promise(r=>server.listen(0,"127.0.0.1",r));
 const origin="http://127.0.0.1:"+server.address().port,engine=process.env.LOCAL_QA_ENGINE==="webkit"?"webkit":"chromium";
 const browser=await (engine==="webkit"?webkit:chromium).launch();
-let page,persistent,profile,storageEvidence,installFailure,phase="setup";const diagnostics=[];
+let page,persistent,profile,storageEvidence,installFailure,activeFixture=null,phase="setup";const diagnostics=[];
 const reference={cpu:cpus()[0]?.model,logicalCpus:cpus().length,memoryBytes:totalmem(),os:platform(),arch:arch(),browserVersion:browser.version(),profile:reasoning?"persistent":"ephemeral",physicalDevice:false};
 async function reloadControls(){
  const results=[];
@@ -90,10 +90,11 @@ try{
  assert.equal(chunkEvidence.storedChunks,chunkEvidence.count);
  phase="offline-inference";privatePhase=true;await context.setOffline(true);
  const answers=[];
+ async function waitForResult(){await page.waitForFunction(()=>["succeeded","failed","cancelled"].includes(document.querySelector("#status")?.dataset.executionState),{},{timeout:inferenceTimeout});const state=await page.locator("#status").getAttribute("data-execution-state");const failure=await page.locator("#status").getAttribute("data-execution-failure");assert.equal(state,"succeeded","Local runtime terminal state: "+state+" "+(failure??""));assert.equal(await page.locator("#status").innerText(),"Local response received; quality not certified.");}
  async function metrics(){const m=JSON.parse(await page.locator("#answer").getAttribute("data-performance")??"null");if(reasoning){assert(m&&Number.isFinite(m.ttftMs)&&m.ttftMs>0&&m.generatedTokens>0&&Number.isFinite(m.totalMs));if(m.generatedTokens>1)assert(Number.isFinite(m.decodeTokensPerSecond)&&m.decodeTokensPerSecond>0);}return m;}
  for(const prompt of reasoning?["A box has 3 red balls and 2 blue balls. How many balls are in the box? Give the final number."]:["Reply with the word hello.","Name one color."]){
   await page.locator("#prompt").fill(prompt);await page.locator("#run").click();
-  await page.getByText("Local response received; quality not certified.",{exact:true}).waitFor({timeout:inferenceTimeout});
+  await waitForResult();
   const answer=(await page.locator("#answer").innerText()).trim();assert(answer);answers.push({prompt,answer,performance:await metrics()});
  }
  assert.deepEqual(outbound,[]);
@@ -101,7 +102,7 @@ try{
  // A cached model must actually execute after a cold offline navigation.
  const reloadPrompt=reasoning?"If each of 2 bags contains 4 apples, how many apples are there altogether? Give the final number.":"Name one animal.";
  await page.locator("#prompt").fill(reloadPrompt);await page.locator("#run").click();
- await page.getByText("Local response received; quality not certified.",{exact:true}).waitFor({timeout:inferenceTimeout});
+ await waitForResult();
  const reloadAnswer=(await page.locator("#answer").innerText()).trim();assert(reloadAnswer);
  answers.push({prompt:reloadPrompt,answer:reloadAnswer,performance:await metrics(),afterOfflineReload:true});
  assert.deepEqual(outbound,[]);
@@ -120,9 +121,10 @@ try{
    {id:"negative",question:"The temperature is 2 degrees and falls by 7 degrees. What is the new temperature in degrees?",expected:-5}
   ];
   for(const item of fixtures){
-   const fixture={...item,prompt:item.question+" After any reasoning, end with a separate line FINAL: followed by only the integer answer."};
+   const fixture={...item,prompt:item.question+"\nOutput format requirement: after any private reasoning, the visible answer must end with a separate plain-text line FINAL: <integer>. Replace <integer> with your calculated answer. Do not use Markdown, LaTeX, boxed numbers, or any text after that final line."};
+   activeFixture=fixture.id;console.log("DeepSeek fixture started: "+fixture.id);
    await page.locator("#prompt").fill(fixture.prompt);await page.locator("#run").click();
-   await page.getByText("Local response received; quality not certified.",{exact:true}).waitFor({timeout:inferenceTimeout});
+   await waitForResult();
    const answer=(await page.locator("#answer").innerText()).trim(),m=await metrics();
    const final=answer.match(/(?:^|\n)FINAL:\s*(-?\d+)\s*$/i);
    const completed=m.tokenBudget===256&&m.tokenLimitReached===false&&!(/<think>(?![\s\S]*<\/think>)/i.test(answer));
@@ -140,7 +142,7 @@ try{
   }
   assert.deepEqual(outbound,[]);
  }
- phase="removal";await page.locator("#remove").click();await page.getByText("Model removed.",{exact:true}).waitFor();
+ activeFixture=null;phase="removal";await page.locator("#remove").click();await page.getByText("Model removed.",{exact:true}).waitFor();
  assert(await page.locator("#run").isDisabled());
  assert.equal(await page.evaluate(async()=>(await caches.keys()).filter(x=>x.startsWith("eg-local-model-v1-")).length),0);
  const performanceGate=reasoning?{thresholds,referenceScope:"Linux x64 hosted CI desktop-class baseline; no physical-device claim",results:answers.map(({performance:m})=>({passed:m.loadMs<=thresholds.loadMsMax&&m.ttftMs<=thresholds.ttftMsMax&&m.generatedTokens>=thresholds.minGeneratedTokens&&Number.isFinite(m.decodeTokensPerSecond)&&m.decodeTokensPerSecond>=thresholds.decodeTokensPerSecondMin&&m.totalMs<=thresholds.totalMsMax,metrics:m}))}:null;
@@ -154,7 +156,8 @@ try{
  await mkdir("local-lab-evidence",{recursive:true});
  const status=await page?.locator("#status").innerText({timeout:3000}).catch(()=>null);
  const failure=await page?.locator("#status").getAttribute("data-install-failure",{timeout:3000}).catch(()=>null);
- const evidence={engine,candidate,reference,phase,installFailure:installFailure??(failure?JSON.parse(failure):null),storageEvidence,status,diagnostics:diagnostics.slice(-100),error:String(error),sha:process.env.GITHUB_SHA??null};
+ const executionFailure=await page?.locator("#status").getAttribute("data-execution-failure",{timeout:3000}).catch(()=>null);
+ const evidence={engine,candidate,reference,phase,activeFixture,executionFailure:executionFailure?JSON.parse(executionFailure):null,installFailure:installFailure??(failure?JSON.parse(failure):null),storageEvidence,status,diagnostics:diagnostics.slice(-100),error:String(error),sha:process.env.GITHUB_SHA??null};
  console.error(JSON.stringify(evidence));
  await writeFile("local-lab-evidence/"+engine+"-failure.json",JSON.stringify(evidence,null,2));
  await page?.screenshot({path:"local-lab-evidence/"+engine+"-failure.png",timeout:5000}).catch(()=>{});
