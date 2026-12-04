@@ -1,0 +1,38 @@
+name: Exact deployed security boundary
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Exact reviewed deployment commit SHA
+        required: true
+        type: string
+      target:
+        description: Approved Gateway alias
+        type: choice
+        options:
+          - https://elephant-gateway-testing.vercel.app
+          - https://elephantgateway.com
+        required: true
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify anonymous boundary without dispatch
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          TARGET: ${{ inputs.target }}
+        run: node scripts/verify-deployed-security.mjs "$TARGET" "$EXPECTED_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deployed-security-evidence
+          path: deployed-security-evidence.json
+          if-no-files-found: error

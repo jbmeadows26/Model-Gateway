@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'backend/**'
+      - 'scripts/verify-deployed-security.mjs'
+      - 'tests/deployed-security.test.mjs'
       - 'tests/hosted-security-acceptance.test.mjs'
       - 'tests/direct-execution.test.mjs'
       - 'tests/hosted-workflow.test.mjs'
@@ -26,7 +28,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p hosted-security-evidence
-          node --test tests/hosted-security-acceptance.test.mjs tests/direct-execution.test.mjs tests/hosted-workflow.test.mjs | tee hosted-security-evidence/test-results.tap
+          node --test tests/deployed-security.test.mjs tests/hosted-security-acceptance.test.mjs tests/direct-execution.test.mjs tests/hosted-workflow.test.mjs | tee hosted-security-evidence/test-results.tap
       - uses: actions/upload-artifact@v4
         if: always()
         with:
