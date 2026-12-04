@@ -71,8 +71,11 @@ try{
  await context.addInitScript(()=>{
   const NativeWorker=window.Worker;
   window.__qaWorkerResults=[];
+  window.__qaCancelOnProgress=false;
+  window.__qaCancelledWorkerCount=0;
   window.Worker=class extends NativeWorker{
-   constructor(url,opts){super(url,opts);if(new URL(url,location.href).pathname==="/local-lab/worker.mjs")this.addEventListener("message",e=>{if(e.data?.type==="result")window.__qaWorkerResults.push(e.data.answer);});}
+   constructor(url,opts){super(url,opts);if(new URL(url,location.href).pathname==="/local-lab/worker.mjs")this.addEventListener("message",e=>{if(e.data?.type==="result")window.__qaWorkerResults.push(e.data.answer);
+    if(e.data?.type==="progress"&&window.__qaCancelOnProgress){window.__qaCancelOnProgress=false;window.__qaCancelledWorkerCount++;document.querySelector("#private-model-cancel").click();}});}
   };
  });
  page=await context.newPage();
@@ -185,6 +188,52 @@ try{
  assert(!serverTraffic.some(r=>r.method!=="GET"||r.path.startsWith("/api/")),"Offline origin received an API request or write");
  assert(!offlineRequests.some(r=>r.method!=="GET"||r.origin!==origin&&r.origin!=="null"||r.path.startsWith("/api/")),"Unexpected offline external request or write");
  console.log("OFFLINE_ACCEPTANCE "+JSON.stringify(evidence.offline));
+ // Exercise cancellation after a real worker has begun, rather than guessing timing.
+ const countBefore=await page.evaluate(()=>window.__qaWorkerResults.length);
+ await page.evaluate(()=>{window.__qaCancelOnProgress=true;});
+ await prompt.fill("List several colors.");await run.click();
+ await result.getByText("Private execution cancelled.",{exact:true}).waitFor({timeout:30000});
+ assert.equal(await page.evaluate(()=>window.__qaCancelledWorkerCount),1,"No real worker progress before cancellation");
+ assert(await run.isEnabled());
+ assert(await page.locator("#private-model-cancel").isDisabled());
+ assert.equal(await page.evaluate(()=>window.__qaWorkerResults.length),countBefore);
+ evidence.lifecycle={cancelledAfterRealWorkerProgress:true};
+ async function recovery(){
+  const previous=await page.evaluate(()=>window.__qaWorkerResults.length);
+  await prompt.fill("Name one color.");await run.click();
+  await page.waitForFunction(n=>{const b=document.querySelector("#private-model-run");return window.__qaWorkerResults.length>n||(b&&!b.disabled);},previous,{timeout:180000});
+  assert(await page.evaluate(n=>window.__qaWorkerResults.length>n,previous),"Recovery failed: "+await result.innerText());
+  const answer=await page.evaluate(()=>window.__qaWorkerResults.at(-1));
+  assert(typeof answer==="string"&&answer.trim());
+  assert.equal((await result.innerText()).trim(),answer.trim());
+  return answer;
+ }
+ evidence.lifecycle.afterCancellation=await recovery();
+ // Corrupt one small artifact in this disposable test profile only; never touch real user storage.
+ const changed=await page.evaluate(async()=>{
+  const cache=await caches.open("eg-local-model-v1-smollm2");
+  const key=(await cache.keys()).find(r=>new URL(r.url).pathname.endsWith("/config.json"));
+  if(!key)throw Error("Model config artifact missing");
+  const original=await cache.match(key);
+  const bytes=await original.arrayBuffer();
+  const corrupted=new Uint8Array(bytes.slice(0));corrupted[0]^=1;
+  window.__qaOriginalArtifact={url:key.url,bytes,headers:[...original.headers]};
+  await cache.put(key,new Response(corrupted,{headers:original.headers}));
+  return {path:new URL(key.url).pathname,bytes:corrupted.length};
+ });
+ evidence.lifecycle.corruptionFixture=changed;
+ try{
+  const previous=await page.evaluate(()=>window.__qaWorkerResults.length);
+  await prompt.fill("Name one animal.");await run.click();
+  await result.getByText("Stored model integrity failed. Reinstall it.",{exact:true}).waitFor({timeout:30000});
+  assert.equal(await page.evaluate(()=>window.__qaWorkerResults.length),previous);
+  assert(await run.isEnabled());assert(await page.locator("#private-model-cancel").isDisabled());
+  evidence.lifecycle.corruptionRejected=true;
+ }finally{
+  await page.evaluate(async()=>{const item=window.__qaOriginalArtifact;if(!item)throw Error("Original artifact missing");const cache=await caches.open("eg-local-model-v1-smollm2");await cache.put(item.url,new Response(item.bytes,{headers:item.headers}));delete window.__qaOriginalArtifact;});
+ }
+ evidence.lifecycle.afterArtifactRestore=await recovery();
+ console.log("LIFECYCLE_ACCEPTANCE "+JSON.stringify(evidence.lifecycle));
  const removal=page;await page.getByRole("link",{name:"Install or manage private on-device AI",exact:true}).click();
  await removal.getByText("Model stored on this device.",{exact:true}).waitFor({timeout:30000});
  await removal.locator("#remove").click();await removal.getByText("Model removed.",{exact:true}).waitFor();
