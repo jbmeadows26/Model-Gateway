@@ -10,3 +10,6 @@ Scope: isolated SmolLM2 lab, not approval for the model catalog or integrated wo
 - Missing or disputed license evidence, unknown bundled dependency licenses, or changed artifact versions remain release blockers. No model activation based solely on a green evidence-collection check.
 
 Next acceptance: inspect generated inventory, reconcile bundled components and exact bytes, package notices, then test delivery from the consolidated release. Independent review remains outstanding.
+
+## ONNX upstream availability incident
+The exact prerelease package is `1.22.0-dev.20250409-89f8206ba4`. Microsoft's commit endpoint returned HTTP 404 in CI run 47289176928. The full historical commit was resolved in Intel's fork: `89f8206ba4f1c22c39e0297fb55272e8ce8cd7d0`. Its LICENSE and ThirdPartyNotices.txt Git blob IDs were inspected at that commit and pinned in scripts/onnx-license-pin.mjs. Only missing publisher responses (404/410) permit the exact historical fork fallback; all bytes must match the pinned Git object IDs. This is archived source evidence, not a fresh publisher signature or a complete redistribution approval. Do not use an unreviewed replacement version or an arbitrary branch. Independent audit of bundled-component coverage and notice delivery remains mandatory.

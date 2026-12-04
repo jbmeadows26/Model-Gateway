@@ -8,6 +8,7 @@ const model="HuggingFaceTB/SmolLM2-135M-Instruct",revision="12fd25f77366fa6b3b4b
 const root="local-license-evidence";
 const digest=b=>createHash("sha256").update(b).digest("hex");
 import {fetchEvidence as get} from "./fetch-security-evidence.mjs";
+import {onnxLicensePin,verifyOnnxVersion,verifyPinnedNotice} from "./onnx-license-pin.mjs";
 const base="https://huggingface.co/"+model+"/resolve/"+revision+"/";
 await mkdir(root,{recursive:true});
 const card=Buffer.from(await (await get(base+"README.md")).arrayBuffer());
@@ -40,22 +41,24 @@ try{
   if(name==="onnxruntime-web"){
    const repo=typeof reg.repository==="string"?reg.repository:reg.repository?.url;
    assert.match(repo||"",/^(?:git\+)?https:\/\/github\.com\/microsoft\/onnxruntime(?:\.git)?$/i,"Unexpected upstream repository");
-   const suffix=version.match(/-dev\.\d{8}-([a-f0-9]{7,40})$/i)?.[1];
-   const gitHead=reg.gitHead;
-   if(gitHead)assert.match(gitHead,/^[a-f0-9]{40}$/i);
-   if(suffix&&gitHead)assert(gitHead.startsWith(suffix),"Package source revision mismatch");
-   const ref=gitHead||suffix;
-   assert(ref,"Exact ONNX Runtime source revision unavailable");
-   const commit=await(await get("https://api.github.com/repos/microsoft/onnxruntime/commits/"+ref)).json();
-   assert.match(commit.sha,/^[a-f0-9]{40}$/i);assert(commit.sha.startsWith(ref),"Source revision resolution mismatch");
-   sourceRevision=commit.sha;
-   for(const path of ["LICENSE","ThirdPartyNotices.txt"]){
-    const source="https://raw.githubusercontent.com/microsoft/onnxruntime/"+sourceRevision+"/"+path;
-    const b=Buffer.from(await(await get(source)).arrayBuffer());
+   verifyOnnxVersion(version,reg.gitHead);
+   sourceRevision=onnxLicensePin.revision;
+   for(const [path,expectedBlob] of Object.entries(onnxLicensePin.blobs)){
+    let source="https://raw.githubusercontent.com/"+onnxLicensePin.publisher+"/"+sourceRevision+"/"+path;
+    let response;
+    try{response=await get(source);}
+    catch(error){
+     // A missing publisher repository may be recovered from the reviewed exact
+     // Git object in Intel's archive, never from a moving branch or new tag.
+     if(!/Publisher HTTP (404|410):/.test(String(error)))throw error;
+     source="https://raw.githubusercontent.com/"+onnxLicensePin.archive+"/"+sourceRevision+"/"+path;
+     response=await get(source);
+    }
+    const b=verifyPinnedNotice(Buffer.from(await response.arrayBuffer()),expectedBlob);
     if(path==="LICENSE"){assert.match(b.toString(),/MIT License/i);assert.match(b.toString(),/Microsoft Corporation/i);}
-    else assert(b.length>1000,"Unexpected upstream third-party notice");
+    else assert.match(b.toString(),/THIRD PARTY SOFTWARE NOTICES AND INFORMATION/i);
     await writeFile(join(root,slug+"-upstream-"+path),b);
-    notices.push({path,sha256:digest(b),source});
+    notices.push({path,sha256:digest(b),gitBlobSha:expectedBlob,source,sourceRevision,sourceKind:source.includes("/"+onnxLicensePin.archive+"/")?"pinned historical fork":"publisher"});
    }
   }
   assert(notices.some(x=>/^licen[sc]e/i.test(x.path)),"Missing package license: "+name);
