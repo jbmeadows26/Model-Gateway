@@ -50,7 +50,7 @@ $("install").onclick=async()=>{
    const bytes=await res.arrayBuffer();
    if(bytes.byteLength!==f.size||await digest(bytes,f.kind)!==f.hash)throw Error("Model integrity check failed: "+f.path);
    controller.signal.throwIfAborted();
-   await cache.put(local(f.path),new Response(bytes,{headers:{"Content-Type":f.path.endsWith(".json")?"application/json":"application/octet-stream"}}));
+   try{await cache.put(local(f.path),new Response(new Blob([bytes]),{headers:{"Content-Type":f.path.endsWith(".json")?"application/json":"application/octet-stream"}}));}catch(error){throw Error("Storage write failed for "+f.path+" ("+f.size+" bytes): "+error.message);}
   }
   await check();status(installed?"Download verified. Ready for local execution.":"Installation incomplete.");
  }catch(e){await caches.delete(cacheName);installed=false;status(e.name==="AbortError"?"Download cancelled.":e.message);}
