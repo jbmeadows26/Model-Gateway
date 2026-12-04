@@ -48,16 +48,17 @@ try {
  });
  page=await context.newPage();
  page.on('pageerror',e=>evidence.errors.push(e.message));
- const run=page.getByRole('button',{name:'Run installed private model',exact:true});
- const cancel=page.getByRole('button',{name:'Cancel private run',exact:true});
+ const run=page.locator('#private-model-run');
+ const cancel=page.locator('#private-model-cancel');
  const prompt=page.locator('#prompt');
- const result=cancel.locator('xpath=following-sibling::pre[1]');
+ const result=page.locator('#private-model-result');
  const record=name=>evidence.checks.push({name,passed:true});
  await page.goto(origin+'/workspace');
  await run.waitFor();
  await prompt.fill('Reply with one word.');
  await run.click();
- await result.getByText('Install the private model first.',{exact:true}).waitFor({timeout:30000});
+ await page.waitForFunction(()=>document.querySelector('#private-model-result')?.dataset.state==='error',null,{timeout:30000});
+ assert.equal(await result.textContent(),'Install the private model first.');
  record('missing-install-rejected');
  await page.getByRole('link',{name:'Install or manage private on-device AI'}).click();
  await page.getByText('Ready to download.',{exact:true}).waitFor({timeout:120000});
@@ -87,6 +88,7 @@ try {
  record('actual-workspace-prompt-execution');
  await prompt.fill('Write a long list of animals.');
  await run.click();
+ await page.waitForFunction(()=>document.querySelector('#private-model-result')?.dataset.state==='running',null,{timeout:30000});
  await cancel.click({timeout:30000});
  assert.equal(await result.textContent(),'Private execution cancelled.');
  assert(await run.isEnabled());
@@ -94,6 +96,28 @@ try {
  record('workspace-cancellation');
  await execute('Name one animal.');
  record('successful-run-after-cancellation');
+ // Inject a reversible corrupt artifact; never substitute a model response.
+ await page.evaluate(async()=>{
+  const shell=await caches.open('eg-local-shell-v1');
+  const manifest=await (await shell.match(location.origin+'/local-lab/manifest.json')).json();
+  const f=manifest.files.find(x=>x.path.endsWith('.json'));
+  if(!f)throw Error('Missing JSON artifact fixture');
+  const cache=await caches.open('eg-local-model-v1-smollm2');
+  const url=location.origin+'/local-lab/models/'+manifest.model+'/'+f.path;
+  window.__savedArtifact={url,response:await cache.match(url)};
+  await cache.put(url,new Response('corrupted acceptance fixture'));
+ });
+ await prompt.fill('Name a planet.');await run.click();
+ await page.waitForFunction(()=>document.querySelector('#private-model-result')?.dataset.state==='error',null,{timeout:30000});
+ assert.match(await result.textContent(),/Stored model integrity failed/);
+ record('corrupt-artifact-rejected');
+ await page.evaluate(async()=>{
+  const {url,response}=window.__savedArtifact;
+  await (await caches.open('eg-local-model-v1-smollm2')).put(url,response);
+  delete window.__savedArtifact;
+ });
+ await execute('Name one planet.');
+ record('successful-run-after-failed-task');
  assert(!requests.slice(baseline).some(r=>r.method!=='GET'||r.path.includes('/infer')));
  assert.deepEqual(external,[]);
  record('no-hosted-inference-requests');
@@ -107,7 +131,8 @@ try {
  await page.goto(origin+'/workspace');
  await run.waitFor();
  await prompt.fill('Name one fruit.');await run.click();
- await result.getByText('Install the private model first.',{exact:true}).waitFor({timeout:30000});
+ await page.waitForFunction(()=>document.querySelector('#private-model-result')?.dataset.state==='error',null,{timeout:30000});
+ assert.equal(await result.textContent(),'Install the private model first.');
  record('workspace-rejects-removed-model');
  evidence.passed=true;
 } catch(e){evidence.passed=false;evidence.failure=String(e);throw e;}

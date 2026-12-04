@@ -57,22 +57,23 @@ if (process.env.GATEWAY_LOCAL_LAB_PREVIEW === '1') {
   writeFileSync(entry,workspaceHtml.replace(anchor,'<p class="note"><a href="/local-lab/">Install or manage private on-device AI</a></p>'+anchor));
   const bridge=path.join(output,'local-workspace.mjs');
   writeFileSync(bridge,`const button=document.createElement("button");
-button.type="button";button.textContent="Run installed private model";
+button.type="button";button.id="private-model-run";button.textContent="Run installed private model";
 const prompt=document.getElementById("prompt");
-const result=document.createElement("pre");result.setAttribute("aria-live","polite");
-const cancel=document.createElement("button");cancel.type="button";cancel.textContent="Cancel private run";cancel.disabled=true;
-let worker;
+const result=document.createElement("pre");result.id="private-model-result";result.dataset.state="idle";result.setAttribute("aria-live","polite");
+const cancel=document.createElement("button");cancel.type="button";cancel.id="private-model-cancel";cancel.textContent="Cancel private run";cancel.disabled=true;
+let worker,sequence=0;
 button.onclick=async()=>{
  if(worker||button.disabled)return;
  const task=prompt.value.trim();if(!task||task.length>2000){result.textContent="Enter a task of 1–2000 characters.";return;}
- button.disabled=true;
+ button.disabled=true;cancel.disabled=false;const run=++sequence;result.dataset.state="verifying";result.textContent="Verifying installed model…";
  try{
- const response=await fetch("/local-lab/manifest.json",{cache:"no-store"});
- if(!response.ok)throw Error("Private runtime unavailable.");
+ const response=await (await caches.open("eg-local-shell-v1")).match(new URL("/local-lab/manifest.json",location.origin).href);
+ if(!response?.ok)throw Error("Install the private model first.");
  const m=await response.json();
  if(m.model!=="HuggingFaceTB/SmolLM2-135M-Instruct"||m.revision!=="12fd25f77366fa6b3b4b768ec3050bf629380bac"||m.runtime!=="3.8.1"||m.files.length!==6)throw Error("Unexpected private runtime manifest.");
  const cache=await caches.open("eg-local-model-v1-smollm2");
  for(const f of m.files){
+ if(run!==sequence)return;
  const entry=await cache.match(new URL("/local-lab/models/"+m.model+"/"+f.path,location.origin).href);
  if(!entry)throw Error("Install the private model first.");
  const bytes=await entry.arrayBuffer();
@@ -80,15 +81,16 @@ button.onclick=async()=>{
  const hash=Array.from(new Uint8Array(await crypto.subtle.digest(f.kind==="git-sha1"?"SHA-1":"SHA-256",data)),b=>b.toString(16).padStart(2,"0")).join("");
  if(bytes.byteLength!==f.size||hash!==f.hash)throw Error("Stored model integrity failed. Reinstall it.");
  }
+ if(run!==sequence)return;
  worker=new Worker("/local-lab/worker.mjs",{type:"module"});
  cancel.disabled=false;
  const finish=()=>{worker?.terminate();worker=null;button.disabled=false;cancel.disabled=true;};
- worker.onmessage=({data})=>{result.textContent=data.type==="result"?data.answer:data.message||"Private execution failed.";if(data.type!=="progress")finish();};
- worker.onerror=()=>{result.textContent="Private runtime failed.";finish();};
- result.textContent="Running on device…";worker.postMessage({prompt:task});
- }catch(e){result.textContent=e.message;button.disabled=false;}
+ worker.onmessage=({data})=>{if(run!==sequence)return;result.dataset.state=data.type==="result"?"complete":data.type==="progress"?"running":"error";result.textContent=data.type==="result"?data.answer:data.message||"Private execution failed.";if(data.type!=="progress")finish();};
+ worker.onerror=()=>{if(run!==sequence)return;result.dataset.state="error";result.textContent="Private runtime failed.";finish();};
+ result.dataset.state="running";result.textContent="Running on device…";worker.postMessage({prompt:task});
+ }catch(e){if(run!==sequence)return;result.dataset.state="error";result.textContent=e.message;worker?.terminate();worker=null;button.disabled=false;cancel.disabled=true;}
 };
-cancel.onclick=()=>{worker?.terminate();worker=null;button.disabled=false;cancel.disabled=true;result.textContent="Private execution cancelled.";};
+cancel.onclick=()=>{sequence++;worker?.terminate();worker=null;button.disabled=false;cancel.disabled=true;result.dataset.state="cancelled";result.textContent="Private execution cancelled.";};
 document.getElementById("prompt").after(button,cancel,result);
 `);
   const previewHtml=readFileSync(entry,'utf8');
