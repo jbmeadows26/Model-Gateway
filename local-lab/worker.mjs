@@ -3,7 +3,18 @@ env.allowRemoteModels=false;
 env.allowLocalModels=true;
 env.localModelPath=new URL("./models/",import.meta.url).href;
 env.useBrowserCache=false;
-env.useCustomCache=false;
+// Read verified model assets directly from CacheStorage rather than relying
+// on offline service-worker interception of dedicated-worker fetches.
+env.useCustomCache=true;
+env.customCache={
+ async match(request){
+  const url=new URL(typeof request==="string"?request:request.url,self.location.href);
+  const base=new URL(env.localModelPath);
+  if(url.origin!==base.origin||!url.pathname.startsWith(base.pathname))return undefined;
+  return (await caches.open("eg-local-model-v1-smollm2")).match(url.href);
+ },
+ async put(){throw Error("Runtime cannot modify verified model cache.");}
+};
 env.backends.onnx.wasm.wasmPaths=new URL("./vendor/",import.meta.url).href;
 env.backends.onnx.wasm.numThreads=1;
 let running=false;
