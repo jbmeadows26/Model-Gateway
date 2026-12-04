@@ -19,9 +19,13 @@ const server=createServer(async(req,res)=>{
 await new Promise(r=>server.listen(0,"127.0.0.1",r));
 const origin="http://127.0.0.1:"+server.address().port,engine=process.env.LOCAL_QA_ENGINE==="webkit"?"webkit":"chromium";
 const browser=await (engine==="webkit"?webkit:chromium).launch();
+let page;const diagnostics=[];
 try{
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
- const page=await context.newPage(),outbound=[];let privatePhase=false;
+ page=await context.newPage();const outbound=[];
+ page.on("console",m=>diagnostics.push({type:m.type(),message:m.text().slice(0,500)}));
+ page.on("pageerror",e=>diagnostics.push({type:"pageerror",message:e.message}));
+ context.on("requestfailed",r=>diagnostics.push({type:"requestfailed",url:r.url().split("?")[0],error:r.failure()?.errorText}));let privatePhase=false;
  context.on("request",req=>{if(privatePhase&&!req.url().startsWith(origin)&&!req.url().startsWith("blob:"))outbound.push(req.url());});
  await page.goto(origin+"/local-lab/");
  await page.getByText("Ready to download.",{exact:true}).waitFor({timeout:120000});
@@ -43,4 +47,12 @@ try{
  await writeFile("local-lab-evidence/"+engine+".json",JSON.stringify({engine,viewport:"390x844 emulation",actualModelOutputs:answers,offline:true,externalRequests:outbound,realPhone:false,sha:process.env.GITHUB_SHA??null},null,2));
  await page.screenshot({path:"local-lab-evidence/"+engine+".png"});
  console.log("Actual offline browser model output recorded; not physical-device certification.");
+ }catch(error){
+ await mkdir("local-lab-evidence",{recursive:true});
+ const status=await page?.locator("#status").innerText({timeout:3000}).catch(()=>null);
+ const evidence={engine,status,diagnostics:diagnostics.slice(-100),error:String(error),sha:process.env.GITHUB_SHA??null};
+ console.error(JSON.stringify(evidence));
+ await writeFile("local-lab-evidence/"+engine+"-failure.json",JSON.stringify(evidence,null,2));
+ await page?.screenshot({path:"local-lab-evidence/"+engine+"-failure.png",timeout:5000}).catch(()=>{});
+ throw error;
 }finally{await browser.close();server.close();}
