@@ -1,8 +1,9 @@
 import {chromium,webkit,firefox} from "playwright";
 import {createServer} from "node:http";
-import {readFile,stat,mkdir,writeFile} from "node:fs/promises";
-import {resolve,extname,sep} from "node:path";
+import {readFile,stat,mkdir,writeFile,mkdtemp,rm} from "node:fs/promises";
+import {resolve,extname,sep,join} from "node:path";
 import assert from "node:assert/strict";
+import {tmpdir} from "node:os";
 const root=resolve("vercel-public"), engine=process.env.QA_ENGINE;
 assert(["chromium","webkit","firefox","edge"].includes(engine));
 const types={".html":"text/html",".mjs":"text/javascript",".js":"text/javascript",".css":"text/css",".json":"application/json",".wasm":"application/wasm",".svg":"image/svg+xml",".png":"image/png",".woff2":"font/woff2"};
@@ -11,6 +12,7 @@ const server=createServer(async(req,res)=>{
  try{
   const u=new URL(req.url,"http://localhost");
   if(u.pathname.startsWith("/api/")){apiRequests.push({method:req.method,path:u.pathname});res.writeHead(503,{"Content-Type":"application/json"}).end('{"error":"Hosted API disabled in QA"}');return;}
+  if(u.pathname==="/qa-storage/"||u.pathname==="/qa-storage/other/"){res.writeHead(200,{"Content-Type":"text/html"}).end("<!doctype html><title>Storage control</title>");return;}
   const path=u.pathname==="/workspace"?"/workspace.html":u.pathname;
   let p=resolve(root,"."+decodeURIComponent(path));
   if(p!==root&&!p.startsWith(root+sep)){res.writeHead(403).end();return;}
@@ -23,11 +25,39 @@ const server=createServer(async(req,res)=>{
 await new Promise(r=>server.listen(0,"127.0.0.1",r));
 const origin="http://127.0.0.1:"+server.address().port;
 const mobile=["chromium","webkit"].includes(engine);
-let browser,page,context;const diagnostics=[],layouts=[],blocked=[],workerEvidence=[];
+let browser,page,context,profile;const diagnostics=[],layouts=[],blocked=[],workerEvidence=[];
 const evidence={engine,head:process.env.QA_HEAD_SHA,physicalDevice:false,scope:"built workspace preview, hosted APIs disabled"};
+const browserType=({chromium,webkit,firefox,edge:chromium}[engine]);
+const options={...(mobile?{viewport:{width:390,height:844},isMobile:true,hasTouch:true}:{viewport:{width:1440,height:900}}),...(engine==="edge"?{channel:"msedge"}:{})};
+async function storageControl(ctx){
+ const tab=await ctx.newPage();const observations=[];
+ try{
+  await tab.goto(origin+"/qa-storage/");
+  await tab.evaluate(async()=>{const c=await caches.open("eg-qa-control");await c.put("/qa-storage/probe",new Response("control"));});
+  for(const path of ["/qa-storage/other/","/workspace","/local-lab/","/qa-storage/"]){
+   await tab.goto(origin+path);
+   const value=await tab.evaluate(async()=>{const c=await caches.open("eg-qa-control");return (await c.match("/qa-storage/probe"))?.text()??null;});
+   observations.push({path,value});
+  }
+  return observations;
+ }finally{await tab.close();}
+}
 try{
- browser=await ({chromium,webkit,firefox,edge:chromium}[engine]).launch(engine==="edge"?{channel:"msedge"}:{});
- context=await browser.newContext(mobile?{viewport:{width:390,height:844},isMobile:true,hasTouch:true}:{viewport:{width:1440,height:900}});
+ // Audit the original ephemeral profile independently. Do not seed or copy any model caches.
+ browser=await browserType.launch(engine==="edge"?{channel:"msedge"}:{});
+ const transient=await browser.newContext(options);
+ try{evidence.ephemeralStorageControl=await storageControl(transient);}catch(e){evidence.ephemeralStorageControlError=String(e);}
+ finally{await transient.close();await browser.close();browser=null;}
+ // Use an empty persistent profile, matching normal user browsing rather than private mode.
+ profile=await mkdtemp(join(tmpdir(),"eg-workspace-qa-"));
+ context=await browserType.launchPersistentContext(profile,options);
+ evidence.profileType="fresh persistent browser profile";
+ evidence.persistentStorageControl=await storageControl(context);
+ assert(evidence.persistentStorageControl.every(x=>x.value==="control"),"Same-origin persistent CacheStorage control failed");
+ // Use a different clean profile for the actual model test; control must not pre-initialize the lab.
+ await context.close();context=null;await rm(profile,{recursive:true,force:true});
+ profile=await mkdtemp(join(tmpdir(),"eg-workspace-model-"));
+ context=await browserType.launchPersistentContext(profile,options);
  let allowDownloads=false;
  await context.route("**/*",route=>{
   const url=new URL(route.request().url());
@@ -89,11 +119,11 @@ try{
  await removal.locator("#remove").click();await removal.getByText("Model removed.",{exact:true}).waitFor();
  await removal.getByRole("link",{name:"Elephant Gateway",exact:true}).click();await run.waitFor({timeout:30000});
  await prompt.fill("Name one animal.");await run.click();await result.getByText("Install the private model first.",{exact:true}).waitFor({timeout:30000});
- evidence.passed=true;evidence.browserVersion=browser.version();
+ evidence.passed=true;evidence.browserVersion=await page.evaluate(()=>navigator.userAgent);
 }catch(e){evidence.passed=false;evidence.error=String(e);evidence.visibleResult=await page?.locator("#prompt + button + button + pre").innerText({timeout:2000}).catch(()=>null);console.error(JSON.stringify({...evidence,diagnostics,workerEvidence}));throw e;}
 finally{
  await mkdir("workspace-cross-device-evidence",{recursive:true});
  await writeFile("workspace-cross-device-evidence/"+engine+".json",JSON.stringify({...evidence,layouts,workerEvidence,apiRequests,blocked,diagnostics},null,2));
  await page?.screenshot({path:"workspace-cross-device-evidence/"+engine+".png",timeout:5000}).catch(()=>{});
- await browser?.close();server.close();
+ await context?.close();await browser?.close();if(profile)await rm(profile,{recursive:true,force:true});server.close();
 }
