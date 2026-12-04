@@ -13,7 +13,7 @@
   const count=Math.ceil(bytes.byteLength/CHUNK);
   for(let i=0;i<count;i++){
    signal?.throwIfAborted();
-   const part=bytes.slice(i*CHUNK,Math.min((i+1)*CHUNK,bytes.byteLength));
+   const part=new Uint8Array(bytes,i*CHUNK,Math.min(CHUNK,bytes.byteLength-i*CHUNK));
    await cache.put(key(url,i),new Response(new Blob([part])));
   }
   signal?.throwIfAborted();
@@ -25,7 +25,7 @@
   const marker=index.headers.get("X-EG-Chunk-Count");
   if(marker===null)return index;
   const count=Number(marker),size=Number(index.headers.get("X-EG-Byte-Length"));
-  if(!Number.isSafeInteger(size)||size<=CHUNK||size>=700000000||!Number.isSafeInteger(count)||count!==Math.ceil(size/CHUNK))return undefined;
+  if(!Number.isSafeInteger(size)||size<=CHUNK||size>=1900000000||!Number.isSafeInteger(count)||count!==Math.ceil(size/CHUNK))return undefined;
   const parts=[];
   for(let i=0;i<count;i++){
    const response=await cache.match(key(url,i));if(!response)return undefined;

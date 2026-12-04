@@ -4,6 +4,8 @@ import {readFile,stat,mkdir,writeFile} from "node:fs/promises";
 import {resolve,extname,sep} from "node:path";
 import assert from "node:assert/strict";
 const root=resolve(".local-lab-build");
+const candidate=process.env.GATEWAY_LOCAL_CANDIDATE||"smollm2",reasoning=candidate==="deepseek-reasoning";
+const installTimeout=reasoning?600000:300000,inferenceTimeout=reasoning?600000:180000;
 const types={".html":"text/html",".mjs":"text/javascript",".js":"text/javascript",".css":"text/css",".json":"application/json",".wasm":"application/wasm"};
 const server=createServer(async(req,res)=>{
  try{
@@ -55,7 +57,7 @@ try{
  await page.getByText("Ready to download.",{exact:true}).waitFor({timeout:120000});
  assert(await page.locator("#install").isDisabled());
  await page.locator("#consent").check();await page.locator("#install").click();
- await page.waitForFunction(()=>{const s=document.querySelector("#status").textContent;return s==="Download verified. Ready for local execution."||(document.querySelector("#cancel").disabled&&!s.startsWith("Downloading "));},{},{timeout:300000});
+ await page.waitForFunction(()=>{const s=document.querySelector("#status").textContent;return s==="Download verified. Ready for local execution."||(document.querySelector("#cancel").disabled&&!s.startsWith("Downloading "));},{},{timeout:installTimeout});
  assert.equal(await page.locator("#status").innerText(),"Download verified. Ready for local execution.");
  const chunkEvidence=await page.evaluate(async()=>{
   const manifest=await (await fetch("./manifest.json")).json(),weight=manifest.files.find(f=>f.path.endsWith(".onnx"));
@@ -70,17 +72,17 @@ try{
  assert.equal(chunkEvidence.storedChunks,chunkEvidence.count);
  privatePhase=true;await context.setOffline(true);
  const answers=[];
- for(const prompt of ["Reply with the word hello.","Name one color."]){
+ for(const prompt of reasoning?["A box has 3 red balls and 2 blue balls. How many balls are in the box? Give the final number."]:["Reply with the word hello.","Name one color."]){
   await page.locator("#prompt").fill(prompt);await page.locator("#run").click();
-  await page.getByText("Local response received; quality not certified.",{exact:true}).waitFor({timeout:180000});
+  await page.getByText("Local response received; quality not certified.",{exact:true}).waitFor({timeout:inferenceTimeout});
   const answer=(await page.locator("#answer").innerText()).trim();assert(answer);answers.push({prompt,answer});
  }
  assert.deepEqual(outbound,[]);
  await page.reload();await page.getByText("Model stored on this device.",{exact:true}).waitFor({timeout:30000});
  // A cached model must actually execute after a cold offline navigation.
- const reloadPrompt="Name one animal.";
+ const reloadPrompt=reasoning?"If each of 2 bags contains 4 apples, how many apples are there altogether? Give the final number.":"Name one animal.";
  await page.locator("#prompt").fill(reloadPrompt);await page.locator("#run").click();
- await page.getByText("Local response received; quality not certified.",{exact:true}).waitFor({timeout:180000});
+ await page.getByText("Local response received; quality not certified.",{exact:true}).waitFor({timeout:inferenceTimeout});
  const reloadAnswer=(await page.locator("#answer").innerText()).trim();assert(reloadAnswer);
  answers.push({prompt:reloadPrompt,answer:reloadAnswer,afterOfflineReload:true});
  assert.deepEqual(outbound,[]);
@@ -88,7 +90,7 @@ try{
  assert(await page.locator("#run").isDisabled());
  assert.equal(await page.evaluate(async()=>(await caches.keys()).filter(x=>x.startsWith("eg-local-model-v1-")).length),0);
  await mkdir("local-lab-evidence",{recursive:true});
- await writeFile("local-lab-evidence/"+engine+".json",JSON.stringify({engine,viewport:"390x844 emulation",actualModelOutputs:answers,chunkEvidence,offline:true,externalRequests:outbound,realPhone:false,sha:process.env.GITHUB_SHA??null},null,2));
+ await writeFile("local-lab-evidence/"+engine+".json",JSON.stringify({engine,viewport:"390x844 emulation",candidate,actualModelOutputs:answers,reasoningFixtureEvidence:reasoning?{expectedAnswers:[5,8],rawOutputsRecorded:true,qualityCertified:false}:null,chunkEvidence,offline:true,externalRequests:outbound,realPhone:false,sha:process.env.GITHUB_SHA??null},null,2));
  await page.screenshot({path:"local-lab-evidence/"+engine+".png"});
  console.log("Actual offline browser model output recorded; not physical-device certification.");
  }catch(error){
