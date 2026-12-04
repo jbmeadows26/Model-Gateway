@@ -42,3 +42,13 @@ function compare(source, target) {
 }
 compare(workspace, output);
 console.log('Marketing export staged at /; workspace at /workspace, original workspace assets byte-identical.');
+
+// Explicit opt-in for isolated integration previews only; production remains unchanged.
+if (process.env.GATEWAY_LOCAL_LAB_PREVIEW === '1') {
+  execFileSync(process.execPath, [path.join(root, 'scripts/build-local-lab.mjs')], {cwd:root, env, stdio:'inherit'});
+  const target=path.join(output,'local-lab');
+  assert(!existsSync(target),'Local lab asset collision');
+  cpSync(path.join(root,'.local-lab-build'),target,{recursive:true,force:false,errorOnExist:true});
+  assert(existsSync(path.join(target,'manifest.json')),'Local runtime manifest missing');
+  console.log('Isolated local model lab staged at /local-lab/; no hosted inference activation.');
+}
