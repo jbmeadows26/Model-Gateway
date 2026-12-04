@@ -65,6 +65,13 @@ try{
  }
  assert.deepEqual(outbound,[]);
  await page.reload();await page.getByText("Model stored on this device.",{exact:true}).waitFor({timeout:30000});
+ // A cached model must actually execute after a cold offline navigation.
+ const reloadPrompt="Name one animal.";
+ await page.locator("#prompt").fill(reloadPrompt);await page.locator("#run").click();
+ await page.getByText("Local response received; quality not certified.",{exact:true}).waitFor({timeout:180000});
+ const reloadAnswer=(await page.locator("#answer").innerText()).trim();assert(reloadAnswer);
+ answers.push({prompt:reloadPrompt,answer:reloadAnswer,afterOfflineReload:true});
+ assert.deepEqual(outbound,[]);
  await page.locator("#remove").click();await page.getByText("Model removed.",{exact:true}).waitFor();
  assert(await page.locator("#run").isDisabled());
  await mkdir("local-lab-evidence",{recursive:true});
