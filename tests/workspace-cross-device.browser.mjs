@@ -94,6 +94,8 @@ try{
  // Verify the actual workspace-to-lab-to-workspace navigation, not a synthetic parallel-tab handoff.
  const cacheProbe=await page.evaluate(async()=>{const c=await caches.open("eg-local-model-v1-smollm2");return (await c.keys()).length;});
  evidence.workspaceCachedArtifactCount=cacheProbe;assert.equal(cacheProbe,6,"Installed artifacts not visible in returned workspace");
+ await page.waitForFunction(()=>navigator.serviceWorker.controller?.scriptURL===new URL("/workspace-offline-sw.js",location.origin).href,null,{timeout:30000});
+ evidence.workspaceOfflineController=await page.evaluate(()=>navigator.serviceWorker.controller.scriptURL);
  for(const [width,height] of (mobile?[[390,844],[844,390],[768,1024],[1024,768]]:[[1440,900],[1280,720]])){
   await page.setViewportSize({width,height});
   const metrics=await page.evaluate(()=>{const p=document.querySelector("#prompt"),b=p.nextElementSibling,c=b.nextElementSibling;return {width:innerWidth,height:innerHeight,scrollWidth:document.documentElement.scrollWidth,controls:[p,b,c].map(e=>{const r=e.getBoundingClientRect();return {width:r.width,height:r.height,left:r.left,right:r.right};})};});
@@ -141,6 +143,7 @@ try{
    try{
     await cold.goto(origin+"/workspace",{timeout:30000});
     await cold.getByRole("button",{name:"Run installed private model",exact:true}).waitFor({timeout:15000});
+    assert.equal(await cold.evaluate(()=>navigator.serviceWorker.controller?.scriptURL),origin+"/workspace-offline-sw.js");
     const old=page;page=cold;
     // Locators above belong to the original page; use explicit cold-page locators here.
     try{
