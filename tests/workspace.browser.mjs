@@ -118,12 +118,10 @@ try{
     await page.getByRole("button",{name:"Sign in to Elephant Gateway",exact:true}).click();await page.getByRole("button",{name:"Sign out of Elephant Gateway",exact:true}).waitFor();assert.equal(exchangeCount,1);
     await page.locator("#pick-models").click();assert.ok(await page.locator("#model-picker").isVisible());await page.locator("#models input").first().waitFor();
     assert.equal(await page.locator("#models input").count(),7);
-    assert.equal(await page.locator("#models .catalog-model").count(),10);
-    const independent=page.locator('#models [data-model="registry::hf-hub::fixture/speech"]');assert.equal(await independent.count(),1);assert.equal(await independent.locator("input").count(),0);assert.equal(await independent.locator("a").getAttribute("href"),"https://huggingface.co/fixture/speech");
-    await page.locator("#picker-collections [data-collection=coding]").click();assert.equal(await page.locator("#models .catalog-model:visible").count(),1);assert.equal(await page.locator("#models input:checked").count(),0);
-    assert.match(await page.locator("#models .catalog-model:visible").textContent(),/listed only/);
-    assert.equal(await page.locator("#models .catalog-model:visible a").getAttribute("href"),"https://huggingface.co/fixture/coding-pro");
-    await page.locator("#picker-collections [data-collection=compare]").click();assert.equal(await page.locator("#models .catalog-model:visible").count(),10);
+    assert.equal(await page.locator("#models .catalog-model").count(),7);
+    assert.equal(await page.locator('#models [data-model^="registry::"]').count(),0,"Discovery-only entries must not appear in the operational picker");
+    await page.locator("#picker-collections [data-collection=coding]").click();assert.equal(await page.locator("#models .catalog-model:visible").count(),0);assert.equal(await page.locator("#models input:checked").count(),0);
+    await page.locator("#picker-collections [data-collection=compare]").click();assert.equal(await page.locator("#models .catalog-model:visible").count(),7);
     await page.locator("#access-filter").selectOption("free");assert.equal(await page.locator("#models .catalog-model:visible").count(),7);
     await page.locator("#access-filter").selectOption("all");assert.equal(await page.locator("#models input:checked").count(),0);
     const fits=await page.evaluate(()=>({height:document.documentElement.scrollHeight,width:document.documentElement.scrollWidth,viewH:innerHeight,viewW:innerWidth}));
