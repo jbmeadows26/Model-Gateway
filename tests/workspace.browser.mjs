@@ -120,7 +120,7 @@ try{
     assert.equal(await page.locator("#models input").count(),7);
     assert.equal(await page.locator("#models .catalog-model").count(),7);
     assert.equal(await page.locator('#models [data-model^="registry::"]').count(),0,"Discovery-only entries must not appear in the operational picker");
-    await page.locator("#picker-collections [data-collection=coding]").click();assert.equal(await page.locator("#models .catalog-model:visible").count(),0);assert.equal(await page.locator("#models input:checked").count(),0);
+    const coding=page.locator("#picker-collections [data-collection=coding]");assert.equal(await coding.isDisabled(),true);assert.match(await coding.getAttribute("aria-label"),/0 listed models/);assert.equal(await page.locator("#models input:checked").count(),0);
     await page.locator("#picker-collections [data-collection=compare]").click();assert.equal(await page.locator("#models .catalog-model:visible").count(),7);
     await page.locator("#access-filter").selectOption("free");assert.equal(await page.locator("#models .catalog-model:visible").count(),7);
     await page.locator("#access-filter").selectOption("all");assert.equal(await page.locator("#models input:checked").count(),0);
