@@ -8,9 +8,11 @@ const root=resolve("vercel-public"), engine=process.env.QA_ENGINE;
 assert(["chromium","webkit","firefox","edge"].includes(engine));
 const types={".html":"text/html",".mjs":"text/javascript",".js":"text/javascript",".css":"text/css",".json":"application/json",".wasm":"application/wasm",".svg":"image/svg+xml",".png":"image/png",".woff2":"font/woff2"};
 const apiRequests=[];
+let offlineGate=false;const serverTraffic=[];
 const server=createServer(async(req,res)=>{
  try{
   const u=new URL(req.url,"http://localhost");
+  if(offlineGate){serverTraffic.push({method:req.method,path:u.pathname});res.writeHead(503).end("Network disabled by offline acceptance gate");return;}
   if(u.pathname.startsWith("/api/")){apiRequests.push({method:req.method,path:u.pathname});res.writeHead(503,{"Content-Type":"application/json"}).end('{"error":"Hosted API disabled in QA"}');return;}
   if(u.pathname==="/qa-storage/"||u.pathname==="/qa-storage/other/"){res.writeHead(200,{"Content-Type":"text/html"}).end("<!doctype html><title>Storage control</title>");return;}
   const path=u.pathname==="/workspace"?"/workspace.html":u.pathname;
@@ -114,11 +116,53 @@ try{
  }
  assert(!apiRequests.slice(start).some(x=>x.method!=="GET"||/infer|dispatch|workflow\/start/.test(x.path)),"Hosted execution attempted");
  assert(!blocked.slice(externalStart).some(x=>x.method!=="GET"),"External write attempted");
+ // Offline acceptance is a separate gate from online workspace inference.
+ evidence.offline={warm:null,cold:null,networkMode:"browser context offline plus origin rejects every request"};
+ async function verifyOffline(label){
+  const previous=await page.evaluate(()=>window.__qaWorkerResults.length);
+  await prompt.fill(label==="warm"?"Name one animal.":"Name one fruit.");
+  await run.click();
+  await page.waitForFunction(n=>{const b=document.querySelector("#prompt + button");return window.__qaWorkerResults.length>n||(b&&!b.disabled);},previous,{timeout:180000});
+  assert(await page.evaluate(n=>window.__qaWorkerResults.length>n,previous),"No actual offline worker result: "+await result.innerText());
+  const answer=await page.evaluate(()=>window.__qaWorkerResults.at(-1));
+  assert(typeof answer==="string"&&answer.trim());
+  assert.equal((await result.innerText()).trim(),answer.trim());
+  return {passed:true,answer};
+ }
+ offlineGate=true;
+ try{
+  await context.setOffline(true);
+  assert.equal(await page.evaluate(()=>navigator.onLine),false,"Browser did not enter offline mode");
+  try{evidence.offline.warm=await verifyOffline("warm");}
+  catch(e){evidence.offline.warm={passed:false,error:String(e),visibleResult:await result.innerText({timeout:2000}).catch(()=>null)};}
+  try{
+   // A fresh page must navigate to the workspace without a live server or prior document.
+   const cold=await context.newPage();
+   try{
+    await cold.goto(origin+"/workspace",{timeout:30000});
+    await cold.getByRole("button",{name:"Run installed private model",exact:true}).waitFor({timeout:15000});
+    const old=page;page=cold;
+    // Locators above belong to the original page; use explicit cold-page locators here.
+    try{
+     const p=cold.locator("#prompt"),b=cold.getByRole("button",{name:"Run installed private model",exact:true}),out=cold.locator("#prompt + button + button + pre");
+     await p.fill("Name one fruit.");await b.click();
+     await cold.waitForFunction(()=>{const btn=document.querySelector("#prompt + button");return window.__qaWorkerResults.length>0||(btn&&!btn.disabled);},null,{timeout:180000});
+     const answer=await cold.evaluate(()=>window.__qaWorkerResults.at(-1));
+     assert(typeof answer==="string"&&answer.trim(),"No actual cold offline worker result: "+await out.innerText());
+     assert.equal((await out.innerText()).trim(),answer.trim());
+     evidence.offline.cold={passed:true,answer};
+    }finally{page=old;}
+   }finally{await cold.close();}
+  }catch(e){evidence.offline.cold={passed:false,error:String(e)};}
+ }finally{offlineGate=false;await context.setOffline(false);}
+ evidence.offline.originRequests=serverTraffic;
+ console.log("OFFLINE_ACCEPTANCE "+JSON.stringify(evidence.offline));
  const removal=page;await page.getByRole("link",{name:"Install or manage private on-device AI",exact:true}).click();
  await removal.getByText("Model stored on this device.",{exact:true}).waitFor({timeout:30000});
  await removal.locator("#remove").click();await removal.getByText("Model removed.",{exact:true}).waitFor();
  await removal.getByRole("link",{name:"Elephant Gateway",exact:true}).click();await run.waitFor({timeout:30000});
  await prompt.fill("Name one animal.");await run.click();await result.getByText("Install the private model first.",{exact:true}).waitFor({timeout:30000});
+ assert(evidence.offline.warm?.passed&&evidence.offline.cold?.passed,"Offline workspace acceptance failed: "+JSON.stringify(evidence.offline));
  evidence.passed=true;evidence.browserVersion=await page.evaluate(()=>navigator.userAgent);
 }catch(e){evidence.passed=false;evidence.error=String(e);evidence.visibleResult=await page?.locator("#prompt + button + button + pre").innerText({timeout:2000}).catch(()=>null);console.error(JSON.stringify({...evidence,diagnostics,workerEvidence}));throw e;}
 finally{
