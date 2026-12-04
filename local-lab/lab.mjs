@@ -19,7 +19,12 @@ function controls(){
 async function check(){
  if(!manifest)return;
  const cache=await caches.open(cacheName);
- installed=(await Promise.all(manifest.files.map(f=>cache.match(local(f.path))))).every(Boolean);
+ // Revalidate stored artifacts before advertising execution availability.
+ installed=(await Promise.all(manifest.files.map(async f=>{
+  const response=await cache.match(local(f.path));if(!response)return false;
+  const bytes=await response.arrayBuffer();
+  return bytes.byteLength===f.size&&await digest(bytes,f.kind)===f.hash;
+ }))).every(Boolean);
  controls();
 }
 async function init(){
@@ -56,7 +61,7 @@ $("install").onclick=async()=>{
  }catch(e){await caches.delete(cacheName);installed=false;status(e.name==="AbortError"?"Download cancelled.":e.message);}
  finally{controller=null;busy=false;controls();}
 };
-$("remove").onclick=async()=>{if(busy)return;busy=true;controls();try{await caches.delete(cacheName);installed=false;$("answer").textContent="";status("Model removed.");}catch(e){status(e.message);}finally{busy=false;controls();}};
+$("remove").onclick=async()=>{if(busy)return;busy=true;controls();try{worker?.terminate();worker=null;await caches.delete(cacheName);installed=false;$("answer").textContent="";status("Model removed.");}catch(e){status(e.message);}finally{busy=false;controls();}};
 $("run").onclick=()=>{
  const prompt=$("prompt").value.trim();if(busy||!installed||!prompt)return;
  busy=true;controls();$("answer").textContent="";status("Loading local model…");
