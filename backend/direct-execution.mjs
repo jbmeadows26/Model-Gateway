@@ -2,6 +2,7 @@
 // authenticated subject and trusted operator policy independently of request data.
 import {createHash,timingSafeEqual,randomUUID} from "node:crypto";
 import {discoverProvider,alibabaWorkspaceOrigin} from "./model-registry.mjs";
+import {reviewedIdentity} from "./model-independence.mjs";
 
 export const DIRECT_TEXT=Object.freeze({
  openai:{url:"https://api.openai.com/v1/responses",format:"responses"},
@@ -61,7 +62,7 @@ export function describeApprovedRoute({provider,model,subject,credential,approva
   if(provider==="alibaba")return null; // fixture-only route is never advertised as a general-purpose model
   authorize({provider,model,subject,credential,approval,now,enabled:true,consent:true,prompt:"Configuration check",maxOutputTokens:16,workspace});
   if(provider==="gemini"&&!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(model))return null;
-  return {provider,model,maxOutputTokens:Math.min(4096,approval.maxOutputTokens),attachmentMimeTypes:provider==="gemini"&&cleanEvidence(approval.multimodalEvidenceRef)&&Array.isArray(approval.attachmentMimeTypes)?["image/png","image/jpeg","image/webp","application/pdf"].filter(x=>approval.attachmentMimeTypes.includes(x)):[],capabilities:reviewedCapabilities(approval,now),expires:approval.expires,status:"approved-not-live-tested",accountCostVerified:false};
+  return {provider,model,maxOutputTokens:Math.min(4096,approval.maxOutputTokens),attachmentMimeTypes:provider==="gemini"&&cleanEvidence(approval.multimodalEvidenceRef)&&Array.isArray(approval.attachmentMimeTypes)?["image/png","image/jpeg","image/webp","application/pdf"].filter(x=>approval.attachmentMimeTypes.includes(x)):[],capabilities:reviewedCapabilities(approval,now),independence:reviewedIdentity(approval,now),expires:approval.expires,status:"approved-not-live-tested",accountCostVerified:false};
  }catch{return null;}
 }
 function checkedAttachment(provider,approval,attachment){

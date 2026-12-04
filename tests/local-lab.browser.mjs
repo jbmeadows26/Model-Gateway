@@ -3,15 +3,16 @@ import {createServer} from "node:http";
 import {readFile,stat,mkdir,writeFile} from "node:fs/promises";
 import {resolve,extname,sep} from "node:path";
 import assert from "node:assert/strict";
-const root=resolve(".local-lab-build");
+const root=resolve(".local-lab-build"),workspaceRoot=resolve("vercel-public");
 const types={".html":"text/html",".mjs":"text/javascript",".js":"text/javascript",".css":"text/css",".json":"application/json",".wasm":"application/wasm"};
 const server=createServer(async(req,res)=>{
  try{
   const u=new URL(req.url,"http://localhost");
   if(u.pathname==="/control/"){res.setHeader("Content-Type","text/html");res.end('<!doctype html><title>Reload control</title><p>control</p>');return;}
-  if(u.pathname==="/control/sw.js"){res.setHeader("Content-Type","text/javascript");res.end("self.addEventListener('install',e=>e.waitUntil(caches.open('reload-control').then(c=>c.add('/control/')).then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',e=>{if(e.request.mode==='navigate')e.respondWith(caches.match('/control/').then(r=>r||fetch(e.request)));});");return;}if(!u.pathname.startsWith("/local-lab/")){res.writeHead(404).end();return;}
-  let p=resolve(root,"."+decodeURIComponent(u.pathname.slice("/local-lab".length)));
-  if(p!==root&&!p.startsWith(root+sep)){res.writeHead(403).end();return;}
+  if(u.pathname==="/control/sw.js"){res.setHeader("Content-Type","text/javascript");res.end("self.addEventListener('install',e=>e.waitUntil(caches.open('reload-control').then(c=>c.add('/control/')).then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',e=>{if(e.request.mode==='navigate')e.respondWith(caches.match('/control/').then(r=>r||fetch(e.request)));});");return;}const base=u.pathname.startsWith("/local-lab/")?root:workspaceRoot;
+  const relative=base===root?u.pathname.slice("/local-lab".length):u.pathname==="/workspace"?"/workspace.html":u.pathname;
+  let p=resolve(base,"."+decodeURIComponent(relative));
+  if(p!==base&&!p.startsWith(base+sep)){res.writeHead(403).end();return;}
   if((await stat(p)).isDirectory())p=resolve(p,"index.html");
   res.setHeader("Content-Type",types[extname(p)]||"application/octet-stream");
   if(p.endsWith("worker.mjs"))res.setHeader("Content-Security-Policy","default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'self' blob:");
@@ -72,10 +73,40 @@ try{
  const reloadAnswer=(await page.locator("#answer").innerText()).trim();assert(reloadAnswer);
  answers.push({prompt:reloadPrompt,answer:reloadAnswer,afterOfflineReload:true});
  assert.deepEqual(outbound,[]);
+ // Exercise the actual built workspace on the same origin with the installed model.
+ // This test allows same-origin static assets, but no third-party network.
+ privatePhase=false;await context.setOffline(false);
+ const workspace=await context.newPage(),blocked=[],leaks=[];
+ const marker="EG_PRIVATE_WORKSPACE_QA";
+ await context.route("**/*",route=>{
+  const request=route.request();
+  if(request.url().includes(marker)||request.postData()?.includes(marker))leaks.push(request.url().split("?")[0]);
+  if(request.url().startsWith(origin+"/")&&request.method()==="GET")return route.continue();
+  blocked.push({method:request.method(),url:request.url().split("?")[0]});return route.abort();
+ });
+ await workspace.goto(origin+"/workspace");
+ const run=workspace.locator("#private-model-run"),cancel=workspace.locator("#private-model-cancel"),result=workspace.locator("#private-model-result");
+ await run.waitFor();
+ await workspace.locator("#prompt").fill("Name a color. "+marker);
+ await run.click();
+ await cancel.click();
+ assert.equal(await result.getAttribute("data-state"),"cancelled");
+ await run.click();
+ await workspace.waitForFunction(()=>["complete","error"].includes(document.querySelector("#private-model-result")?.dataset.state),{},{timeout:180000});
+ assert.equal(await result.getAttribute("data-state"),"complete",await result.innerText());
+ const workspaceAnswer=(await result.innerText()).trim();assert(workspaceAnswer);
+ assert.deepEqual(leaks,[]);
+ assert(await cancel.isDisabled());
+ await mkdir("local-lab-evidence",{recursive:true});
+ await workspace.screenshot({path:"local-lab-evidence/"+engine+"-workspace.png"});
  await page.locator("#remove").click();await page.getByText("Model removed.",{exact:true}).waitFor();
  assert(await page.locator("#run").isDisabled());
+ await run.click();
+ await workspace.waitForFunction(()=>document.querySelector("#private-model-result")?.dataset.state==="error",{},{timeout:30000});
+ assert.match(await result.innerText(),/Install the private model first/);
+ await workspace.close();
  await mkdir("local-lab-evidence",{recursive:true});
- await writeFile("local-lab-evidence/"+engine+".json",JSON.stringify({engine,viewport:"390x844 emulation",actualModelOutputs:answers,offline:true,externalRequests:outbound,realPhone:false,sha:process.env.GITHUB_SHA??null},null,2));
+ await writeFile("local-lab-evidence/"+engine+".json",JSON.stringify({engine,viewport:"390x844 emulation",actualModelOutputs:answers,workspace:{actualModelOutput:workspaceAnswer,cancellation:true,recovery:true,removedModelRejected:true,blockedNetworkRequests:blocked,promptLeaks:leaks,offline:false},offline:true,externalRequests:outbound,realPhone:false,sha:process.env.GITHUB_SHA??null},null,2));
  await page.screenshot({path:"local-lab-evidence/"+engine+".png"});
  console.log("Actual offline browser model output recorded; not physical-device certification.");
  }catch(error){
