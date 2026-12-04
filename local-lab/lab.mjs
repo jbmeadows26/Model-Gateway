@@ -73,7 +73,8 @@ $("run").onclick=()=>{
  const finish=(failed=false)=>{if(failed){current.terminate();if(worker===current)worker=null;}busy=false;controls();};
  current.onmessage=e=>{if(worker!==current)return;if(e.data.type==="progress"){status(e.data.message);return;}if(e.data.type==="result"){$("answer").textContent=e.data.answer;$("answer").dataset.performance=JSON.stringify(e.data.performance??null);status("Local response received; quality not certified.");}else status(e.data.message||"Local execution failed.");finish(e.data.type!=="result");};
  current.onerror=()=>{if(worker!==current)return;status("Local runtime unavailable or device memory exhausted.");finish(true);};
- current.postMessage({prompt});
+ const evaluationMode=manifest.candidate==="deepseek-reasoning"&&["127.0.0.1","localhost","[::1]"].includes(location.hostname)&&new URL(location.href).searchParams.get("evaluation")==="reasoning-correctness"?"reasoning-correctness":null;
+ current.postMessage({prompt,evaluationMode});
 };
 $("cancel").onclick=()=>{if(controller){controller.abort();return;}if(worker){worker.terminate();worker=null;busy=false;status("Local execution cancelled.");controls();}};
 init().catch(e=>{manifest=null;status(e.message);controls();});

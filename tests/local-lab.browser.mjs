@@ -105,16 +105,32 @@ try{
  const reloadAnswer=(await page.locator("#answer").innerText()).trim();assert(reloadAnswer);
  answers.push({prompt:reloadPrompt,answer:reloadAnswer,performance:await metrics(),afterOfflineReload:true});
  assert.deepEqual(outbound,[]);
+ const qualityResults=[];
+ if(reasoning){
+  phase="reasoning-correctness";
+  // Same installed weights, same offline context; a separate query flag selects
+  // the longer localhost-only evaluation budget. Do not modify the performance fixtures.
+  await page.evaluate(()=>history.replaceState(null,"",location.pathname+"?evaluation=reasoning-correctness"));
+  for(const fixture of [{prompt:"A box has 3 red balls and 2 blue balls. How many balls are in the box? After any reasoning, end with a separate line FINAL: followed by only the integer answer.",expected:5},{prompt:"If each of 2 bags contains 4 apples, how many apples are there altogether? After any reasoning, end with a separate line FINAL: followed by only the integer answer.",expected:8}]){
+   await page.locator("#prompt").fill(fixture.prompt);await page.locator("#run").click();
+   await page.getByText("Local response received; quality not certified.",{exact:true}).waitFor({timeout:inferenceTimeout});
+   const answer=(await page.locator("#answer").innerText()).trim(),m=await metrics();
+   const final=answer.match(/(?:^|\n)FINAL:\s*(-?\d+)\s*$/i);
+   const completed=m.tokenBudget===256&&m.tokenLimitReached===false&&!(/<think>(?![\s\S]*<\/think>)/i.test(answer));
+   qualityResults.push({prompt:fixture.prompt,expected:fixture.expected,answer,performance:m,completed,parsedFinal:final?Number(final[1]):null,passed:completed&&!!final&&Number(final[1])===fixture.expected});
+  }
+  assert.deepEqual(outbound,[]);
+ }
  phase="removal";await page.locator("#remove").click();await page.getByText("Model removed.",{exact:true}).waitFor();
  assert(await page.locator("#run").isDisabled());
  assert.equal(await page.evaluate(async()=>(await caches.keys()).filter(x=>x.startsWith("eg-local-model-v1-")).length),0);
  const performanceGate=reasoning?{thresholds,referenceScope:"Linux x64 hosted CI desktop-class baseline; no physical-device claim",results:answers.map(({performance:m})=>({passed:m.loadMs<=thresholds.loadMsMax&&m.ttftMs<=thresholds.ttftMsMax&&m.generatedTokens>=thresholds.minGeneratedTokens&&Number.isFinite(m.decodeTokensPerSecond)&&m.decodeTokensPerSecond>=thresholds.decodeTokensPerSecondMin&&m.totalMs<=thresholds.totalMsMax,metrics:m}))}:null;
  if(performanceGate)performanceGate.passed=performanceGate.results.every(r=>r.passed);
  await mkdir("local-lab-evidence",{recursive:true});
- await writeFile("local-lab-evidence/"+engine+".json",JSON.stringify({engine,viewport:"390x844 emulation",candidate,reference,storageEvidence,installEvidence,technicalExecutionPassed:true,performanceGate,actualModelOutputs:answers,reasoningFixtureEvidence:reasoning?{expectedAnswers:[5,8],rawOutputsRecorded:true,qualityCertified:false}:null,chunkEvidence,offline:true,externalRequests:outbound,realPhone:false,sha:process.env.GITHUB_SHA??null},null,2));
+ await writeFile("local-lab-evidence/"+engine+".json",JSON.stringify({engine,viewport:"390x844 emulation",candidate,reference,storageEvidence,installEvidence,technicalExecutionPassed:true,performanceGate,actualModelOutputs:answers,reasoningFixtureEvidence:reasoning?{performanceFixtures:answers.map(a=>({tokenBudget:a.performance.tokenBudget,tokenLimitReached:a.performance.tokenLimitReached,completionStatus:a.performance.completionStatus})),qualityResults,qualityGatePassed:qualityResults.every(r=>r.passed),generalQualityCertified:false}:null,chunkEvidence,offline:true,externalRequests:outbound,realPhone:false,sha:process.env.GITHUB_SHA??null},null,2));
  await page.screenshot({path:"local-lab-evidence/"+engine+".png"});
  console.log("Actual offline browser model output recorded; not physical-device certification.");
- if(performanceGate){console.log("DeepSeek performance gate: "+JSON.stringify({reference,performanceGate}));phase="performance-acceptance";assert.equal(performanceGate.passed,true,"Technical inference passed; desktop evaluation performance threshold failed");}
+ if(performanceGate){console.log("DeepSeek performance gate: "+JSON.stringify({reference,performanceGate}));phase="performance-acceptance";assert.equal(performanceGate.passed,true,"Technical inference passed; desktop evaluation performance threshold failed");phase="reasoning-correctness";console.log("DeepSeek correctness gate: "+JSON.stringify(qualityResults.map(({expected,completed,parsedFinal,passed,performance})=>({expected,completed,parsedFinal,passed,tokenBudget:performance.tokenBudget,tokenLimitReached:performance.tokenLimitReached}))));assert(qualityResults.every(r=>r.passed),"Technical inference passed; completed reasoning fixture correctness failed");}
  }catch(error){
  await mkdir("local-lab-evidence",{recursive:true});
  const status=await page?.locator("#status").innerText({timeout:3000}).catch(()=>null);

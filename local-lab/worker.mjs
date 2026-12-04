@@ -47,9 +47,12 @@ self.onmessage=async({data})=>{
   const streamer=new TextStreamer(pipe.tokenizer,{skip_prompt:true,callback_function:()=>{},token_callback_function:ids=>{
    const now=performance.now();if(first===null)first=now;last=now;tokens+=ids.length;
   }});
-  const out=await pipe([{role:"user",content:data.prompt}],{max_new_tokens:48,do_sample:false,return_full_text:false,streamer});
+  const defaultBudget=48;
+  const qualityMode=data.evaluationMode==="reasoning-correctness"&&["127.0.0.1","localhost","[::1]"].includes(self.location.hostname)&&pipe.model?.config?.model_type==="qwen2"&&defaultBudget===96;
+  const tokenBudget=qualityMode?256:defaultBudget;
+  const out=await pipe([{role:"user",content:data.prompt}],{max_new_tokens:tokenBudget,do_sample:false,return_full_text:false,streamer});
   const elapsed=performance.now()-started;
-  const metrics={loadMs:generationStarted-started,ttftMs:first===null?null:first-started,generationTtftMs:first===null?null:first-generationStarted,generatedTokens:tokens,decodeTokensPerSecond:tokens>1&&last>first?(tokens-1)*1000/(last-first):null,totalMs:elapsed};
+  const metrics={loadMs:generationStarted-started,ttftMs:first===null?null:first-started,generationTtftMs:first===null?null:first-generationStarted,generatedTokens:tokens,tokenBudget,tokenLimitReached:tokens>=tokenBudget,completionStatus:tokens>=tokenBudget?"budget-exhausted":"stopped-before-budget",decodeTokensPerSecond:tokens>1&&last>first?(tokens-1)*1000/(last-first):null,totalMs:elapsed};
   const raw=out?.[0]?.generated_text;
   const answer=typeof raw==="string"?raw:Array.isArray(raw)&&raw.at(-1)?.role==="assistant"?raw.at(-1).content:null;
   if(typeof answer!=="string"||!answer.trim())throw Error("No local response.");

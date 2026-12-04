@@ -29,7 +29,7 @@ jobs:
             candidate: deepseek-reasoning
           - engine: webkit
             candidate: deepseek-reasoning
-            # Full DeepSeek WebKit qualification for this repair; restore smoke-only after evidence review.
+            full_only: true # Known quota blocker; manual requalification required before release.
     steps:
       - uses: actions/checkout@v4
         with:

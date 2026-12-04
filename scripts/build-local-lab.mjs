@@ -59,7 +59,7 @@ try{
   for(const name of ["lab.mjs","worker.mjs","sw.js","index.html"]){
    const target=join(out,name);
    const source=readFileSync(target,"utf8").replaceAll("HuggingFaceTB/SmolLM2-135M-Instruct",model).replaceAll("12fd25f77366fa6b3b4b768ec3050bf629380bac",revision).replaceAll("eg-local-model-v1-smollm2","eg-local-model-v1-"+candidate).replaceAll("eg-local-shell-v1","eg-local-shell-v1-"+candidate).replaceAll("SmolLM2 135M Instruct · lightweight",reasoning?"DeepSeek R1 Distill Qwen 1.5B · high-memory experimental":"Qwen 2.5 Coder 0.5B · experimental").replaceAll('value="smollm2"','value="'+candidate+'"');
-   let adapted=reasoning?source.replaceAll("Apache-2.0 · ","Upstream MIT; redistribution BLOCKED · ").replaceAll("max_new_tokens:48","max_new_tokens:96"):source;
+   let adapted=reasoning?source.replaceAll("Apache-2.0 · ","Upstream MIT; redistribution BLOCKED · ").replaceAll("const defaultBudget=48","const defaultBudget=96"):source;
    if(reasoning&&name==="lab.mjs")adapted=adapted.replace('async function init(){','async function init(){\n if(!["127.0.0.1","localhost","[::1]"].includes(location.hostname))throw Error("DeepSeek redistribution blocked: local evaluation only.");');
    writeFileSync(target,adapted);
   }
