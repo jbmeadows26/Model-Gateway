@@ -1,5 +1,4 @@
 import config from './private-dual-config.mjs';
-import './local-lab/model-cache.js';
 const $=id=>document.getElementById(id), now=()=>new Date().toISOString();
 const byKey=key=>config.find(c=>c.key===key);
 const absolute=path=>new URL(path,location.origin).href;
@@ -9,15 +8,48 @@ const plans={
  compare:[{id:'s1',name:'answer',key:'general',dependsOn:[]},{id:'s2',name:'answer',key:'coding',dependsOn:[]}],
  engineering:[{id:'s1',name:'develop',key:'coding',dependsOn:[]},{id:'s2',name:'review',key:'general',dependsOn:['s1']},{id:'s3',name:'correct',key:'coding',dependsOn:['s1','s2']}]
 };
+// Verify the exact installed bytes without constructing a composite file-backed Blob.
+// WebKit can fail to read a Blob composed of CacheStorage-backed chunk Blobs.
+async function readVerifiedStorageBytes(cache,url,expectedSize,signal){
+ const index=await cache.match(url);
+ if(!index)return null;
+ const marker=index.headers.get('X-EG-Chunk-Count');
+ if(marker===null){
+  const bytes=new Uint8Array(await index.arrayBuffer());
+  if(bytes.byteLength!==expectedSize)throw Error('Stored artifact size mismatch.');
+  return bytes;
+ }
+ const CHUNK=16*1024*1024,size=Number(index.headers.get('X-EG-Byte-Length')),count=Number(marker);
+ if(!Number.isSafeInteger(size)||size!==expectedSize||size<=CHUNK||size>=700000000||!Number.isSafeInteger(count)||count!==Math.ceil(size/CHUNK))throw Error('Invalid stored chunk index.');
+ const bytes=new Uint8Array(size);
+ for(let i=0;i<count;i++){
+  signal.throwIfAborted();
+  const key=new URL(url);key.searchParams.set('__eg_chunk',String(i));
+  const part=await cache.match(key.href);
+  if(!part)throw Error('Missing stored chunk '+i+'.');
+  const data=new Uint8Array(await part.arrayBuffer()),offset=i*CHUNK;
+  if(data.byteLength!==Math.min(CHUNK,size-offset))throw Error('Stored chunk size mismatch: '+i+'.');
+  bytes.set(data,offset);
+ }
+ return bytes;
+}
 async function verify(c,signal){
  const response=await (await caches.open(c.shell)).match(absolute(c.scope+'manifest.json'));
  if(!response||JSON.stringify(await response.json())!==JSON.stringify(c.manifest))throw Error('Install the required private model: '+c.model);
  const cache=await caches.open(c.cache);
  for(const f of c.manifest.files){
   signal.throwIfAborted();
-  const entry=await globalThis.egModelCache.match(cache,absolute(c.scope+'models/'+c.model+'/'+f.path));
-  if(!entry)throw Error('Install the required private model: '+c.model);
-  const bytes=await entry.arrayBuffer(),input=f.kind==='git-sha1'?await new Blob([new TextEncoder().encode('blob '+bytes.byteLength+'\0'),bytes]).arrayBuffer():bytes;
+  const url=absolute(c.scope+'models/'+c.model+'/'+f.path);
+  let bytes;
+  try{bytes=await readVerifiedStorageBytes(cache,url,f.size,signal);}
+  catch(e){if(signal.aborted)throw e;throw Error('Private artifact read failed: '+c.key+' / '+f.path+' — '+e.message);}
+  if(!bytes)throw Error('Install the required private model: '+c.model);
+  let input=bytes;
+  if(f.kind==='git-sha1'){
+   const prefix=new TextEncoder().encode('blob '+bytes.byteLength+'\0');
+   input=new Uint8Array(prefix.length+bytes.byteLength);
+   input.set(prefix);input.set(bytes,prefix.length);
+  }
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest(f.kind==='git-sha1'?'SHA-1':'SHA-256',input)),b=>b.toString(16).padStart(2,'0')).join('');
   if(bytes.byteLength!==f.size||hash!==f.hash)throw Error('Private model integrity failed: '+c.model);
  }
