@@ -74,8 +74,13 @@ try{
  assert.deepEqual(outbound,[]);
  await page.locator("#remove").click();await page.getByText("Model removed.",{exact:true}).waitFor();
  assert(await page.locator("#run").isDisabled());
+ // Reject corrupt cached runtime before enabling execution.
+ await page.evaluate(async()=>{const c=await caches.open("eg-local-shell-v1");await c.put(new URL("./vendor/ort-wasm-simd-threaded.jsep.wasm",location.href).href,new Response("corrupted-runtime"));});
+ await page.reload();
+ await page.getByText("Runtime integrity failed: vendor/ort-wasm-simd-threaded.jsep.wasm",{exact:true}).waitFor({timeout:30000});
+ assert(await page.locator("#run").isDisabled());assert(await page.locator("#install").isDisabled());
  await mkdir("local-lab-evidence",{recursive:true});
- await writeFile("local-lab-evidence/"+engine+".json",JSON.stringify({engine,viewport:"390x844 emulation",actualModelOutputs:answers,offline:true,externalRequests:outbound,realPhone:false,sha:process.env.GITHUB_SHA??null},null,2));
+ await writeFile("local-lab-evidence/"+engine+".json",JSON.stringify({engine,viewport:"390x844 emulation",actualModelOutputs:answers,corruptedRuntimeRejected:true,offline:true,externalRequests:outbound,realPhone:false,sha:process.env.GITHUB_SHA??null},null,2));
  await page.screenshot({path:"local-lab-evidence/"+engine+".png"});
  console.log("Actual offline browser model output recorded; not physical-device certification.");
  }catch(error){

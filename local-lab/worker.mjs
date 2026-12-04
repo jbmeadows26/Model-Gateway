@@ -1,3 +1,4 @@
+import './runtime-integrity.js';
 import {env,pipeline} from "./vendor/transformers.min.js";
 env.allowRemoteModels=false;
 env.allowLocalModels=true;
@@ -18,16 +19,24 @@ env.customCache={
 // Preload the exact same-origin ONNX module before offline execution.
 // WASM bytes are read directly from the installed shell cache.
 const runtimeModule=new URL("./vendor/ort-wasm-simd-threaded.jsep.mjs",import.meta.url).href;
-const runtimeReady=import(runtimeModule).then(()=>true,()=>false);
+const runtimeReady=(async()=>{
+ const cache=await caches.open("eg-local-shell-v1");
+ const response=await cache.match(new URL("./manifest.json",import.meta.url).href);
+ if(!response)throw Error("Runtime integrity manifest missing.");
+ const manifest=await response.json();
+ await globalThis.egRuntimeIntegrity.check(cache,new URL("./",import.meta.url),manifest);
+ await import(runtimeModule);
+ return manifest;
+})().then(manifest=>({manifest}),error=>({error}));
 let runtimeAssets;
 async function prepareRuntime(){
  if(runtimeAssets)return;
- if(!await runtimeReady)throw Error("ONNX module preload failed.");
+ const verified=await runtimeReady;if(verified.error)throw verified.error;
  const cache=await caches.open("eg-local-shell-v1");
  const response=await cache.match(new URL("./vendor/ort-wasm-simd-threaded.jsep.wasm",import.meta.url).href);
  if(!response)throw Error("Cached ONNX WASM missing.");
  env.backends.onnx.wasm.wasmPaths={mjs:runtimeModule};
- env.backends.onnx.wasm.wasmBinary=await response.arrayBuffer();
+ env.backends.onnx.wasm.wasmBinary=await globalThis.egRuntimeIntegrity.bytes(response,verified.manifest.runtimeHashes["vendor/ort-wasm-simd-threaded.jsep.wasm"],"vendor/ort-wasm-simd-threaded.jsep.wasm");
  runtimeAssets=true;
 }
 env.backends.onnx.wasm.numThreads=1;
