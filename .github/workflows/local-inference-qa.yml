@@ -5,6 +5,7 @@ on:
     paths:
       - 'local-lab/**'
       - 'scripts/build-local-lab.mjs'
+      - 'scripts/build-vercel-public.mjs'
       - 'tests/local-lab.browser.mjs'
       - '.github/workflows/local-inference-qa.yml'
 permissions:
@@ -15,7 +16,7 @@ concurrency:
 jobs:
   actual-inference:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 35
     container:
       image: mcr.microsoft.com/playwright:v1.64.0-noble
       options: --ipc=host
@@ -40,6 +41,14 @@ jobs:
           node --version
       - name: Build isolated model lab
         run: node scripts/build-local-lab.mjs
+      - name: Build actual integrated workspace preview
+        env:
+          GATEWAY_LOCAL_LAB_PREVIEW: '1'
+        run: |
+          node scripts/build-vercel-public.mjs
+          node --check vercel-public/local-workspace.mjs
+          test -f vercel-public/local-lab/manifest.json
+          grep -F 'src="/local-workspace.mjs"' vercel-public/workspace.html
       - name: Execute actual browser model with network disabled after install
         env:
           LOCAL_QA_ENGINE: ${{ matrix.engine }}

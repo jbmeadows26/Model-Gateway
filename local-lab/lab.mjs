@@ -19,12 +19,27 @@ function controls(){
 async function check(){
  if(!manifest)return;
  const cache=await caches.open(cacheName);
- installed=(await Promise.all(manifest.files.map(f=>cache.match(local(f.path))))).every(Boolean);
+ // Revalidate stored artifacts before advertising execution availability.
+ installed=(await Promise.all(manifest.files.map(async f=>{
+  const response=await cache.match(local(f.path));if(!response)return false;
+  const bytes=await response.arrayBuffer();
+  return bytes.byteLength===f.size&&await digest(bytes,f.kind)===f.hash;
+ }))).every(Boolean);
  controls();
 }
 async function init(){
  if(!isSecureContext||!navigator.serviceWorker||!globalThis.WebAssembly||!globalThis.caches||!crypto.subtle)throw Error("This browser lacks required secure local runtime features.");
- const res=await fetch(new URL("manifest.json",scope),{cache:"no-store"});if(!res.ok)throw Error("Reviewed lab bundle not available.");
+ const manifestURL=new URL("manifest.json",scope);
+ // Firefox bypasses the controlled offline response for no-store requests.
+ // Only use the installed shell's exact cached manifest when offline and controlled.
+ let res;
+ if(navigator.onLine===false){
+  if(navigator.serviceWorker.controller?.scriptURL!==new URL("sw.js",scope).href)throw Error("Reviewed offline shell not active.");
+  res=await (await caches.open("eg-local-shell-v1")).match(manifestURL.href);
+ }else{
+  res=await fetch(manifestURL,{cache:"no-store"});
+ }
+ if(!res?.ok)throw Error("Reviewed lab bundle not available.");
  manifest=await res.json();
  if(manifest.model!=="HuggingFaceTB/SmolLM2-135M-Instruct"||manifest.revision!=="12fd25f77366fa6b3b4b768ec3050bf629380bac"||manifest.runtime!=="3.8.1"||manifest.files.length!==6)throw Error("Unexpected model manifest.");
  const registration=await navigator.serviceWorker.register(new URL("sw.js",scope),{scope:scope.pathname});
@@ -56,11 +71,13 @@ $("install").onclick=async()=>{
  }catch(e){await caches.delete(cacheName);installed=false;status(e.name==="AbortError"?"Download cancelled.":e.message);}
  finally{controller=null;busy=false;controls();}
 };
-$("remove").onclick=async()=>{if(busy)return;busy=true;controls();try{await caches.delete(cacheName);installed=false;$("answer").textContent="";status("Model removed.");}catch(e){status(e.message);}finally{busy=false;controls();}};
-$("run").onclick=()=>{
+$("remove").onclick=async()=>{if(busy)return;busy=true;controls();try{worker?.terminate();worker=null;await caches.delete(cacheName);installed=false;$("answer").textContent="";status("Model removed.");}catch(e){status(e.message);}finally{busy=false;controls();}};
+$("run").onclick=async()=>{
  const prompt=$("prompt").value.trim();if(busy||!installed||!prompt)return;
- busy=true;controls();$("answer").textContent="";status("Loading local model…");
- const current=prepareWorker();
+ busy=true;controls();$("answer").textContent="";status("Checking local model integrity…");
+ let current;
+ try{await check();if(!installed)throw Error("Stored model missing or corrupted. Reinstall before running.");current=prepareWorker();}catch(e){busy=false;status(e.message);controls();return;}
+ status("Loading local model…");
  const finish=(failed=false)=>{if(failed){current.terminate();if(worker===current)worker=null;}busy=false;controls();};
  current.onmessage=e=>{if(worker!==current)return;if(e.data.type==="progress"){status(e.data.message);return;}if(e.data.type==="result"){$("answer").textContent=e.data.answer;status("Local response received; quality not certified.");}else status(e.data.message||"Local execution failed.");finish(e.data.type!=="result");};
  current.onerror=()=>{if(worker!==current)return;status("Local runtime unavailable or device memory exhausted.");finish(true);};
