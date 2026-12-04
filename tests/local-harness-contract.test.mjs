@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {classifyExecution,waitForExecution,checkTermination,evaluatePerformance,stageOutcome,checkpoint,auditFailure,verifyCheckoutIdentity} from './local-harness-contract.mjs';
+import {classifyExecution,waitForExecution,checkTermination,evaluatePerformance,stageOutcome,checkpoint,auditFailure,verifyCheckoutIdentity,DEEPSEEK_FIXTURES,compactQuestion,scoreCompactFixture,compactQualityGate} from './local-harness-contract.mjs';
 const success={state:'succeeded',status:'Local response received; quality not certified.'};
 function fake(sequence){let clock=0,reads=0;return {read:async()=>sequence[Math.min(reads++,sequence.length-1)],now:()=>clock,sleep:async ms=>{clock+=ms;},reads:()=>reads};}
 test('terminal error returns promptly',async()=>{const x=fake([{state:'running'},{state:'failed',failure:{message:'3704299512',phase:'generation'}}]);const r=await waitForExecution({...x,timeoutMs:600000});assert.equal(r.state,'failed');assert.equal(r.failure.message,'3704299512');assert.equal(x.now(),100);assert.equal(x.reads(),2);});
@@ -28,3 +28,9 @@ test('failure audit preserves stage and prohibits automatic retry',()=>{const st
 test('audit does not certify missing evidence or a skip',()=>{const a=auditFailure({stage:stageOutcome({jobConclusion:'success',executionConclusion:'skipped'})});assert.equal(a.disposition,'unverified');assert.equal(a.releaseAuthorized,false);assert.equal(a.performancePassed,null);});
 
 test('checkout identity must be a nonempty exact SHA',()=>{const sha='a'.repeat(40);assert.equal(verifyCheckoutIdentity(sha,sha),sha);for(const actual of ['',null,'abc','b'.repeat(40)])assert.throws(()=>verifyCheckoutIdentity(actual,sha),/checkout identity/);assert.throws(()=>verifyCheckoutIdentity(sha,''));});
+
+const compactFixture=DEEPSEEK_FIXTURES[0];
+const goodCompact={...eos,output:'reasoning</think>\nFINAL: 5',tokenBudget:256,sampledTokens:12,generatedTokens:11};
+test('compact quality accepts only raw correct strict final and observed EOS',()=>{assert.equal(scoreCompactFixture(compactFixture,goodCompact).passed,true);for(const output of ['reasoning</think>\n\\boxed{5}','reasoning</think>\nFINAL: 8','reasoning</think>\nFINAL: 5\nextra','FINAL: 5','reasoning</think><think>\nFINAL: 5','reasoning FINAL: 5</think>'])assert.equal(scoreCompactFixture(compactFixture,{...goodCompact,output}).passed,false);});
+test('compact quality rejects truncation, missing EOS or inconsistent counts',()=>{for(const change of [{tokenLimitReached:true},{sampledTokens:256},{sampledTokens:11},{termination:null},{tokenBudget:96}])assert.equal(scoreCompactFixture(compactFixture,{...goodCompact,...change}).passed,false);});
+test('all six unique original fixtures required, no answer injection',()=>{const rows=DEEPSEEK_FIXTURES.map(f=>scoreCompactFixture(f,{...goodCompact,output:'reasoning</think>\nFINAL: '+f.expected}));assert.equal(compactQualityGate(rows).passed,true);assert.equal(compactQualityGate(rows.slice(0,5)).passed,false);assert.equal(compactQualityGate([...rows.slice(0,5),rows[0]]).passed,false);assert.equal(compactQualityGate(rows.map((r,i)=>i===0?{...r,passed:false}:r)).passed,false);for(const f of DEEPSEEK_FIXTURES)assert.equal(compactQuestion({...f,expected:99999}),compactQuestion(f));});

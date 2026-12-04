@@ -49,3 +49,30 @@ export function verifyCheckoutIdentity(actual,expected){
  if(!/^[a-f0-9]{40}$/.test(actual??'')||!/^[a-f0-9]{40}$/.test(expected??'')||actual!==expected)throw Error('Missing or mismatched exact checkout identity');
  return actual;
 }
+
+export const DEEPSEEK_FIXTURES=[
+   {id:"original-add",question:"A box has 3 red balls and 2 blue balls. How many balls are in the box?",expected:5},
+   {id:"original-multiply",question:"If each of 2 bags contains 4 apples, how many apples are there altogether?",expected:8},
+   {id:"subtract",question:"There are 12 books on a shelf. Four are removed. How many remain?",expected:8},
+   {id:"divide",question:"Share 18 pencils equally among 3 children. How many pencils does each child get?",expected:6},
+   {id:"two-step",question:"A shop has 4 boxes with 6 pens in each. It sells 5 pens. How many pens remain?",expected:19},
+   {id:"negative",question:"The temperature is 2 degrees and falls by 7 degrees. What is the new temperature in degrees?",expected:-5}
+  ];
+export const DEEPSEEK_FORMAT_SUFFIX="\nOutput format requirement: after any private reasoning, the visible answer must end with a separate plain-text line FINAL: <integer>. Replace <integer> with your calculated answer. Do not use Markdown, LaTeX, boxed numbers, or any text after that final line.";
+export function compactQuestion(fixture){return fixture.question+DEEPSEEK_FORMAT_SUFFIX;}
+export function scoreCompactFixture(fixture,output){
+ const raw=typeof output?.output==='string'?output.output.trim():'';
+ // The exact native GGUF prompt already ends in <think>\\n. The response must close that marker once; no additional markers are allowed.
+ const markers=raw.match(/<\\/?think>/gi)??[];
+ const reasoningClosed=markers.length===1&&markers[0].toLowerCase()==='</think>';
+ const visible=reasoningClosed?raw.slice(raw.toLowerCase().indexOf('</think>')+8):'';
+ const final=visible.trim().match(/(?:^|\\n)FINAL:\\s*(-?\\d+)\\s*$/i);
+ const parsedFinal=final?Number(final[1]):null;
+ const termination=checkTermination(output);
+ const budgetValid=output?.tokenBudget===256&&Number.isSafeInteger(output.sampledTokens)&&output.sampledTokens>0&&output.sampledTokens<256&&output.sampledTokens===output.generatedTokens+1&&output.tokenLimitReached===false;
+ const completed=budgetValid&&reasoningClosed&&termination.accepted;
+ const formatPassed=!!final&&Number.isSafeInteger(parsedFinal);
+ const mathStatus=!formatPassed?'unscored-format-failure':parsedFinal===fixture.expected?'correct':'incorrect';
+ return {id:fixture.id,expected:fixture.expected,prompt:compactQuestion(fixture),output,reasoningClosed,completed,formatPassed,parsedFinal,mathStatus,terminationEvidenceComplete:termination.evidenceComplete,terminationAccepted:termination.accepted,passed:completed&&formatPassed&&mathStatus==='correct'};
+}
+export function compactQualityGate(results){const ids=DEEPSEEK_FIXTURES.map(f=>f.id);return {required:ids.length,completed:results.filter(r=>r.completed===true).length,formatPasses:results.filter(r=>r.formatPassed===true).length,terminationPasses:results.filter(r=>r.terminationAccepted===true).length,compositePasses:results.filter(r=>r.passed===true).length,passed:results.length===ids.length&&ids.every(id=>results.filter(r=>r.id===id&&r.passed===true).length===1)};}
