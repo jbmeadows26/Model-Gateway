@@ -8,9 +8,11 @@ const root=resolve("vercel-public"), engine=process.env.QA_ENGINE;
 assert(["chromium","webkit","firefox","edge"].includes(engine));
 const types={".html":"text/html",".mjs":"text/javascript",".js":"text/javascript",".css":"text/css",".json":"application/json",".wasm":"application/wasm",".svg":"image/svg+xml",".png":"image/png",".woff2":"font/woff2"};
 const apiRequests=[];
+let offlineGate=false;const serverTraffic=[];
 const server=createServer(async(req,res)=>{
  try{
   const u=new URL(req.url,"http://localhost");
+  if(offlineGate){serverTraffic.push({method:req.method,path:u.pathname});res.writeHead(503).end("Network disabled by offline acceptance gate");return;}
   if(u.pathname.startsWith("/api/")){apiRequests.push({method:req.method,path:u.pathname});res.writeHead(503,{"Content-Type":"application/json"}).end('{"error":"Hosted API disabled in QA"}');return;}
   if(u.pathname==="/qa-storage/"||u.pathname==="/qa-storage/other/"){res.writeHead(200,{"Content-Type":"text/html"}).end("<!doctype html><title>Storage control</title>");return;}
   const path=u.pathname==="/workspace"?"/workspace.html":u.pathname;
@@ -59,12 +61,13 @@ try{
  profile=await mkdtemp(join(tmpdir(),"eg-workspace-model-"));
  context=await browserType.launchPersistentContext(profile,options);
  let allowDownloads=false;
- await context.route("**/*",route=>{
+ const networkGuard=route=>{
   const url=new URL(route.request().url());
   if(url.origin===origin)return route.continue();
   if(allowDownloads&&url.protocol==="https:"&&(url.hostname==="huggingface.co"||url.hostname.endsWith(".huggingface.co")||url.hostname.endsWith(".hf.co")||url.hostname.endsWith(".xethub.hf.co")))return route.continue();
   blocked.push({origin:url.origin,method:route.request().method()});return route.abort();
- });
+ };
+ await context.route("**/*",networkGuard);
  await context.addInitScript(()=>{
   const NativeWorker=window.Worker;
   window.__qaWorkerResults=[];
@@ -92,6 +95,8 @@ try{
  // Verify the actual workspace-to-lab-to-workspace navigation, not a synthetic parallel-tab handoff.
  const cacheProbe=await page.evaluate(async()=>{const c=await caches.open("eg-local-model-v1-smollm2");return (await c.keys()).length;});
  evidence.workspaceCachedArtifactCount=cacheProbe;assert.equal(cacheProbe,6,"Installed artifacts not visible in returned workspace");
+ await page.waitForFunction(()=>navigator.serviceWorker.controller?.scriptURL===new URL("/workspace-offline-sw.js",location.origin).href,null,{timeout:30000});
+ evidence.workspaceOfflineController=await page.evaluate(()=>navigator.serviceWorker.controller.scriptURL);
  for(const [width,height] of (mobile?[[390,844],[844,390],[768,1024],[1024,768]]:[[1440,900],[1280,720]])){
   await page.setViewportSize({width,height});
   const metrics=await page.evaluate(()=>{const p=document.querySelector("#prompt"),b=p.nextElementSibling,c=b.nextElementSibling;return {width:innerWidth,height:innerHeight,scrollWidth:document.documentElement.scrollWidth,controls:[p,b,c].map(e=>{const r=e.getBoundingClientRect();return {width:r.width,height:r.height,left:r.left,right:r.right};})};});
@@ -114,11 +119,78 @@ try{
  }
  assert(!apiRequests.slice(start).some(x=>x.method!=="GET"||/infer|dispatch|workflow\/start/.test(x.path)),"Hosted execution attempted");
  assert(!blocked.slice(externalStart).some(x=>x.method!=="GET"),"External write attempted");
+ // Offline acceptance is a separate gate from online workspace inference.
+ evidence.offline={warm:null,cold:null,networkMode:"browser context offline plus origin rejects every request"};
+ async function verifyOffline(label){
+  const previous=await page.evaluate(()=>window.__qaWorkerResults.length);
+  await prompt.fill(label==="warm"?"Name one animal.":"Name one fruit.");
+  await run.click();
+  await page.waitForFunction(n=>{const b=document.querySelector("#prompt + button");return window.__qaWorkerResults.length>n||(b&&!b.disabled);},previous,{timeout:180000});
+  assert(await page.evaluate(n=>window.__qaWorkerResults.length>n,previous),"No actual offline worker result: "+await result.innerText());
+  const answer=await page.evaluate(()=>window.__qaWorkerResults.at(-1));
+  assert(typeof answer==="string"&&answer.trim());
+  assert.equal((await result.innerText()).trim(),answer.trim());
+  return {passed:true,answer};
+ }
+ // Playwright routing disables normal browser caching; Firefox can fail offline
+ // navigation with interception enabled. Match the accepted lab's native offline path.
+ const offlineRequests=[];
+ const observeOffline=req=>{const url=new URL(req.url());offlineRequests.push({origin:url.origin,path:url.pathname,method:req.method(),resourceType:req.resourceType()});};
+ context.on("request",observeOffline);
+ offlineGate=true;
+ try{
+  await context.unroute("**/*",networkGuard);
+  await context.setOffline(true);
+  assert.equal(await page.evaluate(()=>navigator.onLine),false,"Browser did not enter offline mode");
+  evidence.offline.cacheControl=await page.evaluate(async()=>{const names=await caches.keys();const shell=names.find(n=>n.startsWith("eg-workspace-shell-"));return {controller:navigator.serviceWorker.controller?.scriptURL,workspaceCached:!!(shell&&await (await caches.open(shell)).match(new URL("/workspace",location.origin).href)),workerCached:!!await (await caches.open("eg-local-shell-v1")).match(new URL("/local-lab/worker.mjs",location.origin).href)};});
+  assert(evidence.offline.cacheControl.workspaceCached&&evidence.offline.cacheControl.workerCached,"Required offline shell or worker missing");
+  try{evidence.offline.warm=await verifyOffline("warm");}
+  catch(e){evidence.offline.warm={passed:false,error:String(e),visibleResult:await result.innerText({timeout:2000}).catch(()=>null)};}
+  try{
+   // A fresh page must navigate to the workspace without a live server or prior document.
+   const cold=await context.newPage();
+   try{
+    await cold.goto(origin+"/workspace",{timeout:30000});
+    await cold.getByRole("button",{name:"Run installed private model",exact:true}).waitFor({timeout:15000});
+    // The catalog status lives inside a closed dialog. Open it as a user would.
+    await cold.waitForFunction(()=>document.querySelector("#catalog-status")?.textContent==="Offline — installed private models remain available.",null,{timeout:15000});
+    await cold.locator("#pick-models").click();
+    await cold.locator("#model-picker").waitFor({state:"visible",timeout:10000});
+    await cold.locator("#catalog-status").getByText("Offline — installed private models remain available.",{exact:true}).waitFor({timeout:10000});
+    evidence.offline.catalogNoticeVisible=true;
+    await cold.locator("#done-models").click();
+    await cold.locator("#model-picker").waitFor({state:"hidden",timeout:10000});
+    assert.equal(await cold.evaluate(()=>navigator.serviceWorker.controller?.scriptURL),origin+"/workspace-offline-sw.js");
+    const old=page;page=cold;
+    // Locators above belong to the original page; use explicit cold-page locators here.
+    try{
+     const p=cold.locator("#prompt"),b=cold.getByRole("button",{name:"Run installed private model",exact:true}),out=cold.locator("#prompt + button + button + pre");
+     await p.fill("Name one fruit.");await b.click();
+     await cold.waitForFunction(()=>{const btn=document.querySelector("#prompt + button");return window.__qaWorkerResults.length>0||(btn&&!btn.disabled);},null,{timeout:180000});
+     const answer=await cold.evaluate(()=>window.__qaWorkerResults.at(-1));
+     assert(typeof answer==="string"&&answer.trim(),"No actual cold offline worker result: "+await out.innerText());
+     assert.equal((await out.innerText()).trim(),answer.trim());
+     evidence.offline.cold={passed:true,answer};
+    }finally{page=old;}
+   }finally{await cold.close();}
+  }catch(e){evidence.offline.cold={passed:false,error:String(e)};}
+ }finally{
+  // Restore the external request guard before returning online.
+  await context.route("**/*",networkGuard);
+  await context.setOffline(false);offlineGate=false;
+  context.off("request",observeOffline);
+ }
+ evidence.offline.observedRequests=offlineRequests;
+ evidence.offline.originRequests=serverTraffic;
+ assert(!serverTraffic.some(r=>r.method!=="GET"||r.path.startsWith("/api/")),"Offline origin received an API request or write");
+ assert(!offlineRequests.some(r=>r.method!=="GET"||r.origin!==origin&&r.origin!=="null"||r.path.startsWith("/api/")),"Unexpected offline external request or write");
+ console.log("OFFLINE_ACCEPTANCE "+JSON.stringify(evidence.offline));
  const removal=page;await page.getByRole("link",{name:"Install or manage private on-device AI",exact:true}).click();
  await removal.getByText("Model stored on this device.",{exact:true}).waitFor({timeout:30000});
  await removal.locator("#remove").click();await removal.getByText("Model removed.",{exact:true}).waitFor();
  await removal.getByRole("link",{name:"Elephant Gateway",exact:true}).click();await run.waitFor({timeout:30000});
  await prompt.fill("Name one animal.");await run.click();await result.getByText("Install the private model first.",{exact:true}).waitFor({timeout:30000});
+ assert(evidence.offline.warm?.passed&&evidence.offline.cold?.passed,"Offline workspace acceptance failed: "+JSON.stringify(evidence.offline));
  evidence.passed=true;evidence.browserVersion=await page.evaluate(()=>navigator.userAgent);
 }catch(e){evidence.passed=false;evidence.error=String(e);evidence.visibleResult=await page?.locator("#prompt + button + button + pre").innerText({timeout:2000}).catch(()=>null);console.error(JSON.stringify({...evidence,diagnostics,workerEvidence}));throw e;}
 finally{
