@@ -43,3 +43,9 @@ export function auditFailure({stage,installation,performance,quality,failure}){
  const cases=Array.isArray(quality?.qualityResults)?quality.qualityResults:[];
  return {disposition:stage.state==='failed'?'failed-audit-required':stage.state==='passed'?'execution-passed-only':'unverified',stage,installationRecorded:!!installation,performanceRecorded:!!performance,performancePassed:performance?.performanceGate?.passed??null,completedFixtures:cases.filter(c=>c.completed===true).length,formatPasses:cases.filter(c=>c.formatPassed===true).length,terminationPasses:cases.filter(c=>c.terminationAccepted===true).length,compositePasses:cases.filter(c=>c.passed===true).length,failure:failure??null,rootCause:failure?.executionFailure||failure?.installFailure?'reported-error-requires-diagnosis':cases.some(c=>c.formatPassed===false)?'observed-format-noncompliance':'undetermined',releaseAuthorized:false,retryAuthorized:false};
 }
+
+// An acceptance record is invalid unless it identifies the exact requested checkout.
+export function verifyCheckoutIdentity(actual,expected){
+ if(!/^[a-f0-9]{40}$/.test(actual??'')||!/^[a-f0-9]{40}$/.test(expected??'')||actual!==expected)throw Error('Missing or mismatched exact checkout identity');
+ return actual;
+}

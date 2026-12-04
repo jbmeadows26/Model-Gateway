@@ -53,6 +53,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Verify exact checkout identity
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -eu
+          actual="$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)"
+          GATEWAY_CHECKOUT_SHA="$actual" node --input-type=module -e 'import {verifyCheckoutIdentity} from "./tests/local-harness-contract.mjs"; console.log(verifyCheckoutIdentity(process.env.GATEWAY_CHECKOUT_SHA,process.env.EXPECTED_SHA));'
+          printf 'GATEWAY_CHECKOUT_SHA=%s\n' "$actual" >> "$GITHUB_ENV"
       - name: Install exact test runner
         run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
       - name: Record browser test environment
@@ -74,7 +82,7 @@ jobs:
         env:
           LOCAL_QA_ENGINE: ${{ matrix.engine }}
           GATEWAY_LOCAL_CANDIDATE: ${{ matrix.candidate }}
-        run: GATEWAY_CHECKOUT_SHA="$(git rev-parse HEAD)" node tests/local-lab.browser.mjs
+        run: node tests/local-lab.browser.mjs
       - name: Record execution disposition and failure audit
         if: always()
         env:
@@ -83,7 +91,7 @@ jobs:
           CANDIDATE: ${{ matrix.candidate }}
           ENGINE: ${{ matrix.engine }}
         run: |
-          GATEWAY_CHECKOUT_SHA="$(git rev-parse HEAD)" node --input-type=module -e 'import {readFile} from "node:fs/promises"; import {stageOutcome,checkpoint,auditFailure} from "./tests/local-harness-contract.mjs"; const engine=process.env.ENGINE, prefix="local-lab-evidence/"+engine; const read=async suffix=>{try{return JSON.parse(await readFile(prefix+suffix+".json","utf8"))}catch(e){if(e.code==="ENOENT")return null;throw e}}; const stage=stageOutcome({jobConclusion:process.env.JOB_STATUS,executionConclusion:process.env.EXECUTION_OUTCOME}); const identity={candidate:process.env.CANDIDATE,engine,checkoutSha:process.env.GATEWAY_CHECKOUT_SHA}; await checkpoint("local-lab-evidence/execution-stage.json",{...identity,...stage}); const audit={...identity,...auditFailure({stage,installation:await read("-installation"),performance:await read("-performance"),quality:await read("-quality-progress"),failure:await read("-failure")})}; console.log("Failure audit: "+JSON.stringify(audit)); await checkpoint("local-lab-evidence/failure-audit.json",audit);'
+          node --input-type=module -e 'import {readFile} from "node:fs/promises"; import {stageOutcome,checkpoint,auditFailure} from "./tests/local-harness-contract.mjs"; const engine=process.env.ENGINE, prefix="local-lab-evidence/"+engine; const read=async suffix=>{try{return JSON.parse(await readFile(prefix+suffix+".json","utf8"))}catch(e){if(e.code==="ENOENT")return null;throw e}}; const stage=stageOutcome({jobConclusion:process.env.JOB_STATUS,executionConclusion:process.env.EXECUTION_OUTCOME}); const identity={candidate:process.env.CANDIDATE,engine,checkoutSha:process.env.GATEWAY_CHECKOUT_SHA??null}; await checkpoint("local-lab-evidence/execution-stage.json",{...identity,...stage}); const audit={...identity,...auditFailure({stage,installation:await read("-installation"),performance:await read("-performance"),quality:await read("-quality-progress"),failure:await read("-failure")})}; console.log("Failure audit: "+JSON.stringify(audit)); await checkpoint("local-lab-evidence/failure-audit.json",audit);'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

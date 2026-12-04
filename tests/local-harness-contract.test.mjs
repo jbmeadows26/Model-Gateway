@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {classifyExecution,waitForExecution,checkTermination,evaluatePerformance,stageOutcome,checkpoint,auditFailure} from './local-harness-contract.mjs';
+import {classifyExecution,waitForExecution,checkTermination,evaluatePerformance,stageOutcome,checkpoint,auditFailure,verifyCheckoutIdentity} from './local-harness-contract.mjs';
 const success={state:'succeeded',status:'Local response received; quality not certified.'};
 function fake(sequence){let clock=0,reads=0;return {read:async()=>sequence[Math.min(reads++,sequence.length-1)],now:()=>clock,sleep:async ms=>{clock+=ms;},reads:()=>reads};}
 test('terminal error returns promptly',async()=>{const x=fake([{state:'running'},{state:'failed',failure:{message:'3704299512',phase:'generation'}}]);const r=await waitForExecution({...x,timeoutMs:600000});assert.equal(r.state,'failed');assert.equal(r.failure.message,'3704299512');assert.equal(x.now(),100);assert.equal(x.reads(),2);});
@@ -26,3 +26,5 @@ test('setup failure not hidden by skip',()=>assert.equal(stageOutcome({jobConclu
 test('late success cannot pass expired deadline',async()=>{let clock=0;const r=await waitForExecution({read:async()=>{clock=251;return success;},now:()=>clock,sleep:async ms=>{clock+=ms;},timeoutMs:250});assert.equal(r.state,'timeout');});
 test('failure audit preserves stage and prohibits automatic retry',()=>{const stage=stageOutcome({jobConclusion:'failure',executionConclusion:'failure'});const a=auditFailure({stage,performance:{performanceGate:{passed:true}},quality:{qualityResults:[{completed:true,formatPassed:false,terminationAccepted:true,passed:false}]}});assert.equal(a.performancePassed,true);assert.equal(a.terminationPasses,1);assert.equal(a.formatPasses,0);assert.equal(a.retryAuthorized,false);assert.equal(a.rootCause,'observed-format-noncompliance');});
 test('audit does not certify missing evidence or a skip',()=>{const a=auditFailure({stage:stageOutcome({jobConclusion:'success',executionConclusion:'skipped'})});assert.equal(a.disposition,'unverified');assert.equal(a.releaseAuthorized,false);assert.equal(a.performancePassed,null);});
+
+test('checkout identity must be a nonempty exact SHA',()=>{const sha='a'.repeat(40);assert.equal(verifyCheckoutIdentity(sha,sha),sha);for(const actual of ['',null,'abc','b'.repeat(40)])assert.throws(()=>verifyCheckoutIdentity(actual,sha),/checkout identity/);assert.throws(()=>verifyCheckoutIdentity(sha,''));});
