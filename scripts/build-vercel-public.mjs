@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -50,5 +50,10 @@ if (process.env.GATEWAY_LOCAL_LAB_PREVIEW === '1') {
   assert(!existsSync(target),'Local lab asset collision');
   cpSync(path.join(root,'.local-lab-build'),target,{recursive:true,force:false,errorOnExist:true});
   assert(existsSync(path.join(target,'manifest.json')),'Local runtime manifest missing');
+  const entry=path.join(output,'workspace.html');
+  const workspaceHtml=readFileSync(entry,'utf8');
+  const anchor='<p id="workspace-subtitle"';
+  assert(workspaceHtml.includes(anchor),'Workspace integration anchor missing');
+  writeFileSync(entry,workspaceHtml.replace(anchor,'<p class="note"><a href="/local-lab/">Install or manage private on-device AI</a></p>'+anchor));
   console.log('Isolated local model lab staged at /local-lab/; no hosted inference activation.');
 }
