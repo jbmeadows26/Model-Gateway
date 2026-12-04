@@ -2,7 +2,8 @@ name: Post-launch template tests
 on:
   pull_request:
     paths:
-      - 'scripts/post-launch/workflow-templates.mjs'
+      - 'scripts/post-launch/**'
+      - 'tests/post-launch-template-preview.browser.mjs'
       - 'tests/post-launch-workflow-templates.test.mjs'
       - 'site/fact-check/orchestrator.mjs'
       - 'site/fact-check/engine.mjs'
@@ -12,7 +13,7 @@ permissions:
 jobs:
   template-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,3 +22,6 @@ jobs:
         with:
           node-version: '24'
       - run: node --test tests/post-launch-workflow-templates.test.mjs
+      - run: npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/post-launch-template-preview.browser.mjs
