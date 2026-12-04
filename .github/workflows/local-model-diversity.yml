@@ -1,0 +1,29 @@
+name: Browser local model candidate qualification
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'scripts/audit-browser-model-diversity.mjs'
+      - '.github/workflows/local-model-diversity.yml'
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify candidate metadata and immutable artifact availability
+        run: |
+          set -o pipefail
+          node scripts/audit-browser-model-diversity.mjs | tee candidate-evidence.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: candidate-evidence
+          path: candidate-evidence.json
