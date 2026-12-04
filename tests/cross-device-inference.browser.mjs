@@ -47,6 +47,23 @@ async function reloadControls(){
 
 try{
  await reloadControls();
+ // Inject a deterministic storage estimate; this is not a physical disk-full test.
+ const quotaContext=await browser.newContext();
+ let quotaStatus;
+ try{
+  await quotaContext.addInitScript(()=>{Object.defineProperty(navigator.storage,"estimate",{configurable:true,value:async()=>({quota:1024,usage:1023})});});
+  const quotaPage=await quotaContext.newPage();
+  const quotaDownloads=[];
+  quotaContext.on("request",r=>{if(r.url().startsWith("https://huggingface.co/"))quotaDownloads.push(r.url());});
+  await quotaPage.goto(origin+"/local-lab/");
+  await quotaPage.getByText("Ready to download.",{exact:true}).waitFor({timeout:120000});
+  await quotaPage.locator("#consent").check();await quotaPage.locator("#install").click();
+  await quotaPage.getByText("Insufficient browser storage.",{exact:true}).waitFor({timeout:15000});
+  assert(await quotaPage.locator("#run").isDisabled());
+  assert(await quotaPage.locator("#install").isEnabled());
+  assert.deepEqual(quotaDownloads,[]);
+  quotaStatus="injected storage estimate rejected before model download";
+ }finally{await quotaContext.close();}
  const context=await browser.newContext(mobile?{viewport:{width:390,height:844},isMobile:true,hasTouch:true}:{viewport:{width:1440,height:900}});
  page=await context.newPage();const outbound=[];
  page.on("console",m=>diagnostics.push({type:m.type(),message:m.text().slice(0,500)}));
@@ -69,6 +86,18 @@ try{
  await page.getByText("Download verified. Ready for local execution.",{exact:true}).waitFor({timeout:300000});
  privatePhase=true;await context.setOffline(true);
  if(mobile)await page.setViewportSize({width:844,height:390});
+ // Inject one worker error, exercising recovery without claiming actual memory exhaustion.
+ await page.evaluate(()=>{
+  const original=Worker.prototype.postMessage;
+  Worker.prototype.postMessage=function(...args){
+   Worker.prototype.postMessage=original;
+   this.dispatchEvent(new Event("error"));
+  };
+ });
+ await page.locator("#prompt").fill("Public runtime fault fixture.");await page.locator("#run").click();
+ await page.getByText("Local runtime unavailable or device memory exhausted.",{exact:true}).waitFor({timeout:30000});
+ assert(await page.locator("#run").isEnabled());
+ assert(await page.locator("#cancel").isDisabled());
  const answers=[];
  for(const prompt of ["Reply with the word hello.","Name one color."]){
   await page.locator("#prompt").fill(prompt);await page.locator("#run").click();
@@ -87,7 +116,7 @@ try{
  await page.locator("#remove").click();await page.getByText("Model removed.",{exact:true}).waitFor();
  assert(await page.locator("#run").isDisabled());
  await mkdir("cross-device-evidence",{recursive:true});
- await writeFile("cross-device-evidence/"+engine+".json",JSON.stringify({engine,browserVersion:browser.version(),userAgent:await page.evaluate(()=>navigator.userAgent),viewport:mobile?"mobile viewport emulation":"desktop browser",layouts,actualModelOutputs:answers,offline:true,externalRequests:outbound,physicalDevice:false,sha:process.env.QA_HEAD_SHA??null},null,2));
+ await writeFile("cross-device-evidence/"+engine+".json",JSON.stringify({engine,browserVersion:browser.version(),userAgent:await page.evaluate(()=>navigator.userAgent),viewport:mobile?"mobile viewport emulation":"desktop browser",layouts,quotaStatus,runtimeFault:"injected worker error followed by real inference recovery",actualModelOutputs:answers,offline:true,externalRequests:outbound,physicalDevice:false,sha:process.env.QA_HEAD_SHA??null},null,2));
  await page.screenshot({path:"cross-device-evidence/"+engine+".png"});
  console.log("Actual offline browser model output recorded; no physical-device certification.");
  }catch(error){
