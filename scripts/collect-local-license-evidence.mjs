@@ -17,7 +17,7 @@ await writeFile(join(root,"SmolLM2-MODEL-CARD.md"),card);
 const tree=await (await get("https://huggingface.co/api/models/"+model+"/tree/"+revision+"?recursive=true&expand=false")).json();
 const modelNotices=[];
 for(const f of tree.filter(f=>f.type==="file"&&/^(?:license|notice|copying)(?:\.[a-z]+)?$/i.test(f.path))){
- const bytes=Buffer.from(await (await get(base+f.path)).arrayBuffer());await writeFile(join(root,"model-"+f.path),bytes);modelNotices.push({path:f.path,sha256:digest(bytes)});
+ const bytes=Buffer.from(await (await get(base+f.path)).arrayBuffer());await writeFile(join(root,"model-"+f.path),bytes);modelNotices.push({path:f.path,file:"model-"+f.path,sha256:digest(bytes)});
 }
 const temp=await mkdtemp(join(tmpdir(),"eg-license-"));
 const records=[];
@@ -35,7 +35,7 @@ try{
   const notices=[];
   for(const entry of await readdir(join(dir,"package"),{withFileTypes:true})){
    if(!entry.isFile()||!/^(?:licen[sc]e|notice|third[-_ ]?party|copying)/i.test(entry.name))continue;
-   const b=await readFile(join(dir,"package",entry.name));await writeFile(join(root,slug+"-"+entry.name),b);notices.push({path:entry.name,sha256:digest(b),source:"verified npm tarball"});
+   const b=await readFile(join(dir,"package",entry.name));await writeFile(join(root,slug+"-"+entry.name),b);notices.push({path:entry.name,file:slug+"-"+entry.name,sha256:digest(b),source:"verified npm tarball"});
   }
   let sourceRevision=null;
   if(name==="onnxruntime-web"){
@@ -58,7 +58,7 @@ try{
     if(path==="LICENSE"){assert.match(b.toString(),/MIT License/i);assert.match(b.toString(),/Microsoft Corporation/i);}
     else assert.match(b.toString(),/THIRD PARTY SOFTWARE NOTICES AND INFORMATION/i);
     await writeFile(join(root,slug+"-upstream-"+path),b);
-    notices.push({path,sha256:digest(b),gitBlobSha:expectedBlob,source,sourceRevision,sourceKind:source.includes("/"+onnxLicensePin.archive+"/")?"pinned historical fork":"publisher"});
+    notices.push({path,file:slug+"-upstream-"+path,sha256:digest(b),gitBlobSha:expectedBlob,source,sourceRevision,sourceKind:source.includes("/"+onnxLicensePin.archive+"/")?"pinned historical fork":"publisher"});
    }
   }
   assert(notices.some(x=>/^licen[sc]e/i.test(x.path)),"Missing package license: "+name);
