@@ -65,7 +65,10 @@ if (process.env.GATEWAY_LOCAL_LAB_PREVIEW === '1') {
   assert(appSource.includes(identityAnchor)&&appSource.includes(catalogAnchor),'Offline workspace network guards require review');
   const offlineIdentity='async function refreshGatewayIdentity(){\n if(!hostedRuntime)return;\n if(navigator.onLine===false){gatewaySignedIn=false;gatewayIdentityState="unavailable";nativeAccount=false;nativeRows=[];clearMedia();clearDurable();authUI();return;}';
   const offlineCatalog='async function refreshCatalog(){\n if(busy||authPending)return;\n if(navigator.onLine===false){++discovery;independentState="unavailable";nativeRows=[];nativeAccount=false;renderCatalog([]);showStates({openrouter:"unavailable"});$("inventory-total").textContent="Offline";$("catalog-status").textContent="Offline — installed private models remain available."; $("load").disabled=false;return;}';
-  writeFileSync(appEntry,appSource.replace(identityAnchor,offlineIdentity).replace(catalogAnchor,offlineCatalog));
+  const filterAnchor='function filter(){';
+  assert(appSource.includes(filterAnchor),'Offline catalog filter requires review');
+  const offlineFilter='function filter(){\n if(navigator.onLine===false){$("catalog-status").textContent="Offline — installed private models remain available.";return;}';
+  writeFileSync(appEntry,appSource.replace(identityAnchor,offlineIdentity).replace(catalogAnchor,offlineCatalog).replace(filterAnchor,offlineFilter));
   const bridge=path.join(output,'local-workspace.mjs');
   writeFileSync(bridge,`const button=document.createElement("button");
 button.type="button";button.id="private-model-run";button.textContent="Run installed private model";
