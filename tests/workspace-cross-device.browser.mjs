@@ -61,12 +61,13 @@ try{
  profile=await mkdtemp(join(tmpdir(),"eg-workspace-model-"));
  context=await browserType.launchPersistentContext(profile,options);
  let allowDownloads=false;
- await context.route("**/*",route=>{
+ const networkGuard=route=>{
   const url=new URL(route.request().url());
   if(url.origin===origin)return route.continue();
   if(allowDownloads&&url.protocol==="https:"&&(url.hostname==="huggingface.co"||url.hostname.endsWith(".huggingface.co")||url.hostname.endsWith(".hf.co")||url.hostname.endsWith(".xethub.hf.co")))return route.continue();
   blocked.push({origin:url.origin,method:route.request().method()});return route.abort();
- });
+ };
+ await context.route("**/*",networkGuard);
  await context.addInitScript(()=>{
   const NativeWorker=window.Worker;
   window.__qaWorkerResults=[];
@@ -131,10 +132,18 @@ try{
   assert.equal((await result.innerText()).trim(),answer.trim());
   return {passed:true,answer};
  }
+ // Playwright routing disables normal browser caching; Firefox can fail offline
+ // navigation with interception enabled. Match the accepted lab's native offline path.
+ const offlineRequests=[];
+ const observeOffline=req=>offlineRequests.push({origin:new URL(req.url()).origin,method:req.method(),resourceType:req.resourceType()});
+ context.on("request",observeOffline);
  offlineGate=true;
  try{
+  await context.unroute("**/*",networkGuard);
   await context.setOffline(true);
   assert.equal(await page.evaluate(()=>navigator.onLine),false,"Browser did not enter offline mode");
+  evidence.offline.cacheControl=await page.evaluate(async()=>{const names=await caches.keys();const shell=names.find(n=>n.startsWith("eg-workspace-shell-"));return {controller:navigator.serviceWorker.controller?.scriptURL,workspaceCached:!!(shell&&await (await caches.open(shell)).match(new URL("/workspace",location.origin).href)),workerCached:!!await (await caches.open("eg-local-shell-v1")).match(new URL("/local-lab/worker.mjs",location.origin).href)};});
+  assert(evidence.offline.cacheControl.workspaceCached&&evidence.offline.cacheControl.workerCached,"Required offline shell or worker missing");
   try{evidence.offline.warm=await verifyOffline("warm");}
   catch(e){evidence.offline.warm={passed:false,error:String(e),visibleResult:await result.innerText({timeout:2000}).catch(()=>null)};}
   try{
@@ -157,8 +166,15 @@ try{
     }finally{page=old;}
    }finally{await cold.close();}
   }catch(e){evidence.offline.cold={passed:false,error:String(e)};}
- }finally{offlineGate=false;await context.setOffline(false);}
+ }finally{
+  // Restore the external request guard before returning online.
+  await context.route("**/*",networkGuard);
+  await context.setOffline(false);offlineGate=false;
+  context.off("request",observeOffline);
+ }
+ evidence.offline.observedRequests=offlineRequests;
  evidence.offline.originRequests=serverTraffic;
+ assert(!offlineRequests.some(r=>r.method!=="GET"||r.origin!==origin&&r.origin!=="null"),"Unexpected offline external request or write");
  console.log("OFFLINE_ACCEPTANCE "+JSON.stringify(evidence.offline));
  const removal=page;await page.getByRole("link",{name:"Install or manage private on-device AI",exact:true}).click();
  await removal.getByText("Model stored on this device.",{exact:true}).waitFor({timeout:30000});
