@@ -13,3 +13,17 @@ Upstream: deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B @ ad9f0ae0864d7fbcd1cd905e3c
 - [ ] Confirm physical-device suitability and zero additional paid inference spend.
 
 Prior failure: Chromium quota exceeded; ephemeral WebKit insufficient storage. Persistent test profile is an experiment, not a bypass or demonstrated repair. No shared CI weight cache until redistribution review closes.
+
+## Predeclared performance gates (v1)
+Scope: Ubuntu Linux x64 GitHub-hosted standard runner, CPU/WASM single thread, exact pinned Playwright engine and model; record actual CPU model, logical CPUs and memory on each run. Reference is a CI desktop-class proxy only. A physical laptop/mobile claim requires separate reference hardware and results. Proposed minimum evaluation bar, not a claim of good consumer UX:
+- cold model load <= 60,000 ms
+- end-to-end first generated token <= 75,000 ms
+- decode >= 2 generated tokens/second (at least 2 generated tokens; no prompt tokens)
+- total response <= 150,000 ms per fixture
+Both offline fixtures must meet every threshold. Preserve technical execution evidence even if performance gate fails. Raw arithmetic outputs still require correctness review. Thresholds are fixed before the next test and may not be retroactively changed to pass.
+
+## Storage mechanism and timeout
+CacheStorage, IndexedDB and OPFS share origin quota; persistent storage protects against eviction but does not guarantee expanded quota. Disk-backed profile differs from ephemeral context; it is not a quota exemption. Retain ordinary persistence request and quota preflight, record estimate and actual failures. Chromium persistent-profile run 47372396105 passed actual offline execution; DeepSeek WebKit was skipped, not passed. If normal quota fails on a target device, do not install or advertise readiness; assess smaller compatible artifacts or a separately approved native runtime. No quota bypass.
+DeepSeek installation deadline 12 minutes; independent harness ceiling 13 minutes; capture failure code, exact phase, elapsed time, artifact path and completed download throughput. Distinguish install_timeout, storage_quota, cancellation, transport, integrity and storage errors. The deadline bounds network operations; a noninterruptible browser digest or storage API can still require harness timeout.
+Redistribution approval remains a hard dependency of workspace activation and acceptance; do not cache or mirror weights in CI or publish the experimental bundle.
+Sources: https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria ; https://webkit.org/blog/14403/updates-to-storage-policy/

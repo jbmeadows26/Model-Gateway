@@ -38,29 +38,31 @@ $("consent").onchange=controls;
 $("install").onclick=async()=>{
  if(busy||!manifest||!$("consent").checked)return;
  busy=true;controller=new AbortController();controls();
- const deadline=setTimeout(()=>controller?.abort(new DOMException("Model installation exceeded 8 minutes.","TimeoutError")),480000);
- const receipts=[];delete $("status").dataset.installEvidence;
+ const started=performance.now(),limit=manifest.candidate==="deepseek-reasoning"?720000:480000;
+ const deadline=setTimeout(()=>controller?.abort(new DOMException("Model installation deadline exceeded.","TimeoutError")),limit);
+ let phase="storage-preflight",activePath=null;
+ const receipts=[];delete $("status").dataset.installEvidence;delete $("status").dataset.installFailure;delete $("status").dataset.storageEvidence;
  try{
   const required=manifest.files.reduce((n,f)=>n+f.size,0);
   const persistence=await navigator.storage?.persist?.().catch(()=>false)??false;
   const storage=await navigator.storage?.estimate?.();
   $("status").dataset.storageEvidence=JSON.stringify({persistence,quota:storage?.quota??null,usage:storage?.usage??null,required});
-  if(storage?.quota&&storage.quota-(storage.usage||0)<required*1.2)throw Error("Insufficient browser storage.");
+  if(storage?.quota&&storage.quota-(storage.usage||0)<required*1.2)throw new DOMException("Insufficient browser storage.","QuotaExceededError");
   await caches.delete(cacheName);const cache=await caches.open(cacheName);
   for(const [i,f] of manifest.files.entries()){
-   controller.signal.throwIfAborted();status("Downloading "+(i+1)+"/"+manifest.files.length+": "+f.path);
+   controller.signal.throwIfAborted();phase="download";activePath=f.path;const downloadStarted=performance.now();status("Downloading "+(i+1)+"/"+manifest.files.length+": "+f.path);
    const url="https://huggingface.co/"+manifest.model+"/resolve/"+manifest.revision+"/"+f.path;
    const res=await fetch(url,{credentials:"omit",referrerPolicy:"no-referrer",signal:controller.signal});
    if(!res.ok)throw Error("Model download failed: "+f.path);
-   const bytes=await res.arrayBuffer();
-   const actualHash=await digest(bytes,f.kind);
+   const bytes=await res.arrayBuffer(),downloadMs=performance.now()-downloadStarted;
+   phase="integrity";const actualHash=await digest(bytes,f.kind);
    if(bytes.byteLength!==f.size||actualHash!==f.hash)throw Error("Model integrity check failed: "+f.path);
-   receipts.push({path:f.path,sourceUrl:url,size:bytes.byteLength,kind:f.kind,hash:actualHash});
+   receipts.push({path:f.path,sourceUrl:url,size:bytes.byteLength,kind:f.kind,hash:actualHash,downloadMs,bytesPerSecond:downloadMs>0?bytes.byteLength*1000/downloadMs:null});
    controller.signal.throwIfAborted();
-   try{await globalThis.egModelCache.put(cache,local(f.path),bytes,controller.signal);}catch(error){throw Error("Storage write failed for "+f.path+" ("+f.size+" bytes): "+error.message);}
+   phase="storage-write";await globalThis.egModelCache.put(cache,local(f.path),bytes,controller.signal);
   }
-  await check();if(installed)$("status").dataset.installEvidence=JSON.stringify({model:manifest.model,revision:manifest.revision,files:receipts});status(installed?"Download verified. Ready for local execution.":"Installation incomplete.");
- }catch(e){await caches.delete(cacheName);installed=false;status(e.name==="AbortError"?"Download cancelled.":e.message);}
+  phase="storage-check";controller.signal.throwIfAborted();await check();controller.signal.throwIfAborted();if(!installed)throw Error("Installation incomplete.");$("status").dataset.installEvidence=JSON.stringify({model:manifest.model,revision:manifest.revision,files:receipts,elapsedMs:performance.now()-started,deadlineMs:limit});status("Download verified. Ready for local execution.");
+ }catch(e){const reason=controller.signal.reason,code=reason?.name==="TimeoutError"?"install_timeout":controller.signal.aborted?"cancelled":e.name==="QuotaExceededError"||/quota|insufficient browser storage/i.test(e.message)?"storage_quota":phase==="download"?"download_failed":phase==="integrity"?"integrity_failed":"storage_failed";$("status").dataset.installFailure=JSON.stringify({code,phase,path:activePath,elapsedMs:performance.now()-started,deadlineMs:limit,completedFiles:receipts,errorName:e.name,message:e.message});await caches.delete(cacheName);installed=false;status(code==="install_timeout"?"Model installation timed out.":code==="cancelled"?"Download cancelled.":e.message);}
  finally{clearTimeout(deadline);controller=null;busy=false;controls();}
 };
 $("remove").onclick=async()=>{if(busy)return;busy=true;controls();try{await caches.delete(cacheName);installed=false;$("answer").textContent="";status("Model removed.");}catch(e){status(e.message);}finally{busy=false;controls();}};

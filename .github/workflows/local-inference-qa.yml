@@ -15,7 +15,7 @@ concurrency:
 jobs:
   actual-inference:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 45
     container:
       image: mcr.microsoft.com/playwright:v1.64.0-noble
       options: --ipc=host
@@ -54,7 +54,7 @@ jobs:
         run: node scripts/build-local-lab.mjs
       - name: Execute actual browser model with network disabled after install
         if: ${{ !matrix.full_only || github.event_name == 'workflow_dispatch' }}
-        timeout-minutes: 30
+        timeout-minutes: 35
         env:
           LOCAL_QA_ENGINE: ${{ matrix.engine }}
           GATEWAY_LOCAL_CANDIDATE: ${{ matrix.candidate }}

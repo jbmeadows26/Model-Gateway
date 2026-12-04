@@ -6,7 +6,9 @@ import assert from "node:assert/strict";
 import {tmpdir,cpus,totalmem,platform,arch} from "node:os";
 const root=resolve(".local-lab-build");
 const candidate=process.env.GATEWAY_LOCAL_CANDIDATE||"smollm2",reasoning=candidate==="deepseek-reasoning";
-const installTimeout=reasoning?600000:300000,inferenceTimeout=reasoning?600000:180000;
+const installTimeout=reasoning?780000:510000,inferenceTimeout=reasoning?600000:180000;
+// Predeclared minimum CI desktop evaluation bar; not a mobile or product quality certification.
+const thresholds=Object.freeze({loadMsMax:60000,ttftMsMax:75000,decodeTokensPerSecondMin:2,totalMsMax:150000,minGeneratedTokens:2});
 const types={".html":"text/html",".mjs":"text/javascript",".js":"text/javascript",".css":"text/css",".json":"application/json",".wasm":"application/wasm"};
 const server=createServer(async(req,res)=>{
  try{
@@ -24,7 +26,7 @@ const server=createServer(async(req,res)=>{
 await new Promise(r=>server.listen(0,"127.0.0.1",r));
 const origin="http://127.0.0.1:"+server.address().port,engine=process.env.LOCAL_QA_ENGINE==="webkit"?"webkit":"chromium";
 const browser=await (engine==="webkit"?webkit:chromium).launch();
-let page,persistent,profile,storageEvidence;const diagnostics=[];
+let page,persistent,profile,storageEvidence,installFailure,phase="setup";const diagnostics=[];
 const reference={cpu:cpus()[0]?.model,logicalCpus:cpus().length,memoryBytes:totalmem(),os:platform(),arch:arch(),browserVersion:browser.version(),profile:reasoning?"persistent":"ephemeral",physicalDevice:false};
 async function reloadControls(){
  const results=[];
@@ -60,9 +62,10 @@ try{
  await page.goto(origin+"/local-lab/");
  await page.getByText("Ready to download.",{exact:true}).waitFor({timeout:120000});
  assert(await page.locator("#install").isDisabled());
- await page.locator("#consent").check();await page.locator("#install").click();
+ phase="installation";await page.locator("#consent").check();await page.locator("#install").click();
  await page.waitForFunction(()=>{const s=document.querySelector("#status").textContent;return s==="Download verified. Ready for local execution."||(document.querySelector("#cancel").disabled&&!s.startsWith("Downloading "));},{},{timeout:installTimeout});
  storageEvidence=JSON.parse(await page.locator("#status").getAttribute("data-storage-evidence")??"null");
+ installFailure=JSON.parse(await page.locator("#status").getAttribute("data-install-failure")??"null");
  assert.equal(await page.locator("#status").innerText(),"Download verified. Ready for local execution.");
  const installEvidence=JSON.parse(await page.locator("#status").getAttribute("data-install-evidence"));
  if(reasoning){
@@ -85,7 +88,7 @@ try{
  });
  assert.equal(chunkEvidence.count,Math.ceil(chunkEvidence.weightBytes/(16*1024*1024)));
  assert.equal(chunkEvidence.storedChunks,chunkEvidence.count);
- privatePhase=true;await context.setOffline(true);
+ phase="offline-inference";privatePhase=true;await context.setOffline(true);
  const answers=[];
  async function metrics(){const m=JSON.parse(await page.locator("#answer").getAttribute("data-performance")??"null");if(reasoning){assert(m&&Number.isFinite(m.ttftMs)&&m.ttftMs>0&&m.generatedTokens>0&&Number.isFinite(m.totalMs));if(m.generatedTokens>1)assert(Number.isFinite(m.decodeTokensPerSecond)&&m.decodeTokensPerSecond>0);}return m;}
  for(const prompt of reasoning?["A box has 3 red balls and 2 blue balls. How many balls are in the box? Give the final number."]:["Reply with the word hello.","Name one color."]){
@@ -94,7 +97,7 @@ try{
   const answer=(await page.locator("#answer").innerText()).trim();assert(answer);answers.push({prompt,answer,performance:await metrics()});
  }
  assert.deepEqual(outbound,[]);
- await page.reload();await page.getByText("Model stored on this device.",{exact:true}).waitFor({timeout:30000});
+ phase="offline-reload";await page.reload();await page.getByText("Model stored on this device.",{exact:true}).waitFor({timeout:30000});
  // A cached model must actually execute after a cold offline navigation.
  const reloadPrompt=reasoning?"If each of 2 bags contains 4 apples, how many apples are there altogether? Give the final number.":"Name one animal.";
  await page.locator("#prompt").fill(reloadPrompt);await page.locator("#run").click();
@@ -102,17 +105,21 @@ try{
  const reloadAnswer=(await page.locator("#answer").innerText()).trim();assert(reloadAnswer);
  answers.push({prompt:reloadPrompt,answer:reloadAnswer,performance:await metrics(),afterOfflineReload:true});
  assert.deepEqual(outbound,[]);
- await page.locator("#remove").click();await page.getByText("Model removed.",{exact:true}).waitFor();
+ phase="removal";await page.locator("#remove").click();await page.getByText("Model removed.",{exact:true}).waitFor();
  assert(await page.locator("#run").isDisabled());
  assert.equal(await page.evaluate(async()=>(await caches.keys()).filter(x=>x.startsWith("eg-local-model-v1-")).length),0);
+ const performanceGate=reasoning?{thresholds,referenceScope:"Linux x64 hosted CI desktop-class baseline; no physical-device claim",results:answers.map(({performance:m})=>({passed:m.loadMs<=thresholds.loadMsMax&&m.ttftMs<=thresholds.ttftMsMax&&m.generatedTokens>=thresholds.minGeneratedTokens&&Number.isFinite(m.decodeTokensPerSecond)&&m.decodeTokensPerSecond>=thresholds.decodeTokensPerSecondMin&&m.totalMs<=thresholds.totalMsMax,metrics:m}))}:null;
+ if(performanceGate)performanceGate.passed=performanceGate.results.every(r=>r.passed);
  await mkdir("local-lab-evidence",{recursive:true});
- await writeFile("local-lab-evidence/"+engine+".json",JSON.stringify({engine,viewport:"390x844 emulation",candidate,reference,storageEvidence,installEvidence,actualModelOutputs:answers,reasoningFixtureEvidence:reasoning?{expectedAnswers:[5,8],rawOutputsRecorded:true,qualityCertified:false}:null,chunkEvidence,offline:true,externalRequests:outbound,realPhone:false,sha:process.env.GITHUB_SHA??null},null,2));
+ await writeFile("local-lab-evidence/"+engine+".json",JSON.stringify({engine,viewport:"390x844 emulation",candidate,reference,storageEvidence,installEvidence,technicalExecutionPassed:true,performanceGate,actualModelOutputs:answers,reasoningFixtureEvidence:reasoning?{expectedAnswers:[5,8],rawOutputsRecorded:true,qualityCertified:false}:null,chunkEvidence,offline:true,externalRequests:outbound,realPhone:false,sha:process.env.GITHUB_SHA??null},null,2));
  await page.screenshot({path:"local-lab-evidence/"+engine+".png"});
  console.log("Actual offline browser model output recorded; not physical-device certification.");
+ if(performanceGate){console.log("DeepSeek performance gate: "+JSON.stringify({reference,performanceGate}));phase="performance-acceptance";assert.equal(performanceGate.passed,true,"Technical inference passed; desktop evaluation performance threshold failed");}
  }catch(error){
  await mkdir("local-lab-evidence",{recursive:true});
  const status=await page?.locator("#status").innerText({timeout:3000}).catch(()=>null);
- const evidence={engine,candidate,reference,storageEvidence,status,diagnostics:diagnostics.slice(-100),error:String(error),sha:process.env.GITHUB_SHA??null};
+ const failure=await page?.locator("#status").getAttribute("data-install-failure",{timeout:3000}).catch(()=>null);
+ const evidence={engine,candidate,reference,phase,installFailure:installFailure??(failure?JSON.parse(failure):null),storageEvidence,status,diagnostics:diagnostics.slice(-100),error:String(error),sha:process.env.GITHUB_SHA??null};
  console.error(JSON.stringify(evidence));
  await writeFile("local-lab-evidence/"+engine+"-failure.json",JSON.stringify(evidence,null,2));
  await page?.screenshot({path:"local-lab-evidence/"+engine+"-failure.png",timeout:5000}).catch(()=>{});
