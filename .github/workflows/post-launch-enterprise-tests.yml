@@ -1,0 +1,27 @@
+name: Post-launch enterprise policy tests
+on:
+  push:
+    branches: ['post-launch/enterprise-policy-review']
+    paths:
+      - 'scripts/post-launch/project-policy-review.mjs'
+      - 'tests/post-launch-project-policy-review.test.mjs'
+      - '.github/workflows/post-launch-enterprise-tests.yml'
+  pull_request:
+    paths:
+      - 'scripts/post-launch/project-policy-review.mjs'
+      - 'tests/post-launch-project-policy-review.test.mjs'
+      - '.github/workflows/post-launch-enterprise-tests.yml'
+permissions:
+  contents: read
+jobs:
+  policy-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/post-launch-project-policy-review.test.mjs
