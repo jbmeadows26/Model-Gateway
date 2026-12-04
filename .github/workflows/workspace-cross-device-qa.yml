@@ -1,0 +1,56 @@
+name: Integrated workspace cross-device QA
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'site/fact-check/**'
+      - 'local-lab/**'
+      - 'scripts/build-vercel-public.mjs'
+      - 'scripts/build-local-lab.mjs'
+      - 'tests/workspace-cross-device.browser.mjs'
+      - '.github/workflows/workspace-cross-device-qa.yml'
+permissions:
+  contents: read
+concurrency:
+  group: workspace-cross-device-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit, firefox, edge]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+      - if: matrix.engine == 'edge'
+        run: npx playwright install msedge
+      - name: Build actual opt-in workspace preview
+        env:
+          GATEWAY_LOCAL_LAB_PREVIEW: '1'
+        run: |
+          node --check tests/workspace-cross-device.browser.mjs
+          node scripts/build-vercel-public.mjs
+      - name: Verify installed private model from workspace across device viewports
+        env:
+          QA_ENGINE: ${{ matrix.engine }}
+          QA_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node tests/workspace-cross-device.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workspace-cross-device-${{ matrix.engine }}
+          path: workspace-cross-device-evidence/
+          if-no-files-found: warn
+          retention-days: 7
