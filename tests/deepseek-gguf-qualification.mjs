@@ -1,0 +1,60 @@
+import {chromium,webkit} from 'playwright';
+import {createServer} from 'node:http';
+import {mkdtemp,readFile,writeFile,rm,cp,mkdir,stat} from 'node:fs/promises';
+import {tmpdir,cpus,totalmem} from 'node:os';
+import {join,resolve,extname} from 'node:path';
+import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import assert from 'node:assert/strict';
+import {checkpoint,evaluatePerformance,checkTermination} from './local-harness-contract.mjs';
+const candidate={repo:'bartowski/DeepSeek-R1-Distill-Qwen-1.5B-GGUF',revision:'167848c66784dbc93fe6c5e1d01fbaa168aaa758',file:'DeepSeek-R1-Distill-Qwen-1.5B-Q2_K.gguf',sha256:'902a0f3910078db0fdb1cf58686d36160794b96e4698eae577fb18b35f2b0d87',runtime:'@wllama/wllama@2.3.7',redistributionApproved:false};
+const engine=process.env.LOCAL_QA_ENGINE==='chromium'?'chromium':'webkit';
+const thresholds=Object.freeze({loadMsMax:60000,ttftMsMax:75000,decodeTokensPerSecondMin:2,totalMsMax:150000,minGeneratedTokens:2});
+const evidence={candidate,engine,threads:2,checkoutSha:process.env.GATEWAY_CHECKOUT_SHA??null,stage:'metadata',outputs:[],technicalExecutionPassed:false,fullAcceptance:false,releaseAuthorized:false};
+let temp,server,context,page;const external=[];
+const report=async()=>{await checkpoint('deepseek-gguf-evidence/qualification.json',evidence);console.log('GGUF pilot stage: '+evidence.stage);};
+try{
+ assert.equal(process.env.GATEWAY_DEEPSEEK_EVALUATION_ONLY,'true');
+ assert.match(evidence.checkoutSha,/^[a-f0-9]{40}$/);
+ const base='https://huggingface.co/api/models/'+candidate.repo;
+ const identity=await fetch(base+'/revision/'+candidate.revision,{signal:AbortSignal.timeout(30000)});assert(identity.ok);const meta=await identity.json();assert.equal(meta.id,candidate.repo);assert.equal(meta.sha,candidate.revision);
+ const tree=await fetch(base+'/tree/'+candidate.revision+'?recursive=true&expand=false',{signal:AbortSignal.timeout(30000)});assert(tree.ok);const file=(await tree.json()).find(f=>f.path===candidate.file);assert(file?.lfs);assert.equal(file.lfs.oid,candidate.sha256);assert(Number.isSafeInteger(file.size)&&file.size>0&&file.size<=800000000);
+ const manifest={...candidate,size:file.size,sourceUrl:'https://huggingface.co/'+candidate.repo+'/resolve/'+candidate.revision+'/'+candidate.file};
+ evidence.manifest=manifest;await report();
+ evidence.stage='runtime-build';temp=await mkdtemp(join(tmpdir(),'eg-gguf-'));const root=join(temp,'site');await mkdir(root);
+ const pack=JSON.parse(execFileSync('npm',['pack',candidate.runtime,'--ignore-scripts','--json'],{cwd:temp,encoding:'utf8',timeout:120000}))[0];
+ assert.equal(pack.integrity,'sha512-T273gBEqEZCHAoyNZDg+X6boQWktaq+efNF6bJo5aHToJr7jS1kCYImKXDdBi2/CccRuBUcMBHHLHiQN4+OfKQ==');
+ const tar=join(temp,pack.filename);assert.equal('sha512-'+createHash('sha512').update(await readFile(tar)).digest('base64'),pack.integrity);execFileSync('tar',['-xzf',tar],{cwd:temp});
+ const pkg=JSON.parse(await readFile(join(temp,'package/package.json'),'utf8'));assert.equal(pkg.version,'2.3.7');assert.equal(pkg.license,'MIT');
+ await mkdir(join(root,'runtime','single-thread'),{recursive:true});await mkdir(join(root,'runtime','multi-thread'),{recursive:true});
+ await cp(join(temp,'package/esm/index.js'),join(root,'runtime/index.js'));await cp(join(temp,'package/esm/single-thread/wllama.wasm'),join(root,'runtime/single-thread/wllama.wasm'));await cp(join(temp,'package/esm/multi-thread/wllama.wasm'),join(root,'runtime/multi-thread/wllama.wasm'));
+ await cp(resolve('local-lab/model-cache.js'),join(root,'model-cache.js'));await cp(resolve('tests/deepseek-gguf-qualification-page.mjs'),join(root,'pilot.mjs'));
+ await writeFile(join(root,'manifest.json'),JSON.stringify(manifest));
+ await writeFile(join(root,'index.html'),'<!doctype html><meta charset="utf-8"><title>Isolated GGUF evaluation</title><body><script type="module" src="./pilot.mjs"></script></body>');
+ const shell=['/index.html','/manifest.json','/model-cache.js','/pilot.mjs','/runtime/index.js','/runtime/single-thread/wllama.wasm','/runtime/multi-thread/wllama.wasm'];
+ await writeFile(join(root,'sw.js'),"const assets="+JSON.stringify(shell)+";const key='eg-gguf-shell-v1';self.addEventListener('install',e=>e.waitUntil(caches.open(key).then(c=>c.addAll(assets)).then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(u.origin===self.location.origin&&assets.includes(u.pathname))e.respondWith(caches.open(key).then(c=>c.match(e.request)).then(r=>r||fetch(e.request)));});");
+ evidence.runtime={version:pkg.version,integrity:pack.integrity,shellBytes:(await Promise.all(shell.map(p=>stat(join(root,p.slice(1)))))).reduce((n,s)=>n+s.size,0)};await report();
+ const allow=new Set([...shell,'/sw.js']);server=createServer(async(req,res)=>{try{const p=new URL(req.url,'http://localhost').pathname;if(!allow.has(p)){res.writeHead(404).end();return;}const type={'.html':'text/html','.mjs':'text/javascript','.js':'text/javascript','.json':'application/json','.wasm':'application/wasm'}[extname(p)]??'application/octet-stream';res.setHeader('Cross-Origin-Opener-Policy','same-origin');res.setHeader('Cross-Origin-Embedder-Policy','require-corp');res.setHeader('Cross-Origin-Resource-Policy','same-origin');res.setHeader('Content-Type',type);res.end(await readFile(join(root,p.slice(1))));}catch{res.writeHead(404).end();}});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
+ evidence.stage='browser-start';context=await (engine==='webkit'?webkit:chromium).launchPersistentContext(join(temp,'profile'),{viewport:{width:390,height:844},isMobile:true,hasTouch:true});page=await context.newPage();evidence.reference={browserVersion:context.browser()?.version()??null,node:process.version,arch:process.arch,platform:process.platform,cpu:cpus()[0]?.model,logicalCpus:cpus().length,memoryBytes:totalmem()};let offline=false;context.on('request',req=>{if(offline&&!req.url().startsWith(origin)&&!req.url().startsWith('blob:'))external.push(req.url().split('?')[0]);});
+ page.on('pageerror',e=>{console.error('GGUF pageerror: '+e.message);});
+ await page.goto(origin+'/index.html');await page.waitForFunction(()=>!!window.pilot,{},{timeout:120000});
+ evidence.stage='installation';await report();evidence.install=await page.evaluate(()=>window.pilot.install());await report();
+ offline=true;await context.setOffline(true);
+ evidence.stage='offline-generation';await report();evidence.outputs.push(await page.evaluate(()=>window.pilot.run('A box has 3 red balls and 2 blue balls. How many balls are in the box? Give the final number.')));assert.deepEqual(external,[]);await report();
+ evidence.stage='offline-reload';await page.reload({timeout:30000});await page.waitForFunction(()=>!!window.pilot,{},{timeout:30000});evidence.outputs.push(await page.evaluate(()=>window.pilot.run('If each of 2 bags contains 4 apples, how many apples are there altogether? Give the final number.')));assert.deepEqual(external,[]);await report();
+ evidence.technicalExecutionPassed=true;evidence.performanceGate=evaluatePerformance(evidence.outputs,thresholds);evidence.externalRequests=external;await report();
+ if(evidence.performanceGate.passed){
+  evidence.stage='termination-diagnostic';await report();
+  const question='A box has 3 red balls and 2 blue balls. How many balls are in the box? After any reasoning, end with a separate line FINAL: followed by only the integer answer.';
+  const output=await page.evaluate(q=>window.pilot.run(q,{budget:256,quality:true}),question);
+  const termination=checkTermination(output),final=output.output.trim().match(/(?:^|\n)FINAL:\s*(-?\d+)\s*$/i);
+  evidence.terminationDiagnostic={output,termination,strictFormatMatched:!!final,parsedFinal:final?Number(final[1]):null,expected:5,scope:'one diagnostic only; not six-fixture acceptance'};
+  await report();
+ }
+ evidence.stage='removal';assert.equal(await page.evaluate(()=>window.pilot.remove()),true);evidence.removalPassed=true;evidence.stage='qualification-experiment-complete';evidence.externalRequests=external;await report();
+ assert.deepEqual(external,[]);assert.equal(evidence.performanceGate.passed,true,'Both fixed performance samples must pass independently');
+ assert.equal(evidence.terminationDiagnostic?.termination?.accepted,true,'Actual EOG termination must be observed before cap in diagnostic');
+ // Strict format is recorded, but this experiment does not replace full correctness acceptance.
+
+}catch(error){evidence.error=String(error);evidence.externalRequests=external;if(page)evidence.storage=await page.evaluate(()=>window.storageEvidence??null).catch(()=>null);await report();throw error;}finally{await context?.close();server?.close();if(temp)await rm(temp,{recursive:true,force:true});}
