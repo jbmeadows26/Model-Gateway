@@ -135,7 +135,7 @@ try{
  // Playwright routing disables normal browser caching; Firefox can fail offline
  // navigation with interception enabled. Match the accepted lab's native offline path.
  const offlineRequests=[];
- const observeOffline=req=>offlineRequests.push({origin:new URL(req.url()).origin,method:req.method(),resourceType:req.resourceType()});
+ const observeOffline=req=>{const url=new URL(req.url());offlineRequests.push({origin:url.origin,path:url.pathname,method:req.method(),resourceType:req.resourceType()});};
  context.on("request",observeOffline);
  offlineGate=true;
  try{
@@ -152,6 +152,7 @@ try{
    try{
     await cold.goto(origin+"/workspace",{timeout:30000});
     await cold.getByRole("button",{name:"Run installed private model",exact:true}).waitFor({timeout:15000});
+    await cold.locator("#catalog-status").getByText("Offline — installed private models remain available.",{exact:true}).waitFor({timeout:15000});
     assert.equal(await cold.evaluate(()=>navigator.serviceWorker.controller?.scriptURL),origin+"/workspace-offline-sw.js");
     const old=page;page=cold;
     // Locators above belong to the original page; use explicit cold-page locators here.
@@ -174,7 +175,8 @@ try{
  }
  evidence.offline.observedRequests=offlineRequests;
  evidence.offline.originRequests=serverTraffic;
- assert(!offlineRequests.some(r=>r.method!=="GET"||r.origin!==origin&&r.origin!=="null"),"Unexpected offline external request or write");
+ assert(!serverTraffic.some(r=>r.method!=="GET"||r.path.startsWith("/api/")),"Offline origin received an API request or write");
+ assert(!offlineRequests.some(r=>r.method!=="GET"||r.origin!==origin&&r.origin!=="null"||r.path.startsWith("/api/")),"Unexpected offline external request or write");
  console.log("OFFLINE_ACCEPTANCE "+JSON.stringify(evidence.offline));
  const removal=page;await page.getByRole("link",{name:"Install or manage private on-device AI",exact:true}).click();
  await removal.getByText("Model stored on this device.",{exact:true}).waitFor({timeout:30000});
