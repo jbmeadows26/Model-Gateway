@@ -367,15 +367,15 @@ function renderCatalog(rows){
  $("inventory-total").textContent=inventory.length+" listed";renderWorkflow();showStates({openrouter:available.length?"listed":"no-eligible-models"});filter();updateReviewer();
 }
 async function refreshCatalog(){
- if(busy||authPending)return;const generation=++discovery;$("load").disabled=true;$("catalog-status").textContent="Discovering all listed models…";showStates({openrouter:"discovering"});
+ if(busy||authPending)return;const generation=++discovery;$("load").disabled=true;$("catalog-status").textContent="Checking account-approved models…";showStates({openrouter:"discovering"});
  try{
   const [independent,native]=await Promise.allSettled([independentCatalog(),hostedRuntime&&gatewaySignedIn?nativeInventory():Promise.resolve({enabled:false,models:[]})]);
   if(generation!==discovery||busy)return;
   independentState=independent.status==="fulfilled"?independent.value.state:"unavailable";
   nativeRows=native.status==="fulfilled"?native.value.models:[];nativeAccount=(!hostedRuntime||gatewaySignedIn)&&native.status==="fulfilled"&&native.value.enabled;
-  const rows=[...nativeRows,...(independent.status==="fulfilled"?independent.value.rows:[])];
+  const rows=nativeRows.filter(m=>m.freeRunnable);
   renderCatalog(rows);refreshSpecialistControls();
-  if(!rows.length)$("catalog-status").textContent="Catalog unavailable or empty. No model substitutions.";
+  if(!rows.length)$("catalog-status").textContent="No account-approved models available. No model substitutions.";
  }
  catch{if(generation!==discovery||busy)return;renderCatalog([]);showStates({openrouter:"unavailable"});$("inventory-total").textContent="Catalog unavailable";$("catalog-status").textContent="Catalog unavailable. No model substitutions.";}
  finally{if(generation===discovery&&!busy){$("load").disabled=false;$("search").disabled=authPending;}}
