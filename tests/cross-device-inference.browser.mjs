@@ -105,7 +105,25 @@ try{
   const answer=(await page.locator("#answer").innerText()).trim();assert(answer);answers.push({prompt,answer});
  }
  assert.deepEqual(outbound,[]);
- await page.reload();await page.getByText("Model stored on this device.",{exact:true}).waitFor({timeout:30000});
+ await page.reload();
+ try{
+  await page.getByText("Model stored on this device.",{exact:true}).waitFor({timeout:30000});
+ }catch(reloadError){
+  const probe=await page.evaluate(async()=>{
+   const manifestURL=new URL("manifest.json",location.href).href;
+   const capture=async(fn)=>{try{return await fn();}catch(e){return {error:String(e)};}};
+   return {
+    controller:navigator.serviceWorker.controller?.scriptURL??null,
+    online:navigator.onLine,
+    registration:await capture(async()=>{const r=await navigator.serviceWorker.getRegistration(location.href);return {scope:r?.scope??null,active:r?.active?.state??null};}),
+    manifestInShell:await capture(async()=>{const cache=await caches.open("eg-local-shell-v1");const r=await cache.match(manifestURL);return {present:!!r,status:r?.status??null};}),
+    fetchModes:await Promise.all(["default","no-store"].map(cache=>capture(async()=>{const r=await fetch(manifestURL,{cache,signal:AbortSignal.timeout(5000)});return {cache,status:r.status};})))
+   };
+  }).catch(e=>({probeError:String(e)}));
+  diagnostics.push({type:"offline-reload-probe",...probe});
+  console.error("Offline reload diagnostics: "+JSON.stringify(probe));
+  throw reloadError;
+ }
  // A cached model must actually execute after a cold offline navigation.
  const reloadPrompt="Name one animal.";
  await page.locator("#prompt").fill(reloadPrompt);await page.locator("#run").click();
