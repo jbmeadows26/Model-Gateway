@@ -64,7 +64,7 @@ $("run").onclick=()=>{
  busy=true;controls();$("answer").textContent="";status("Loading local model…");
  const current=prepareWorker();
  const finish=(failed=false)=>{if(failed){current.terminate();if(worker===current)worker=null;}busy=false;controls();};
- current.onmessage=e=>{if(worker!==current)return;if(e.data.type==="progress"){status(e.data.message);return;}if(e.data.type==="result"){$("answer").textContent=e.data.answer;status("Local response received; quality not certified.");}else status(e.data.message||"Local execution failed.");finish(e.data.type!=="result");};
+ current.onmessage=async e=>{if(worker!==current)return;if(e.data.type==="progress"){status(e.data.message);return;}if(e.data.type==="result"){$("answer").textContent=e.data.answer;status("Local response received; quality not certified.");}else {if(e.data.code==="model_integrity"){installed=false;await caches.delete(cacheName).catch(()=>{});}status(e.data.message||"Local execution failed.");}finish(e.data.type!=="result");};
  current.onerror=()=>{if(worker!==current)return;status("Local runtime unavailable or device memory exhausted.");finish(true);};
  current.postMessage({prompt});
 };
