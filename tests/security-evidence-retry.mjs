@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import {fetchEvidence} from "../scripts/fetch-security-evidence.mjs";
+let calls=0;
+const delay=async()=>{};
+const response=await fetchEvidence("https://example.invalid",{delay,fetcher:async()=>new Response("fixture",{status:++calls===1?429:200})});
+assert.equal(await response.text(),"fixture");assert.equal(calls,2);
+calls=0;
+await assert.rejects(fetchEvidence("https://example.invalid",{delay,fetcher:async()=>{calls++;return new Response("",{status:404});}}),/HTTP 404/);assert.equal(calls,1);
+calls=0;
+await assert.rejects(fetchEvidence("https://example.invalid",{delay,fetcher:async()=>{calls++;return new Response("",{status:503});}}),/HTTP 503/);assert.equal(calls,4);
+console.log("PASS: retry transient errors; fail permanent and exhausted requests");

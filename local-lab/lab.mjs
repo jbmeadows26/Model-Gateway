@@ -1,3 +1,4 @@
+import './runtime-integrity.js';
 const $=id=>document.getElementById(id);
 const scope=new URL("./",location.href), cacheName="eg-local-model-v1-smollm2";
 let manifest,controller,worker,busy=false,installed=false;
@@ -31,6 +32,7 @@ async function init(){
  await navigator.serviceWorker.ready;
  if(!navigator.serviceWorker.controller){await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error("Reload to activate the private cache.")),8000);navigator.serviceWorker.addEventListener("controllerchange",()=>{clearTimeout(timer);resolve();},{once:true});if(navigator.serviceWorker.controller){clearTimeout(timer);resolve();}});}
  $("details").textContent="Apache-2.0 · "+Math.ceil(manifest.files.reduce((n,f)=>n+f.size,0)/1e6)+" MB model download · CPU/WASM · runtime memory may be larger.";
+ await globalThis.egRuntimeIntegrity.check(await caches.open('eg-local-shell-v1'),scope,manifest);
  prepareWorker();await check();status(installed?"Model stored on this device.":"Ready to download.");
 }
 $("consent").onchange=controls;
@@ -62,7 +64,7 @@ $("run").onclick=()=>{
  busy=true;controls();$("answer").textContent="";status("Loading local model…");
  const current=prepareWorker();
  const finish=(failed=false)=>{if(failed){current.terminate();if(worker===current)worker=null;}busy=false;controls();};
- current.onmessage=e=>{if(worker!==current)return;if(e.data.type==="progress"){status(e.data.message);return;}if(e.data.type==="result"){$("answer").textContent=e.data.answer;status("Local response received; quality not certified.");}else status(e.data.message||"Local execution failed.");finish(e.data.type!=="result");};
+ current.onmessage=async e=>{if(worker!==current)return;if(e.data.type==="progress"){status(e.data.message);return;}if(e.data.type==="result"){$("answer").textContent=e.data.answer;status("Local response received; quality not certified.");}else {if(e.data.code==="model_integrity"){installed=false;await caches.delete(cacheName).catch(()=>{});}status(e.data.message||"Local execution failed.");}finish(e.data.type!=="result");};
  current.onerror=()=>{if(worker!==current)return;status("Local runtime unavailable or device memory exhausted.");finish(true);};
  current.postMessage({prompt});
 };
