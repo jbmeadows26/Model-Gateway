@@ -1,0 +1,53 @@
+name: Exact browser-local model inference QA
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'local-lab/**'
+      - 'scripts/build-local-lab.mjs'
+      - 'tests/local-lab.browser.mjs'
+      - '.github/workflows/local-inference-qa.yml'
+permissions:
+  contents: read
+concurrency:
+  group: local-inference-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  actual-inference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install exact test runner
+        run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+      - name: Record browser test environment
+        run: |
+          npx playwright --version
+          cat /etc/os-release
+          node --version
+      - name: Build isolated model lab
+        run: node scripts/build-local-lab.mjs
+      - name: Execute actual browser model with network disabled after install
+        env:
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+        run: node tests/local-lab.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: local-inference-evidence-${{ matrix.engine }}
+          path: local-lab-evidence/
+          if-no-files-found: warn
+          retention-days: 7
