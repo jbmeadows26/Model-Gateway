@@ -65,7 +65,7 @@ function infer(c,prompt,signal,resources){
    if(done)return;done=true;clearTimeout(timer);signal.removeEventListener('abort',abort);worker.terminate();
    if(error)reject(error);else resolve({answer,startedAt,finishedAt:now()});
   };
-  const abort=()=>finish(new Error('Private execution cancelled.'));
+  const abort=()=>finish(signal.reason instanceof Error?signal.reason:new Error('Private execution cancelled.'));
   const timer=setTimeout(()=>finish(new Error('Private runtime timed out.')),resources.stageTimeoutMs);
   signal.addEventListener('abort',abort,{once:true});
   worker.onmessage=({data})=>{
@@ -74,6 +74,7 @@ function infer(c,prompt,signal,resources){
    else finish(new Error(data?.message||'Private runtime failed.'));
   };
   worker.onerror=()=>finish(new Error('Private worker failed.'));
+  worker.onmessageerror=()=>finish(new Error('Private worker response could not be decoded.'));
   try{worker.postMessage({prompt});}catch(e){finish(e);}
  });
 }
@@ -104,11 +105,15 @@ async function execute(route,task,signal,resources){
     return {...r,status:'responses-received',answer:output.answer,attempts:[{model:c.model,status:'answered'}]};
    }catch(e){return {...r,status:'incomplete',attempts:[{model:c.model,status:'unavailable',reason:String(e.message).slice(0,240)}]};}
   }));
+  // Cancellation is atomic at the workflow boundary: never publish a cancelled candidate,
+  // even when the last stage was active or some independent responses already arrived.
+  signal.throwIfAborted();
   for(const r of batch){completed.set(r.id,r);stages.push(r);pending.splice(pending.findIndex(s=>s.id===r.id),1);}
  }
+ signal.throwIfAborted();
  const responded=stages.filter(s=>s.status==='responses-received').length;
  return {schema:'model-gateway.task.v1',mode:'workflow',task,target:'Local files',destination:'',createdAt,completedAt:now(),candidate,
-  models:[...new Set(answers.map(a=>a.model))],answers,stages,status:signal.aborted?'cancelled':responded===plan.length?'review-required':'incomplete-workflow',validation:'not-executed',delivery:'not-sent',
+  models:[...new Set(answers.map(a=>a.model))],answers,stages,status:responded===plan.length?'review-required':'incomplete-workflow',validation:'not-executed',delivery:'not-sent',
   policy:{paidFallback:false,additionalSpendLimit:0},
   workflow:{mode:route.source==='manual'?'manual':'automatic',kind,selectionBasis:route.reason,routing:{...route,resources,generationLimits:Object.fromEntries(config.map(c=>[c.model,c.maxNewTokens]))},execution:{plannedStages:plan.length,respondedStages:responded,skippedStages:0,incompleteStages:plan.length-responded,dispatchAttempts:stages.reduce((n,s)=>n+s.attempts.length,0),attemptBudget:plan.length,billingVerified:false,qualityVerified:false}}
  };
@@ -133,10 +138,11 @@ export function mountPrivateDual({begin,complete,fail}){
   if(controller||!begin())return;
   const task=$('prompt').value.trim(),selection=select.value,resources=resourcePolicy(navigator.deviceMemory,parallel.checked);
   controller=new AbortController();run.disabled=true;select.disabled=true;parallel.disabled=true;cancel.disabled=false;status.dataset.state='running';status.textContent='Checking installed models and routing locally…';
-  const deadline=setTimeout(()=>controller?.abort(new Error('Private task exceeded time budget.')),resources.taskTimeoutMs);
-  try{const route=resolvePrivateIntent(task,selection);const r=await execute(route,task,controller.signal,resources);complete(r);status.dataset.state=r.status==='review-required'?'complete':r.status==='cancelled'?'cancelled':'error';status.textContent=r.status+' · no cloud fallback';}
-  catch(e){fail(e.message);status.dataset.state=controller.signal.aborted?'cancelled':'error';status.textContent=e.message;}
+  const active=controller;let timedOut=false;
+  const deadline=setTimeout(()=>{timedOut=true;active.abort(new Error('Private task exceeded time budget.'));},resources.taskTimeoutMs);
+  try{const route=resolvePrivateIntent(task,selection);const r=await execute(route,task,active.signal,resources);active.signal.throwIfAborted();complete(r);status.dataset.state=r.status==='review-required'?'complete':'error';status.textContent=r.status+' · no cloud fallback';}
+  catch(e){const message=active.signal.aborted?(active.signal.reason?.message||'Private execution cancelled.'):(e?.message||'Private execution failed.');fail(message);status.dataset.state=active.signal.aborted&&!timedOut?'cancelled':'error';status.textContent=message;}
   finally{clearTimeout(deadline);controller=null;run.disabled=false;select.disabled=false;parallel.disabled=false;cancel.disabled=true;updateRoute();}
  };
- cancel.onclick=()=>controller?.abort();
+ cancel.onclick=()=>controller?.abort(new Error('Private execution cancelled.'));
 }
