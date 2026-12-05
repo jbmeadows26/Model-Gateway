@@ -9,11 +9,16 @@ import assert from 'node:assert/strict';
 import {checkpoint,evaluatePerformance,DEEPSEEK_FIXTURES,compactQuestion,scoreCompactFixture,compactQualityGate,compactScreenAllowsRemaining,checkTermination} from './local-harness-contract.mjs';
 import {nativeQualityGate} from './deepseek-native-contract.mjs';
 import {scoreNativeFixtureV2,NATIVE_RUBRIC_VERSION} from './deepseek-native-v2.mjs';
+import {HELDOUT_PROTOCOL,ENGINEERING_QUESTIONS,validateQuestions,captureResponse,captureGate} from './deepseek-heldout.mjs';
 const candidate={repo:'bartowski/DeepSeek-R1-Distill-Qwen-1.5B-GGUF',revision:'167848c66784dbc93fe6c5e1d01fbaa168aaa758',file:'DeepSeek-R1-Distill-Qwen-1.5B-Q2_K.gguf',sha256:'902a0f3910078db0fdb1cf58686d36160794b96e4698eae577fb18b35f2b0d87',runtime:'@wllama/wllama@2.3.7',redistributionApproved:false};
 const engine=process.env.LOCAL_QA_ENGINE==='chromium'?'chromium':'webkit';
-const mode=process.env.GATEWAY_DEEPSEEK_MODE??'strict';assert(['native','strict'].includes(mode));
+const mode=process.env.GATEWAY_DEEPSEEK_MODE??'strict';assert(['native','strict','heldout'].includes(mode));
+const supplied=process.env.GATEWAY_HELDOUT_QUESTIONS_JSON?.trim();
+const heldoutQuestions=mode==='heldout'?validateQuestions(supplied?JSON.parse(supplied):ENGINEERING_QUESTIONS):null;
+const heldoutSource=mode==='heldout'?(supplied?'externally-supplied-unverified':'engineering-authored-fresh-smoke'):null;
+if(heldoutQuestions)assert(heldoutQuestions.every(q=>!DEEPSEEK_FIXTURES.some(f=>f.question.trim()===q.question.trim())),'Original exposed questions prohibited in held-out capture');
 const thresholds=Object.freeze({loadMsMax:60000,ttftMsMax:75000,decodeTokensPerSecondMin:2,totalMsMax:150000,minGeneratedTokens:2});
-const evidence={candidate,engine,mode,nativeRubricVersion:mode==='native'?NATIVE_RUBRIC_VERSION:null,rawStrictFormatCertified:false,threads:2,checkoutSha:process.env.GATEWAY_CHECKOUT_SHA??null,stage:'metadata',outputs:[],qualityResults:[],qualityGate:null,technicalExecutionPassed:false,fullAcceptance:false,releaseAuthorized:false};
+const evidence={candidate,engine,mode,heldoutProtocol:mode==='heldout'?HELDOUT_PROTOCOL:null,heldoutSource,heldoutQuestions,reviewRequired:mode==='heldout',independentReviewApproved:false,nativeAcceptancePassed:false,nativeRubricVersion:mode==='native'?NATIVE_RUBRIC_VERSION:null,rawStrictFormatCertified:false,threads:2,checkoutSha:process.env.GATEWAY_CHECKOUT_SHA??null,stage:'metadata',outputs:[],qualityResults:[],qualityGate:null,technicalExecutionPassed:false,fullAcceptance:false,releaseAuthorized:false};
 let temp,server,context,page;const external=[];
 const suiteStarted=Date.now(),suiteBudgetMs=35*60*1000;
 async function bounded(label,operation,maxMs){const ms=Math.min(maxMs,suiteBudgetMs-(Date.now()-suiteStarted));if(ms<=0)throw Error('Suite deadline exceeded before '+label);let timer;try{return await Promise.race([operation(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Stage deadline exceeded: '+label)),ms);})]);}finally{clearTimeout(timer);}}
@@ -55,14 +60,14 @@ try{
  evidence.technicalExecutionPassed=true;evidence.actualRuntimeFaultAndRecoveryPassed=true;evidence.performanceGate=evaluatePerformance(evidence.outputs,thresholds);evidence.externalRequests=external;await report();
  evidence.stage='reasoning-correctness';await report();
  if(evidence.performanceGate.passed){
-  for(const fixture of DEEPSEEK_FIXTURES){
+  for(const fixture of (mode==='heldout'?heldoutQuestions:DEEPSEEK_FIXTURES)){
    evidence.activeFixture=fixture.id;await report();
-   const question=mode==='native'?fixture.question:compactQuestion(fixture);
+   const question=mode==='strict'?compactQuestion(fixture):fixture.question;
    const output=await bounded('quality '+fixture.id,()=>page.evaluate(q=>window.pilot.run(q,{budget:256,quality:true}),question),240000);
-   const result=mode==='native'?scoreNativeFixtureV2(fixture,output,checkTermination):scoreCompactFixture(fixture,output);evidence.qualityResults.push(result);
-   evidence.qualityGate=mode==='native'?nativeQualityGate(evidence.qualityResults,DEEPSEEK_FIXTURES):compactQualityGate(evidence.qualityResults);assert.deepEqual(external,[]);await report();
+   const result=mode==='heldout'?captureResponse(fixture,output,checkTermination):mode==='native'?scoreNativeFixtureV2(fixture,output,checkTermination):scoreCompactFixture(fixture,output);evidence.qualityResults.push(result);
+   if(mode==='heldout')evidence.heldoutCapture=captureGate(evidence.qualityResults,heldoutQuestions);else evidence.qualityGate=mode==='native'?nativeQualityGate(evidence.qualityResults,DEEPSEEK_FIXTURES):compactQualityGate(evidence.qualityResults);assert.deepEqual(external,[]);await report();
    console.log('Compact fixture disposition: '+JSON.stringify({id:result.id,completed:result.completed,formatPassed:result.formatPassed??null,rubricVersion:result.rubricVersion??null,baselineV1:result.baselineV1??null,extractionMethod:result.extractionMethod??null,mathStatus:result.mathStatus,terminationAccepted:result.terminationAccepted,passed:result.passed}));
-   if(evidence.qualityResults.length===1&&!compactScreenAllowsRemaining(evidence.qualityResults)){
+   if(mode!=='heldout'&&evidence.qualityResults.length===1&&!compactScreenAllowsRemaining(evidence.qualityResults)){
     evidence.qualityNotRunReason='First original fixture failed; remaining cases unverified, no retry';
     evidence.unverifiedFixtures=DEEPSEEK_FIXTURES.slice(1).map(f=>f.id);
     await report();break;
@@ -72,8 +77,15 @@ try{
  evidence.activeFixture=null;
  evidence.stage='removal';assert.equal(await bounded('removal',()=>page.evaluate(()=>window.pilot.remove()),30000),true);evidence.removalPassed=true;evidence.externalRequests=external;await report();
  evidence.stage='performance-acceptance';assert.deepEqual(external,[]);assert.equal(evidence.performanceGate.passed,true,'Both fixed performance samples must pass independently');
- evidence.stage='reasoning-correctness';assert.equal(evidence.qualityGate?.passed,true,'All six '+mode+' correctness and EOS fixtures must pass');
- evidence.stage='isolated-acceptance-complete';if(mode==='native'){evidence.nativeAcceptancePassed=true;}else{evidence.isolatedAcceptancePassed=true;evidence.rawStrictFormatCertified=true;}await report();
+ if(mode==='heldout'){
+  evidence.stage='heldout-capture-review-pending';
+  assert.equal(evidence.heldoutCapture?.captureComplete,true,'All six held-out responses must be captured');
+  evidence.heldoutCaptureComplete=true;await report();
+  assert.equal(evidence.heldoutCapture?.completionPassed,true,'All captured held-out responses must genuinely terminate');
+ }else{
+  evidence.stage='reasoning-correctness';assert.equal(evidence.qualityGate?.passed,true,'All six '+mode+' correctness and EOS fixtures must pass');
+  evidence.stage='isolated-acceptance-complete';if(mode==='native'){evidence.nativeAcceptancePassed=true;}else{evidence.isolatedAcceptancePassed=true;evidence.rawStrictFormatCertified=true;}await report();
+ }
  // Release remains blocked by independent legal, provenance, integrated and physical-device acceptance.
 
 }catch(error){evidence.error=String(error);evidence.externalRequests=external;if(page)evidence.pageEvidence=await Promise.race([page.evaluate(()=>({storage:window.storageEvidence??null,runtime:window.runtimeEvidence??null})).catch(()=>null),new Promise(r=>{const timer=setTimeout(()=>r(null),3000);timer.unref?.();})]);await report();throw error;}finally{if(context)await Promise.race([context.close().catch(()=>{}),new Promise(r=>{const timer=setTimeout(r,10000);timer.unref?.();})]);server?.close();if(temp)await rm(temp,{recursive:true,force:true});}

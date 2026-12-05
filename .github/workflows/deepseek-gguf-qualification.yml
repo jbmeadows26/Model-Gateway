@@ -6,11 +6,18 @@ on:
         description: 'Explicitly authorize strict raw qualification after architecture review'
         type: boolean
         default: false
+      review_questions_json:
+        description: 'Optional reviewer-supplied six question-only records; provenance separately verified'
+        type: string
+        default: ''
   workflow_call:
     inputs:
       strict_retest:
         type: boolean
         default: false
+      review_questions_json:
+        type: string
+        default: ''
 permissions:
   contents: read
 jobs:
@@ -25,7 +32,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test tests/local-harness-contract.test.mjs tests/deepseek-watchdog.test.mjs tests/deepseek-watchdog.worker.test.mjs tests/deepseek-gguf-runtime.test.mjs tests/deepseek-native-v2.test.mjs
+      - run: node --test tests/local-harness-contract.test.mjs tests/deepseek-watchdog.test.mjs tests/deepseek-watchdog.worker.test.mjs tests/deepseek-gguf-runtime.test.mjs tests/deepseek-native-v2.test.mjs tests/deepseek-heldout.test.mjs
   watchdog-browser:
     name: Model-free watchdog fault injection
     needs: harness-contract
@@ -76,7 +83,7 @@ jobs:
             exit 1
           fi
   compact-qualification:
-    name: Compact supervised runtime qualification (native unless strict retest authorized)
+    name: Compact supervised held-out capture (review pending; not acceptance)
     needs: [harness-contract, watchdog-browser]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -109,7 +116,8 @@ jobs:
         timeout-minutes: 38
         env:
           GATEWAY_DEEPSEEK_EVALUATION_ONLY: 'true'
-          GATEWAY_DEEPSEEK_MODE: ${{ inputs.strict_retest && 'strict' || 'native' }}
+          GATEWAY_DEEPSEEK_MODE: ${{ inputs.strict_retest && 'strict' || 'heldout' }}
+          GATEWAY_HELDOUT_QUESTIONS_JSON: ${{ inputs.review_questions_json }}
           LOCAL_QA_ENGINE: ${{ matrix.engine }}
         run: node tests/deepseek-gguf-qualification.mjs
       - name: Record exact execution disposition and failure audit
@@ -120,14 +128,14 @@ jobs:
           ENGINE: ${{ matrix.engine }}
         run: |
           node --input-type=module -e 'import {readFile} from "node:fs/promises"; import {stageOutcome,checkpoint} from "./tests/local-harness-contract.mjs"; const stage=stageOutcome({jobConclusion:process.env.JOB_STATUS,executionConclusion:process.env.EXECUTION_OUTCOME}); let evidence=null; try{evidence=JSON.parse(await readFile("deepseek-gguf-evidence/qualification.json","utf8"))}catch(e){if(e.code!=="ENOENT")throw e} const audit={engine:process.env.ENGINE,checkoutSha:process.env.GATEWAY_CHECKOUT_SHA??null,stage,evidence,releaseAuthorized:false,retryAuthorized:false,fullAcceptance:false};console.log("GGUF qualification audit: "+JSON.stringify(audit));await checkpoint("deepseek-gguf-evidence/failure-audit.json",audit);'
-      - name: Require genuine acceptance of selected capability only
+      - name: Require genuine held-out capture or explicitly authorized strict acceptance
         if: always()
         env:
           EXECUTION_OUTCOME: ${{ steps.execute.outcome }}
-          MODE: ${{ inputs.strict_retest && 'strict' || 'native' }}
+          MODE: ${{ inputs.strict_retest && 'strict' || 'heldout' }}
         run: |
           test "$EXECUTION_OUTCOME" = success
-          node --input-type=module -e 'import {readFile} from "node:fs/promises"; import assert from "node:assert/strict"; const e=JSON.parse(await readFile("deepseek-gguf-evidence/qualification.json","utf8")); assert.equal(e.checkoutSha,process.env.GATEWAY_CHECKOUT_SHA); assert.equal(e.mode,process.env.MODE); assert.equal(e.actualRuntimeFaultAndRecoveryPassed,true); if(e.mode==='native'){assert.equal(e.nativeRubricVersion,'native-final-boundary-v2');assert.equal(e.nativeAcceptancePassed,true);assert.equal(e.rawStrictFormatCertified,false);assert.equal(e.qualityResults.length,6);for(const r of e.qualityResults){assert.equal(r.rubricVersion,e.nativeRubricVersion);assert(r.baselineV1);assert.equal(r.rawStrictFormatCertified,false);}}else{assert.equal(e.isolatedAcceptancePassed,true);assert.equal(e.rawStrictFormatCertified,true);} assert.equal(e.qualityGate?.passed,true); assert.equal(e.performanceGate?.passed,true); assert.equal(e.releaseAuthorized,false);'
+          node --input-type=module -e 'import {readFile} from "node:fs/promises"; import assert from "node:assert/strict"; const e=JSON.parse(await readFile("deepseek-gguf-evidence/qualification.json","utf8")); assert.equal(e.checkoutSha,process.env.GATEWAY_CHECKOUT_SHA); assert.equal(e.mode,process.env.MODE); assert.equal(e.actualRuntimeFaultAndRecoveryPassed,true); if(e.mode==='heldout'){assert.equal(e.heldoutProtocol,'native-review-capture-v1');assert.equal(e.heldoutCaptureComplete,true);assert.equal(e.heldoutCapture?.completionPassed,true);assert.equal(e.heldoutCapture?.correctnessAccepted,false);assert.equal(e.independentReviewApproved,false);assert.equal(e.reviewRequired,true);assert.equal(e.nativeAcceptancePassed,false);assert.equal(e.rawStrictFormatCertified,false);assert.equal(e.qualityGate,null);assert.equal(e.qualityResults.length,6);for(const r of e.qualityResults){assert.equal(r.reviewStatus,'unreviewed');assert.equal(r.mathStatus,'ungraded');assert.equal(r.passed,false);}}else{assert.equal(e.isolatedAcceptancePassed,true);assert.equal(e.rawStrictFormatCertified,true);assert.equal(e.qualityGate?.passed,true);} assert.equal(e.performanceGate?.passed,true); assert.equal(e.releaseAuthorized,false);'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
