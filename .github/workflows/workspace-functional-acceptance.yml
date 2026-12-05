@@ -44,7 +44,9 @@ jobs:
       - name: Build isolated integrated workspace
         env:
           GATEWAY_LOCAL_LAB_PREVIEW: '1'
-        run: node scripts/build-vercel-public.mjs
+        run: |
+          node --check scripts/build-vercel-public.mjs
+          node scripts/build-vercel-public.mjs
       - name: Exercise real workspace, no hosted inference
         env:
           LOCAL_QA_ENGINE: ${{ matrix.engine }}
