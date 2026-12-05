@@ -61,3 +61,27 @@ test('explicit comparison prefix is routing metadata rather than an implementati
  assert.equal(comparisonTask('Compare two JavaScript functions.'),'Compare two JavaScript functions.');
  assert.equal(comparisonTask('Compare both models:'),'Compare both models:');
 });
+
+import {qualityCases,assessQualityCase,summarizeQuality} from './private-quality-fixtures.mjs';
+test('quality conformance rejects extra answers and refuses to score unsupported code syntax',()=>{
+ assert.equal(assessQualityCase('extract-field','P82').status,'conforms');
+ assert.equal(assessQualityCase('extract-field','P82 or M47').status,'nonconforming');
+ assert.equal(assessQualityCase('case-transform','MAPLE').status,'nonconforming');
+ assert.equal(assessQualityCase('subtract','function difference(a,b){return a-b;}').status,'conforms');
+ assert.equal(assessQualityCase('subtract','function difference(a,b){return b-a;}').status,'nonconforming');
+ assert.equal(assessQualityCase('subtract','function difference(a,b){return a-b;} function difference(a,b){return b-a;}').status,'unscored');
+ assert.equal(assessQualityCase('square','function square(n){return n ** 2;}').status,'conforms');
+ assert.equal(assessQualityCase('square','function square(n){return n * * 2;}').status,'unscored');
+ assert.equal(assessQualityCase('array-size','function count(items){return items.length;}').status,'conforms');
+ assert.equal(assessQualityCase('review-defect','YES').status,'nonconforming');
+ assert.equal(assessQualityCase('review-correct','').status,'unscored');
+ assert.throws(()=>assessQualityCase('unknown','YES'));
+});
+test('quality aggregation preserves negative results and never authorizes release',()=>{
+ const reference={subtract:'function difference(a,b){return a-b;}',square:'function square(n){return n*n;}', 'array-size':'function count(items){return items.length;}'};
+ const rows=qualityCases.map(c=>({id:c.id,answer:c.expected??reference[c.id]}));
+ const all=summarizeQuality(rows);assert.equal(all.fixtureGatePassed,true);assert.equal(all.qualityCertified,false);assert.equal(all.releaseAuthorized,false);
+ rows.find(r=>r.id==='review-defect').answer='YES';
+ const mixed=summarizeQuality(rows);assert.equal(mixed.counts.nonconforming,1);assert.equal(mixed.roles.review.fixtureGatePassed,false);assert.equal(mixed.fixtureGatePassed,false);
+ assert.throws(()=>summarizeQuality(rows.slice(1)));assert.throws(()=>summarizeQuality([...rows.slice(1),rows[1]]));
+});
