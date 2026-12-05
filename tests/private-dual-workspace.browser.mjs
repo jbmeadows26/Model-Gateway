@@ -51,6 +51,25 @@ try{
    await lab.getByText('Ready to download.',{exact:true}).waitFor({timeout:120000});
    await lab.locator('#consent').check();
    const success='Download verified. Ready for local execution.';
+   const cacheName=path==='/local-lab/'?'eg-local-model-v1-smollm2':'eg-local-model-v1-qwen-coder';
+   // Controlled transport fault on the SECOND real artifact, after a genuine cache write.
+   // No model bytes, hashes, installer logic or inference responses are substituted.
+   if(path==='/local-lab/'){
+    const manifest=await lab.evaluate(async()=>{const r=await fetch('./manifest.json');if(!r.ok)throw Error('Missing fixture manifest');return r.json();});
+    assert(manifest.files.length>=2);
+    const first=new URL(path+'models/'+manifest.model+'/'+manifest.files[0].path,origin).href;
+    const failureURL='https://huggingface.co/'+manifest.model+'/resolve/'+manifest.revision+'/'+manifest.files[1].path;
+    installation.controlledFault={status:503,artifact:manifest.files[1].path,injected:0,partialCacheObserved:false};
+    await lab.route(failureURL,async route=>{
+     if(installation.controlledFault.injected)return route.fallback();
+     installation.controlledFault.partialCacheObserved=await lab.evaluate(async({cacheName,first})=>{
+      if(!await caches.has(cacheName))return false;
+      return Boolean(await (await caches.open(cacheName)).match(first));
+     },{cacheName,first});
+     installation.controlledFault.injected++;
+     await route.fulfill({status:503,headers:{'access-control-allow-origin':'*','cache-control':'no-store','content-type':'text/plain'},body:'Controlled transient download failure'});
+    });
+   }
    for(let attempt=1;attempt<=2;attempt++){
     const entry={attempt,startedAt:new Date().toISOString(),network:[]};
     installation.attempts.push(entry);activeAttempt=entry;
@@ -81,10 +100,22 @@ try{
     const cancelledDownload=entry.error?.includes('Timeout')&&/^Downloading \d+\/\d+:/.test(entry.status||'')&&entry.cleanupStatus==='Download cancelled.';
     entry.retryEligible=!integrityOrStorage&&!permanentHTTP&&(transientHTTP||transientFetch||cancelledDownload);
     if(attempt===2||!entry.retryEligible)throw Error('Private model installation failed for '+path+': '+(entry.status||entry.error||'unknown error'));
+    entry.cleanupVerified=await lab.evaluate(async name=>!await caches.has(name),cacheName);
+    assert.equal(entry.cleanupVerified,true,'Installer must delete the incomplete cache before retry');
+    assert(await lab.locator('#run').isDisabled(),'Partially installed model must not be executable');
     console.warn('Retrying one transient or cancelled model download: '+path+'; first attempt status: '+entry.status);
    }
    assert.equal(installation.passed,true);
    assert.equal(await lab.locator('#status').innerText(),success);
+   if(installation.controlledFault){
+    assert.equal(installation.controlledFault.injected,1,'Controlled HTTP failure must be exercised exactly once');
+    assert.equal(installation.controlledFault.partialCacheObserved,true,'Fault must occur after a real partial cache write');
+    assert.equal(installation.attempts.length,2,'Exactly one additional installation attempt required');
+    assert.equal(installation.attempts[0].passed,false);assert.equal(installation.attempts[0].retryEligible,true);
+    assert(installation.attempts[0].network.some(n=>n.status===503),'Missing observed HTTP 503');
+    assert.equal(installation.attempts[0].cleanupVerified,true);
+    assert.equal(installation.attempts[1].passed,true);
+   }
   }catch(e){
    installation.passed=false;installation.failure=String(e);
    installation.terminal=await lab.locator('#status').innerText({timeout:3000}).catch(()=>null);
@@ -97,6 +128,7 @@ try{
  const baseline=evidence.requests.length;
  const modelA='HuggingFaceTB/SmolLM2-135M-Instruct',modelB='onnx-community/Qwen2.5-Coder-0.5B-Instruct';
  const record=name=>evidence.checks.push({name,passed:true});
+ record('controlled-transient-download-retry-and-partial-cache-cleanup');
  async function execute(kind,prompt,models,{parallel=false,expectedKind=kind}={}){
   const start=await page.evaluate(()=>window.__runs.length),urlStart=workerURLs.length;
   await page.locator('#private-dual-kind').selectOption(kind);await page.locator('#private-dual-parallel').setChecked(parallel);await page.locator('#prompt').fill(prompt);await page.locator('#private-dual-run').click();
@@ -117,7 +149,7 @@ try{
   assert.equal(report.workflow.routing.generationLimits[modelA],48);assert.equal(report.workflow.routing.generationLimits[modelB],128);
   evidence.reports.push({kind,report,runs});return {report,runs};
  }
- const general=await execute('auto','Name one color.',[modelA],{expectedKind:'general'});record('prompt-intent-general-route');
+ const general=await execute('auto','Name one color.',[modelA],{expectedKind:'general'});record('prompt-intent-general-route');assert(assessFixture('one-color',general.runs[0].terminal.answer).passed);record('actual-inference-after-controlled-installation-retry');
  const coding=await execute('auto','Write a short JavaScript add function.',[modelB],{expectedKind:'coding'});record('prompt-intent-coding-route');
  const serial=await execute('auto','Compare both models: write a short JavaScript add function.',[modelA,modelB],{expectedKind:'compare'});
  assert(serial.runs.every(r=>Number.isInteger(r.terminationOrder)));assert(serial.runs[0].terminationOrder<serial.runs[1].startOrder,'Second worker dispatched before first worker terminated');record('unknown-memory-default-serial');
