@@ -35,12 +35,63 @@ try{
    return Reflect.apply(post,this,[data,...args]);
   };
  });
- const tabs=[];
+ const tabs=[];evidence.installations=[];
+ // Record installer status and sanitized network failures instead of losing the cause
+ // behind a generic locator timeout. Never seed, copy or skip model verification.
  for(const path of ['/local-lab/','/local-coder/']){
-  const lab=await context.newPage();tabs.push(lab);await lab.goto(origin+path);
-  await lab.getByText('Ready to download.',{exact:true}).waitFor({timeout:120000});
-  await lab.locator('#consent').check();await lab.locator('#install').click();
-  await lab.getByText('Download verified. Ready for local execution.',{exact:true}).waitFor({timeout:300000});
+  const lab=await context.newPage();tabs.push(lab);
+  const installation={path,attempts:[],errors:[]};evidence.installations.push(installation);
+  let activeAttempt=null;
+  const safeURL=value=>{try{const u=new URL(value);return u.origin+u.pathname;}catch{return 'invalid-url';}};
+  lab.on('requestfailed',r=>{if(activeAttempt&&activeAttempt.network.length<100)activeAttempt.network.push({url:safeURL(r.url()),failure:r.failure()?.errorText??'request failed'});});
+  lab.on('response',r=>{if(activeAttempt&&r.status()>=400&&activeAttempt.network.length<100)activeAttempt.network.push({url:safeURL(r.url()),status:r.status()});});
+  lab.on('pageerror',e=>installation.errors.push(String(e.message).slice(0,300)));
+  try{
+   await lab.goto(origin+path);
+   await lab.getByText('Ready to download.',{exact:true}).waitFor({timeout:120000});
+   await lab.locator('#consent').check();
+   const success='Download verified. Ready for local execution.';
+   for(let attempt=1;attempt<=2;attempt++){
+    const entry={attempt,startedAt:new Date().toISOString(),network:[]};
+    installation.attempts.push(entry);activeAttempt=entry;
+    try{
+     await lab.locator('#install').click();
+     // A failed installer restores its controls. Report that terminal state immediately.
+     await lab.waitForFunction(expected=>{
+      const status=document.querySelector('#status')?.textContent;
+      return status===expected||(!document.querySelector('#install')?.disabled&&document.querySelector('#cancel')?.disabled);
+     },success,{timeout:300000,polling:100});
+     entry.status=await lab.locator('#status').innerText();
+     if(entry.status===success){entry.passed=true;installation.passed=true;break;}
+     entry.passed=false;
+    }catch(e){
+     entry.passed=false;entry.error=String(e).slice(0,400);
+     entry.status=await lab.locator('#status').innerText({timeout:3000}).catch(()=>null);
+     // A hung installation must stop and finish its cache cleanup before a retry.
+     if(await lab.locator('#cancel').isEnabled().catch(()=>false)){
+      await lab.locator('#cancel').click();
+      await lab.waitForFunction(()=>document.querySelector('#cancel')?.disabled&&!document.querySelector('#install')?.disabled,null,{timeout:30000});
+      entry.cleanupStatus=await lab.locator('#status').innerText();
+     }
+    }finally{entry.finishedAt=new Date().toISOString();activeAttempt=null;}
+    const integrityOrStorage=/integrity|storage|quota|artifact|unexpected|unsupported|manifest|permission|denied/i.test(entry.status||'');
+    const permanentHTTP=entry.network.some(n=>[400,401,403,404,410,451].includes(n.status));
+    const transientHTTP=entry.network.some(n=>n.status===408||n.status===429||n.status>=500);
+    const transientFetch=/failed to fetch|load failed|networkerror|network request failed|connection reset|connection timed out/i.test(entry.status||'');
+    const cancelledDownload=entry.error?.includes('Timeout')&&/^Downloading \d+\/\d+:/.test(entry.status||'')&&entry.cleanupStatus==='Download cancelled.';
+    entry.retryEligible=!integrityOrStorage&&!permanentHTTP&&(transientHTTP||transientFetch||cancelledDownload);
+    if(attempt===2||!entry.retryEligible)throw Error('Private model installation failed for '+path+': '+(entry.status||entry.error||'unknown error'));
+    console.warn('Retrying one transient or cancelled model download: '+path+'; first attempt status: '+entry.status);
+   }
+   assert.equal(installation.passed,true);
+   assert.equal(await lab.locator('#status').innerText(),success);
+  }catch(e){
+   installation.passed=false;installation.failure=String(e);
+   installation.terminal=await lab.locator('#status').innerText({timeout:3000}).catch(()=>null);
+   await mkdir('private-dual-evidence',{recursive:true});
+   await lab.screenshot({path:'private-dual-evidence/'+engine+'-install-'+(path.includes('coder')?'coding':'general')+'.png',timeout:5000}).catch(()=>{});
+   throw e;
+  }
  }
  page=await context.newPage();page.on('worker',w=>workerURLs.push(w.url()));await page.goto(origin+'/workspace');await page.locator('#private-dual-run').waitFor();privatePhase=true;
  const baseline=evidence.requests.length;
