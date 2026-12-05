@@ -1,0 +1,122 @@
+name: Workspace functional acceptance
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'tests/workspace-functional-acceptance.browser.mjs'
+      - 'tests/independent-local-execution.browser.mjs'
+      - 'tests/private-dual-workspace.browser.mjs'
+      - 'scripts/stage-private-dual-preview.mjs'
+      - 'scripts/private-dual-workspace.mjs'
+      - 'scripts/private-routing-policy.mjs'
+      - 'tests/private-routing-policy.test.mjs'
+      - '.github/workflows/workspace-functional-acceptance.yml'
+      - 'local-lab/**'
+      - 'scripts/build-local-lab.mjs'
+      - 'scripts/build-vercel-public.mjs'
+      - 'site/fact-check/**'
+permissions:
+  contents: read
+concurrency:
+  group: workspace-functional-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  real-workspace:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install exact test runner
+        run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+      - name: Build isolated integrated workspace
+        env:
+          GATEWAY_LOCAL_LAB_PREVIEW: '1'
+        run: |
+          node --check scripts/build-vercel-public.mjs
+          node scripts/build-vercel-public.mjs
+      - name: Exercise real workspace, no hosted inference
+        env:
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+          GATEWAY_TEST_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          node --check tests/workspace-functional-acceptance.browser.mjs
+          node tests/workspace-functional-acceptance.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workspace-functional-${{ matrix.engine }}
+          path: functional-acceptance-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+
+  independent-local-lab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: c410e593e9e4257d90613b3733286e70fe9b72f3
+          path: qualified-model-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install pinned test runner
+        run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+      - name: Build both independently verified model packages
+        run: |
+          cd qualified-model-source
+          test "$(git rev-parse HEAD)" = "c410e593e9e4257d90613b3733286e70fe9b72f3"
+          GATEWAY_LOCAL_CANDIDATE=smollm2 node scripts/build-local-lab.mjs
+          mv .local-lab-build ../acceptance-smollm2
+          GATEWAY_LOCAL_CANDIDATE=qwen-coder node scripts/build-local-lab.mjs
+          mv .local-lab-build ../acceptance-qwen-coder
+      - name: Verify genuine concurrent local execution and dependent correction
+        env:
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+          GATEWAY_TEST_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          GATEWAY_MODEL_SOURCE_SHA: c410e593e9e4257d90613b3733286e70fe9b72f3
+        run: |
+          node --check tests/independent-local-execution.browser.mjs
+          node tests/independent-local-execution.browser.mjs
+      - name: Stage and verify isolated unified dual-model workspace
+        env:
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+          GATEWAY_TEST_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          node --test tests/private-routing-policy.test.mjs
+          node scripts/stage-private-dual-preview.mjs
+          node tests/private-dual-workspace.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: independent-local-lab-${{ matrix.engine }}
+          path: |
+            independent-local-evidence/
+            private-dual-evidence/
+          if-no-files-found: warn
+          retention-days: 7
