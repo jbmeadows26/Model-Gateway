@@ -9,6 +9,7 @@ on:
       - 'tests/local-harness-contract*.mjs'
       - 'tests/deepseek-gguf-qualification*.mjs'
       - 'tests/deepseek-watchdog*.mjs'
+      - 'tests/deepseek-watchdog*.sh'
       - '.github/workflows/deepseek-gguf-qualification.yml'
       - '.github/workflows/local-inference-qa.yml'
 permissions:

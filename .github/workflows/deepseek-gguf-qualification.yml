@@ -47,19 +47,21 @@ jobs:
         with:
           node-version: '24'
       - run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+      - name: Preflight POSIX evidence capture in browser container
+        shell: sh
+        run: sh tests/deepseek-watchdog-capture.test.sh
       - name: Run actual browser workers without model weights
+        shell: sh
         env:
           LOCAL_QA_ENGINE: ${{ matrix.engine }}
         run: |
-          set -o pipefail
-          mkdir -p watchdog-evidence
-          node tests/deepseek-watchdog.browser.mjs 2>&1 | tee watchdog-evidence/result.log
+          sh tests/deepseek-watchdog-capture.sh node tests/deepseek-watchdog.browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: deepseek-watchdog-${{ matrix.engine }}
           path: watchdog-evidence/
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 7
   strict-scope:
     name: Strict DeepSeek acceptance — explicitly blocked pending architecture decision
