@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {resolvePrivateIntent,resourcePolicy,assessFixture} from '../scripts/private-routing-policy.mjs';
+import {resolvePrivateIntent,resourcePolicy,assessFixture,implementationTask,engineeringStagePrompt} from '../scripts/private-routing-policy.mjs';
 test('route by prompt intent, preserve explicit overrides',()=>{
  for(const [prompt,expected] of [
  ['Name one color.','general'],['Write a Python function.','coding'],['Audit and fix this JavaScript code.','engineering'],
@@ -25,4 +25,23 @@ test('narrow fixture checks distinguish correct, wrong, incomplete and refusal r
  assert(assessFixture('add-function','function sum(x,y){ // sum\n return y+x; }').passed);
  for(const answer of ['function add(a,b){return a-b;}','function add(a,b){return a+b;','function add(a,b){return a+a;}','function add(a,a){return a+a;}','function add(a,b){return c+d;}','console.log(3)'])assert(!assessFixture('add-function',answer).passed,answer);
  assert(!assessFixture('unknown','Red').passed);
+});
+
+test('engineering stages preserve task requirements and separate orchestration instructions',()=>{
+ const task='Write a JavaScript function to add two numbers, then review and correct it.';
+ assert.equal(implementationTask(task),'Write a JavaScript function to add two numbers');
+ assert.equal(implementationTask('Validate input, then review and correct errors in the log.'),'Validate input, then review and correct errors in the log.');
+ const draft='function add(a,b){return a+b;}';
+ const review='Require integers only.';
+ assert(!engineeringStagePrompt('develop',task).includes('then review'));
+ const correction=engineeringStagePrompt('correct',task,draft,review);
+ assert(correction.includes('Do not add restrictions or validation not requested'));
+ assert(correction.includes(JSON.stringify(draft))&&correction.includes(JSON.stringify(review)));
+ assert(engineeringStagePrompt('review',task,draft).includes('Do not invent requirements.'));
+});
+test('reject duplicate declarations and unrequested integer-only restrictions',()=>{
+ const valid='function add(a,b){return a+b;}';
+ assert(!assessFixture('add-function',valid+'\nfunction add(a,b){if(!Number.isInteger(a))throw Error();return a+b;}').passed);
+ assert(!assessFixture('add-function','function add(a,b){if(!Number.isInteger(a)||!Number.isInteger(b))throw Error();return a+b;}').passed);
+ assert(assessFixture('add-function',valid).passed);
 });
