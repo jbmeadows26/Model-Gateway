@@ -37,8 +37,8 @@ mountPrivateDual({
   return true;
  },
  complete(value){
-  report=value;render(report);$("export").textContent="Download handoff";
-  $("progress").textContent="Private execution recorded · quality not verified";
+  report=value;render(report);const incomplete=value.status==="incomplete-workflow";$("export").textContent=incomplete?"Download diagnostic":"Download handoff";
+  $("progress").textContent=incomplete?"Private workflow incomplete · no deliverable · diagnostic only":"Private execution recorded · quality not verified";
   busy=false;authUI();updateMobileExecution();
  },
  fail(message){

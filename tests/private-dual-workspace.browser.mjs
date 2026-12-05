@@ -111,6 +111,45 @@ try{
  assert.equal(await page.evaluate(()=>window.__runs.length),corruptBefore);assert(await page.locator('#export').isDisabled());record('corrupt-required-artifact-blocks-entire-workflow');
  await page.evaluate(async()=>{const {cache,url,response}=window.__dualSavedArtifact;await (await caches.open(cache)).put(url,response);delete window.__dualSavedArtifact;});
  await execute('auto','Write a short JavaScript add function.',[modelB],{expectedKind:'coding'});record('actual-private-recovery-after-artifact-repair');
+ // Induce a real native reviewer failure: remove its exact cached WASM, not its output.
+ // The model artifacts remain intact, so the draft should run and only the reviewer fail.
+ const faultTask='Write a JavaScript function to add two numbers, then review and correct it.';
+ const faultBefore=await page.evaluate(()=>window.__runs.length);
+ await page.evaluate(async()=>{
+  const {default:config}=await import('/private-dual-config.mjs');const c=config.find(x=>x.key==='general');
+  const path=c.manifest.runtimeFiles.find(x=>x.endsWith('ort-wasm-simd-threaded.jsep.wasm'));if(!path)throw Error('Missing runtime manifest WASM entry');
+  const cache=await caches.open(c.shell),url=new URL(c.scope+path,location.origin).href;
+  const response=await cache.match(url);if(!response)throw Error('Missing cached WASM before fault injection');
+  window.__reviewerFault={cache:c.shell,url,response};if(!await cache.delete(url))throw Error('Could not remove WASM');
+ });
+ try{
+  await page.locator('#private-dual-kind').selectOption('engineering');await page.locator('#private-dual-parallel').setChecked(false);await page.locator('#prompt').fill(faultTask);await page.locator('#private-dual-run').click();
+  await page.waitForFunction(()=>['complete','error','cancelled'].includes(document.querySelector('#private-dual-status')?.dataset.state)&&!document.querySelector('#private-dual-run')?.disabled,null,{timeout:650000});
+  assert.equal(await page.locator('#private-dual-status').getAttribute('data-state'),'error');
+  assert.match(await page.locator('#private-dual-status').innerText(),/Incomplete workflow.*diagnostic only/);
+  const runs=await page.evaluate(n=>window.__runs.slice(n),faultBefore);
+  assert.equal(runs.length,2,'Correction must not dispatch after reviewer failure');
+  assert.equal(runs[0].terminal?.type,'result');assert(runs[0].terminal.answer.trim());
+  assert.equal(runs[1].terminal?.type,'error');assert.match(runs[1].terminal.message,/Cached ONNX WASM missing/);
+  assert(runs.every(r=>Number.isInteger(r.terminationOrder)&&r.terminationOrder>r.startOrder));
+  assert.equal(await page.locator('#export').innerText(),'Download diagnostic');
+  const [download]=await Promise.all([page.waitForEvent('download',{timeout:15000}),page.locator('#export').click()]);
+  const diagnostic=JSON.parse(await readFile(await download.path(),'utf8'));
+  assert.equal(diagnostic.task,faultTask);assert.equal(diagnostic.status,'incomplete-workflow');assert.equal(diagnostic.candidate,null);
+  assert.equal(diagnostic.validation,'not-executed');assert.equal(diagnostic.delivery,'not-sent');assert.equal(diagnostic.requiresHumanApproval,true);
+  assert.deepEqual(diagnostic.stages.map(s=>s.status),['responses-received','incomplete','blocked-dependency-or-policy']);
+  assert.deepEqual(diagnostic.stages.map(s=>s.attempts.length),[1,1,0]);
+  assert.equal(diagnostic.workflow.execution.dispatchAttempts,2);assert.equal(diagnostic.workflow.execution.respondedStages,1);
+  assert.equal(diagnostic.modelResponses.length,1);assert.equal(diagnostic.modelResponses[0].answer,runs[0].terminal.answer);
+  assert.match(diagnostic.stages[1].attempts[0].reason,/Cached ONNX WASM missing/);
+  evidence.runtimeFault={runs,diagnostic};record('native-reviewer-failure-blocks-correction-and-withholds-candidate');
+ }finally{
+  await page.evaluate(async()=>{const {cache,url,response}=window.__reviewerFault;await (await caches.open(cache)).put(url,response);delete window.__reviewerFault;});
+ }
+ const recovered=await execute('auto',faultTask,[modelB,modelA,modelB],{expectedKind:'engineering'});
+ assert.equal(recovered.report.candidate,recovered.runs[2].terminal.answer);
+ assert(assessFixture('add-function',recovered.report.candidate).passed);
+ record('full-engineering-recovery-after-native-reviewer-runtime-fault');
  // Unsupported capability must be blocked before any native worker dispatch.
  const blockedBefore=await page.evaluate(()=>window.__runs.length);
  await page.locator('#private-dual-kind').selectOption('auto');await page.locator('#prompt').fill('Generate an image of a mountain.');await page.locator('#private-dual-run').click();
