@@ -37,8 +37,16 @@ mountPrivateDual({
   return true;
  },
  complete(value){
-  report=value;render(report);const incomplete=value.status==="incomplete-workflow";$("export").textContent=incomplete?"Download diagnostic":"Download handoff";
-  $("progress").textContent=incomplete?"Private workflow incomplete · no deliverable · diagnostic only":"Private execution recorded · quality not verified";
+  report=value;render(report);const incomplete=value.status==="incomplete-workflow";
+  const experimentalReview=value.workflow?.reviewQualification?.qualified===false;
+  $("export").textContent=incomplete?"Download diagnostic":experimentalReview?"Download unverified draft":"Download handoff";
+  if(experimentalReview){
+   const warning=document.createElement("p");warning.id="private-review-qualification";warning.className="note";warning.setAttribute("role","status");
+   warning.textContent="Experimental review only — no qualified reviewer; human review required. Do not treat the output as validated.";
+   $("results").prepend(warning);
+   const title=$("results").querySelector('[data-role="review"] h3');if(title)title.textContent="Experimental reviewer response (unqualified)";
+  }
+  $("progress").textContent=incomplete?"Private workflow incomplete · no deliverable · diagnostic only":experimentalReview?"Private execution recorded · reviewer unqualified · human review required":"Private execution recorded · quality not verified";
   busy=false;authUI();updateMobileExecution();
  },
  fail(message){
