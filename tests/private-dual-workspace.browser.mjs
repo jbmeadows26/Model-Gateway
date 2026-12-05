@@ -6,10 +6,16 @@ import assert from 'node:assert/strict';
 import {assessFixture} from '../scripts/private-routing-policy.mjs';
 const root=resolve('private-dual-preview'),engine=process.env.LOCAL_QA_ENGINE==='webkit'?'webkit':'chromium';
 const evidence={engine,sha:process.env.GATEWAY_TEST_SHA,scope:'isolated-unified-workspace-preview',physicalDevice:false,qualityVerified:false,checks:[],reports:[],requests:[]};
+let controlledHTTPRequests=0;
 const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.wasm':'application/wasm','.svg':'image/svg+xml'};
 const server=createServer(async(req,res)=>{
  try{
   const u=new URL(req.url,'http://localhost');
+  if(req.method==='GET'&&u.pathname==='/__qa/controlled-install-fault'){
+   controlledHTTPRequests++;
+   res.writeHead(503,{'Content-Type':'text/plain','Cache-Control':'no-store'}).end('Controlled transient download failure');
+   return;
+  }
   if(req.method!=='GET'||u.pathname.startsWith('/api/')){evidence.requests.push({method:req.method,path:u.pathname});res.writeHead(503).end();return;}
   let p=resolve(root,'.'+decodeURIComponent(u.pathname==='/workspace'?'/workspace.html':u.pathname));
   if(p!==root&&!p.startsWith(root+sep)){res.writeHead(403).end();return;}
@@ -60,15 +66,24 @@ try{
     const first=new URL(path+'models/'+manifest.model+'/'+manifest.files[0].path,origin).href;
     const failureURL='https://huggingface.co/'+manifest.model+'/resolve/'+manifest.revision+'/'+manifest.files[1].path;
     installation.controlledFault={status:503,artifact:manifest.files[1].path,injected:0,partialCacheObserved:false};
-    await lab.route(failureURL,async route=>{
-     if(installation.controlledFault.injected)return route.fallback();
-     installation.controlledFault.partialCacheObserved=await lab.evaluate(async({cacheName,first})=>{
-      if(!await caches.has(cacheName))return false;
-      return Boolean(await (await caches.open(cacheName)).match(first));
-     },{cacheName,first});
-     installation.controlledFault.injected++;
-     await route.fulfill({status:503,headers:{'access-control-allow-origin':'*','cache-control':'no-store','content-type':'text/plain'},body:'Controlled transient download failure'});
-    });
+    // WebKit's service-worker-controlled page can bypass Playwright request routing.
+    // Redirect precisely one installer fetch to a real loopback HTTP 503, then
+    // immediately restore native fetch. All other requests retain their original URL.
+    await lab.evaluate(({cacheName,first,failureURL})=>{
+     const original=window.fetch;
+     window.__controlledInstallFault={injected:0,partialCacheObserved:false,status:null};
+     window.fetch=async function(input,options){
+      const url=new URL(typeof input==='string'||input instanceof URL?String(input):input.url,location.href);
+      if(url.href!==failureURL)return Reflect.apply(original,window,[input,options]);
+      window.fetch=original;
+      const fault=window.__controlledInstallFault;
+      fault.injected++;
+      fault.partialCacheObserved=await caches.has(cacheName)&&Boolean(await (await caches.open(cacheName)).match(first));
+      const response=await Reflect.apply(original,window,[new URL('/__qa/controlled-install-fault',location.origin),{cache:'no-store',credentials:'omit',signal:options?.signal}]);
+      fault.status=response.status;
+      return response;
+     };
+    },{cacheName,first,failureURL});
    }
    for(let attempt=1;attempt<=2;attempt++){
     const entry={attempt,startedAt:new Date().toISOString(),network:[]};
@@ -93,6 +108,15 @@ try{
       entry.cleanupStatus=await lab.locator('#status').innerText();
      }
     }finally{entry.finishedAt=new Date().toISOString();activeAttempt=null;}
+    if(installation.controlledFault){
+     const observed=await lab.evaluate(()=>window.__controlledInstallFault);
+     Object.assign(installation.controlledFault,observed,{serverRequests:controlledHTTPRequests});
+     // Some engines do not report service-worker-controlled fetches to Playwright.
+     // Record the actual native Response status separately from the page event stream.
+     if(observed?.injected===1&&Number.isInteger(observed.status)&&!entry.network.some(n=>n.status===observed.status)){
+      entry.network.push({url:origin+'/__qa/controlled-install-fault',status:observed.status,source:'native-fetch-response'});
+     }
+    }
     const integrityOrStorage=/integrity|storage|quota|artifact|unexpected|unsupported|manifest|permission|denied/i.test(entry.status||'');
     const permanentHTTP=entry.network.some(n=>[400,401,403,404,410,451].includes(n.status));
     const transientHTTP=entry.network.some(n=>n.status===408||n.status===429||n.status>=500);
@@ -108,6 +132,9 @@ try{
    assert.equal(installation.passed,true);
    assert.equal(await lab.locator('#status').innerText(),success);
    if(installation.controlledFault){
+    Object.assign(installation.controlledFault,await lab.evaluate(()=>window.__controlledInstallFault),{serverRequests:controlledHTTPRequests});
+    assert.equal(installation.controlledFault.serverRequests,1,'Exactly one real loopback HTTP 503 must be served');
+    assert.equal(installation.controlledFault.status,503,'Native fetch must receive the HTTP 503');
     assert.equal(installation.controlledFault.injected,1,'Controlled HTTP failure must be exercised exactly once');
     assert.equal(installation.controlledFault.partialCacheObserved,true,'Fault must occur after a real partial cache write');
     assert.equal(installation.attempts.length,2,'Exactly one additional installation attempt required');
