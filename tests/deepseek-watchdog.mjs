@@ -1,5 +1,5 @@
 // Model-free controller. A forced stop is never a completed model answer.
-export function runIsolated({createWorker, request, deadlineMs, graceMs=100, signal, schedule=setTimeout, unschedule=clearTimeout}) {
+export function runIsolated({createWorker, request, deadlineMs, graceMs=100, signal, onProgress=()=>{}, schedule=setTimeout, unschedule=clearTimeout}) {
  if(!Number.isFinite(deadlineMs)||deadlineMs<=0||!Number.isFinite(graceMs)||graceMs<0)throw Error('Invalid watchdog limits');
  return new Promise(resolve=>{
   let worker, deadline, grace, stopping=null, settled=false;
@@ -24,7 +24,8 @@ export function runIsolated({createWorker, request, deadlineMs, graceMs=100, sig
    if(m?.type==='result')settle('returned',m.result);
    else if(m?.type==='error')settle('runtime-error',m.error??null);
    else if(m?.type==='cancelled')settle('unexpected-cancel');
-   else if(m?.type!=='progress')settle('protocol-error');
+   else if(m?.type==='progress'){try{onProgress(m.value);}catch(e){settle('protocol-error',{message:String(e)});}}
+   else settle('protocol-error');
   }
   function crash(event){settle(stopping??'worker-crash',{message:event?.message??null,forced:!!stopping});}
   if(signal?.aborted){settle('cancelled',{notStarted:true});return;}

@@ -1,6 +1,6 @@
 // Isolated localhost evaluation. No workspace activation or distribution.
 import './model-cache.js';
-import {Wllama} from './runtime/index.js';
+import {runIsolated} from './watchdog.mjs';
 if(location.hostname!=='127.0.0.1')throw Error('Local evaluation only');
 const manifest=await (await fetch('./manifest.json')).json();
 const modelCache='eg-deepseek-gguf-eval-v1',weightUrl=new URL('./weights.gguf',location.href).href;
@@ -24,31 +24,18 @@ window.pilot={
    return {size:bytes.byteLength,sha256:manifest.sha256,storage:window.storageEvidence};
   }catch(e){await caches.delete(modelCache);throw e;}finally{clearTimeout(timer);}
  },
- async run(question,{budget=96,quality=false}={}){
-  const cached=await globalThis.egModelCache.match(await caches.open(modelCache),weightUrl);
+ async run(question,{budget=96,quality=false,fault=null}={}){
+  const started=performance.now(),cached=await globalThis.egModelCache.match(await caches.open(modelCache),weightUrl);
   if(!cached)throw Error('Verified GGUF cache missing');
   const blob=await cached.blob();if(blob.size!==manifest.size||await sha256(await blob.arrayBuffer())!==manifest.sha256)throw Error('Cached GGUF integrity mismatch');
   if(!crossOriginIsolated||typeof SharedArrayBuffer==='undefined')throw Error('Two-thread WASM qualification requires cross-origin isolation');
-  const llama=new Wllama({'single-thread/wllama.wasm':new URL('./runtime/single-thread/wllama.wasm',location.href).href,'multi-thread/wllama.wasm':new URL('./runtime/multi-thread/wllama.wasm',location.href).href},{suppressNativeLog:true});
-  try{
-   const started=performance.now();await llama.loadModel([blob],{n_threads:2,n_ctx:1024,seed:42});
-   if(!llama.isMultithread())throw Error('Two-thread runtime not active; no silent single-thread fallback');
-   const context=llama.getLoadedContextInfo();
-   const eosIds=[...new Set([llama.getEOS(),llama.getEOT(),...(context.list_tokens_eog??[])].filter(x=>Number.isSafeInteger(x)&&x>=0))];
-   if(!eosIds.length)throw Error('No configured end-of-generation IDs');
-   const sample=llama.samplingSample.bind(llama);let lastTokenId=null,sampledTokens=0;
-   // Observe the actual sampled token before createCompletion filters EOG.
-   llama.samplingSample=async()=>{const token=await sample();lastTokenId=token.token;sampledTokens++;return token;};
-   const loaded=performance.now();let first=null,last=null,tokens=0;
-   // Native model card template; no system prompt or injected answer.
-   const prompt='<｜begin▁of▁sentence｜><｜User｜>'+question+'<｜Assistant｜><think>\n';
-   const output=await llama.createCompletion(prompt,{nPredict:budget,sampling:{temp:0.6,top_p:0.95},onNewToken(){const now=performance.now();first??=now;last=now;tokens++;}});
-   if(!output.trim()||!tokens)throw Error('No genuine generated tokens');
-   const observedEos=Number.isSafeInteger(lastTokenId)&&eosIds.includes(lastTokenId)&&llama.isTokenEOG(lastTokenId);
-   if(sampledTokens!==tokens+(observedEos?1:0))throw Error('Inconsistent sampled token accounting');
-   const tokenLimitReached=sampledTokens>=budget;
-   return {question,output,tokens,generatedTokens:tokens,tokenBudget:budget,quality,loadMs:loaded-started,ttftMs:first-started,decodeTokensPerSecond:tokens>1&&last>first?(tokens-1)*1000/(last-first):null,totalMs:performance.now()-started,threads:2,crossOriginIsolated,tokenLimitReached,termination:{classification:observedEos?'configured-eos-observed':tokenLimitReached?'budget-exhausted':'unknown-early-stop',lastTokenId,generationEos:eosIds,modelEos:[],tokenizerEos:[],observedEos},sampledTokens,qualityCertified:false};
-  }finally{await llama.exit();}
+  const control=new AbortController(),progress=[];let terminated=0;
+  const result=await runIsolated({createWorker(){const w=new Worker(new URL('./runtime-worker.mjs',location.href),{type:'module'});return {addEventListener:w.addEventListener.bind(w),removeEventListener:w.removeEventListener.bind(w),postMessage:w.postMessage.bind(w),terminate(){terminated++;w.terminate();}}},request:{blob,question,budget,quality,fault},deadlineMs:quality?210000:155000,graceMs:1000,signal:control.signal,onProgress(value){progress.push(value);if(fault==='stall-after-token'&&value?.phase==='stall-after-token')control.abort();}});
+  const receipt={state:result.state,detail:result.state==='returned'?null:result.detail,cleanupError:result.cleanupError,accepted:result.accepted,terminated,progress,elapsedMs:performance.now()-started};
+  window.runtimeEvidence=receipt;
+  if(fault)return receipt;
+  if(result.state!=='returned'||result.cleanupError||terminated!==1)throw Error('Supervised runtime failed: '+JSON.stringify(receipt));
+  return {...result.detail,supervision:receipt};
  },
  async remove(){await caches.delete(modelCache);return !(await caches.keys()).includes(modelCache);}
 };

@@ -8,6 +8,8 @@ on:
       - 'tests/local-lab.browser.mjs'
       - 'tests/local-harness-contract*.mjs'
       - 'tests/deepseek-gguf-qualification*.mjs'
+      - 'tests/deepseek-gguf-runtime*.mjs'
+      - 'tests/deepseek-native-contract.mjs'
       - 'tests/deepseek-watchdog*.mjs'
       - 'tests/deepseek-watchdog*.sh'
       - '.github/workflows/deepseek-gguf-qualification.yml'
