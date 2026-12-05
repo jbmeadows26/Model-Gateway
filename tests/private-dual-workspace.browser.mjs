@@ -330,11 +330,35 @@ try{
  assert.equal(recovered.report.candidate,recovered.runs[2].terminal.answer);
  assert(assessFixture('add-function',recovered.report.candidate).passed);
  record('full-engineering-recovery-after-native-reviewer-runtime-fault');
- // Unsupported capability must be blocked before any native worker dispatch.
+ // Unsupported operations must not dispatch under either automatic or explicit routing.
+ // Keep one known good previous result so stale export suppression is also checked.
  const blockedBefore=await page.evaluate(()=>window.__runs.length);
- await page.locator('#private-dual-kind').selectOption('auto');await page.locator('#prompt').fill('Generate an image of a mountain.');await page.locator('#private-dual-run').click();
- await page.waitForFunction(()=>document.querySelector('#private-dual-status')?.dataset.state==='error',null,{timeout:30000});
- assert.match(await page.locator('#private-dual-status').innerText(),/outside the qualified private text models/);assert.equal(await page.evaluate(()=>window.__runs.length),blockedBefore);record('unsupported-auto-intent-blocked-before-dispatch');
+ const blockedWorkerURLs=workerURLs.length;
+ evidence.routingRejections=[];
+ for(const [profile,prompt] of [
+  ['auto','Generate an image of a mountain.'],
+  ['general','Browse the web for news.'],
+  ['coding','Deploy my website.'],
+  ['compare','Compare both models: generate a video.'],
+  ['engineering','Send an email.'],
+  ['auto','Analyze this screenshot.'],
+  ['general','Generate\u200b an\nimage.']
+ ]){
+  await page.locator('#private-dual-kind').selectOption(profile);await page.locator('#prompt').fill(prompt);
+  assert.match(await page.locator('#private-dual-route').innerText(),/outside the qualified private text models/);
+  await page.locator('#private-dual-run').click();
+  await page.waitForFunction(()=>document.querySelector('#private-dual-status')?.dataset.state==='error'&&!document.querySelector('#private-dual-run')?.disabled,null,{timeout:30000});
+  assert.match(await page.locator('#private-dual-status').innerText(),/outside the qualified private text models/);
+  assert.equal(await page.evaluate(()=>window.__runs.length),blockedBefore);
+  assert.equal(workerURLs.length,blockedWorkerURLs);
+  assert(await page.locator('#export').isDisabled());
+  evidence.routingRejections.push({profile,prompt,workerDispatches:0,exportDisabled:true});
+ }
+ record('unsupported-auto-intent-blocked-before-dispatch');
+ record('unsupported-intent-blocked-across-manual-routing-profiles');
+ const manual=await execute('general','Name one color.',[modelA],{expectedKind:'general'});
+ assert(assessFixture('one-color',manual.runs[0].terminal.answer).passed);
+ record('valid-manual-route-recovers-after-policy-rejection');
  await tabs[1].locator('#remove').click();await tabs[1].getByText('Model removed.',{exact:true}).waitFor();
  const before=await page.evaluate(()=>window.__runs.length);
  await page.locator('#private-dual-kind').selectOption('engineering');await page.locator('#prompt').fill('Write a JavaScript function to add two numbers.');await page.locator('#private-dual-run').click();
