@@ -3,7 +3,7 @@ import {createHash} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {pathToFileURL} from "node:url";
 const digest=x=>createHash("sha256").update(x).digest("hex"),origin="https://elephantgateway.com";
-const expectedAssets=["app.mjs","engine.mjs","index.html","orchestrator.mjs","style.css"];
+const expectedAssets=["app.mjs","engine.mjs","index.html","local-executor.mjs","orchestrator.mjs","style.css"];
 async function bounded(r,limit){
  const reader=r.body?.getReader();if(!reader)throw Error("missing body");let n=0;const chunks=[];
  try{for(;;){const {done,value}=await reader.read();if(done)break;n+=value.length;if(n>limit)throw Error("body limit");chunks.push(Buffer.from(value));}return Buffer.concat(chunks);}

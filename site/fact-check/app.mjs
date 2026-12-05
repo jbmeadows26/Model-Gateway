@@ -4,7 +4,7 @@ const $=id=>document.getElementById(id);
 let mediaRows=[],mediaJob=null,mediaArtifact=null,accountRequest=0;
 let nativeRows=[],nativeAccount=false,gatewaySignedIn=false,gatewayIdentityState="checking";
 let available=[], inventory=[], independentState="not checked", activeCollection="compare", report=null, original=null, busy=false, discovery=0;
-let authPending=false,taskController=null,queryAuto=true;
+let authPending=false,taskController=null,specialistController=null,queryAuto=true;
 function authUI(){
  $("development-gemini").hidden=!(hostedRuntime&&gatewaySignedIn);if(!hostedRuntime||!gatewaySignedIn)clearGeminiCheck();
  if(hostedRuntime){
@@ -25,6 +25,11 @@ function authUI(){
   return;
  }
  const login=$("openrouter-login");
+ if(testingRuntime){
+  login.textContent="Testing environment";login.setAttribute("aria-label","Testing environment · hosted sign-in disabled");login.disabled=true;login.setAttribute("aria-pressed","false");
+  $("account-status").textContent="Testing";$("account-connection-state").textContent="Isolated";$("account-note").textContent="Testing only · no hosted inference";
+  $("account-provider-name").textContent="Elephant Gateway testing";$("account-provider-description").textContent="Local and visual testing only. Hosted sign-in and model access are disabled.";$("account-provider-privacy").textContent="No production account, catalog or bug-report requests are made from this testing workspace.";$("search").disabled=busy;return;
+ }
  login.textContent="Open Elephant Gateway";login.setAttribute("aria-label","Open Elephant Gateway");login.setAttribute("aria-pressed","false");login.disabled=busy;
  $("account-status").textContent="Local only";
  $("account-connection-state").textContent="Not connected";
@@ -45,7 +50,7 @@ async function refreshGatewayIdentity(){
  finally{if(!gatewaySignedIn){nativeAccount=false;nativeRows=[];clearMedia();clearDurable();}authUI();}
 }
 async function signIn(){
- if(busy||authPending||durableBusy)return;
+ if(busy||authPending||durableBusy||testingRuntime)return;
  if(hostedRuntime){
   if(gatewaySignedIn){
    authPending=true;authUI();
@@ -326,6 +331,7 @@ $("prompt").addEventListener("input",()=>{if(queryAuto)syncQuery();});
 $("query").addEventListener("input",()=>{queryAuto=!$("query").value.trim();if(queryAuto)syncQuery();});
 document.querySelectorAll("input[name=mode]").forEach(x=>x.addEventListener("change",setMode));
 async function independentCatalog(){
+ if(testingRuntime)return {rows:[],state:"isolated testing"};
  const endpoint=(hostedRuntime?location.origin:hostedOrigin)+"/api/gateway/catalog";
  const res=await fetch(endpoint,{credentials:"omit",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(8000)});
  if(!res.ok)throw Error("Independent catalog unavailable");
@@ -361,15 +367,15 @@ function renderCatalog(rows){
  $("inventory-total").textContent=inventory.length+" listed";renderWorkflow();showStates({openrouter:available.length?"listed":"no-eligible-models"});filter();updateReviewer();
 }
 async function refreshCatalog(){
- if(busy||authPending)return;const generation=++discovery;$("load").disabled=true;$("catalog-status").textContent="Discovering all listed models…";showStates({openrouter:"discovering"});
+ if(busy||authPending)return;const generation=++discovery;$("load").disabled=true;$("catalog-status").textContent="Checking account-approved models…";showStates({openrouter:"discovering"});
  try{
   const [independent,native]=await Promise.allSettled([independentCatalog(),hostedRuntime&&gatewaySignedIn?nativeInventory():Promise.resolve({enabled:false,models:[]})]);
   if(generation!==discovery||busy)return;
   independentState=independent.status==="fulfilled"?independent.value.state:"unavailable";
   nativeRows=native.status==="fulfilled"?native.value.models:[];nativeAccount=(!hostedRuntime||gatewaySignedIn)&&native.status==="fulfilled"&&native.value.enabled;
-  const rows=[...nativeRows,...(independent.status==="fulfilled"?independent.value.rows:[])];
+  const rows=nativeRows.filter(m=>m.freeRunnable);
   renderCatalog(rows);refreshSpecialistControls();
-  if(!rows.length)$("catalog-status").textContent="Catalog unavailable or empty. No model substitutions.";
+  if(!rows.length)$("catalog-status").textContent="No account-approved models available. No model substitutions.";
  }
  catch{if(generation!==discovery||busy)return;renderCatalog([]);showStates({openrouter:"unavailable"});$("inventory-total").textContent="Catalog unavailable";$("catalog-status").textContent="Catalog unavailable. No model substitutions.";}
  finally{if(generation===discovery&&!busy){$("load").disabled=false;$("search").disabled=authPending;}}
@@ -482,7 +488,7 @@ function render(r){
 }
 function showTaskError(message,action){
  const root=$("results");root.replaceChildren();const panel=document.createElement("article");panel.className="task-error";panel.setAttribute("role","alert");panel.append(text("h3","Task not completed"),text("p",message));
- if(action){const button=text("button",action==="provider"?(hostedRuntime?"Sign in to Gateway":"Open Elephant Gateway"):action==="models"?"Choose models":action==="local"?"Enable on-device AI":"Review task options","quiet");button.type="button";button.onclick=()=>{if(action==="provider")void signIn();else if(action==="models")openModelLibrary();else if(action==="local"){$("specialist-prompt").value=$("prompt").value;$("providers-open").click();}else showDialog("task-settings");};panel.append(button);}
+ if(action){const button=text("button",action==="provider"?(hostedRuntime?"Sign in to Gateway":"Open Elephant Gateway"):action==="models"?"Choose models":action==="local"?"Enable on-device AI":"Review task options","quiet");button.type="button";button.onclick=()=>{if(action==="provider")void signIn();else if(action==="models")openModelLibrary();else if(action==="local"){$("specialist-prompt").value=$("prompt").value;$("local-run").closest("details").open=true;$("providers-open").click();$("local-state").scrollIntoView({block:"center"});}else showDialog("task-settings");};panel.append(button);}
  root.append(panel);root.hidden=false;$("empty-state").hidden=true;$("progress").textContent=message;
 }
 $("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();$("search").click();}});
@@ -507,7 +513,7 @@ $("search").addEventListener("click",async()=>{
  if(!local){
   if(hostedRuntime&&!gatewaySignedIn){showTaskError("Sign in to Elephant Gateway to run approved models.","provider");return;}
   if(hostedRuntime&&!nativeRows.length){showTaskError("No direct model routes have been approved for this account. No inference was attempted.");return;}
-  if(!hostedRuntime){showTaskError("Open Elephant Gateway to run approved models.","provider");return;}
+  if(!hostedRuntime){if(testingRuntime)showTaskError("Hosted inference is disabled in this isolated testing environment.");else showTaskError("Open Elephant Gateway to run approved models.","provider");return;}
   if(!$("consent").checked){showTaskError("Enable the hosted processing consent checkbox, then submit again.");$("consent").focus();return;}
   if(m!=="workflow"&&models.some(id=>!authorized(id))){showTaskError("A selected model has no authorized provider. Connect its provider or change selection.","models");return;}
   if(m==="fact-check"&&models.length<2){showTaskError("Select at least two distinct models for fact checking.","models");return;}
@@ -557,6 +563,7 @@ $("pick-models").onclick=()=>{if(!busy)openModelLibrary();};
 $("model-picker").addEventListener("close",()=>{$("pick-models").setAttribute("aria-expanded","false");});
 const hostedOrigin="https://elephantgateway.com";
 const hostedRuntime=[hostedOrigin,"https://model-gateway-two.vercel.app"].includes(location.origin);
+const testingRuntime=location.protocol==="https:"&&/^elephant-gateway-testing(?:-[a-z0-9-]+-jbmeadows26s-projects|-jbmeadows26s-projects)?\.vercel\.app$/.test(location.hostname);
 
 let projectEpoch=0,projectBusy=false,activeProject=null;
 function clearProjectMaterial(){
@@ -781,13 +788,15 @@ async function runSpecialist(kind){
  if(!prompt){$("specialist-status").textContent="Enter a specialist task.";return;}
  if(kind==="attachment"&&inspect(prompt).findings.some(f=>f.rule==="possible-secret")){$("specialist-status").textContent="Remove possible credentials before uploading.";return;}
  busy=true;authUI();const controller=new AbortController();
- taskController=controller;$("cancel").hidden=false;$("cancel").disabled=false;
+ taskController=controller;specialistController=controller;$("cancel").hidden=false;$("cancel").disabled=false;
+ $("specialist-cancel").hidden=false;$("specialist-cancel").disabled=false;
  $("local-run").disabled=true;$("attachment-run").disabled=true;
  $("specialist-status").textContent="Processing…";
  try{
   let answer;
   if(kind==="local"){
-   answer=await runLocalPrompt(prompt,{allowDownload:$("local-download").checked,signal:controller.signal});
+   $("local-state").textContent="Preparing the browser-managed model…";
+   answer=await runLocalPrompt(prompt,{allowDownload:$("local-download").checked,signal:controller.signal,onProgress:f=>{$("local-state").textContent=f===1?"Download complete · preparing model":"Model download: "+Math.floor(f*100)+"%";}});
   }else{
    const model=nativeRows.find(m=>m.id===$("attachment-model").value),file=$("attachment-file").files[0];
    if(!gatewaySignedIn||!model||!file||file.size>1048576||!model.attachmentMimeTypes.includes(file.type)||!$("attachment-consent").checked)throw Error("Choose an approved route and a supported file up to 1 MiB, then authorize sending it.");
@@ -795,10 +804,12 @@ async function runSpecialist(kind){
    answer=await analyzeAttachment(model,prompt,{mimeType:file.type,data:btoa(binary)},true,(url,opts={})=>fetch(url,{...opts,signal:opts.signal?AbortSignal.any([opts.signal,controller.signal]):controller.signal}));
   }
   if(!controller.signal.aborted)showSpecialistAnswer(answer,prompt);
- }catch(e){$("specialist-status").textContent=controller.signal.aborted?"Cancelled. A submitted provider request may still finish.":e.message||"Specialist task unavailable.";}
- finally{busy=false;taskController=null;authUI();$("cancel").hidden=true;$("cancel").disabled=true;$("attachment-file").value="";$("attachment-consent").checked=false;$("local-download").checked=false;refreshSpecialistControls();$("local-run").disabled=(await localAvailability())==="unavailable";}
+ }catch(e){const message=controller.signal.aborted?(kind==="local"?"Local task cancelled. Your browser may continue its model download.":"Cancelled. A submitted provider request may still finish."):e.message||"Specialist task unavailable.";$("specialist-status").textContent=message;if(kind==="local")$("local-state").textContent=message;}
+ finally{busy=false;taskController=null;specialistController=null;$("specialist-cancel").hidden=true;$("specialist-cancel").disabled=true;authUI();$("cancel").hidden=true;$("cancel").disabled=true;$("attachment-file").value="";$("attachment-consent").checked=false;$("local-download").checked=false;refreshSpecialistControls();const status=await localAvailability();$("local-run").disabled=status==="unavailable"||busy;}
 }
 $("local-run").onclick=()=>runSpecialist("local");
+$("specialist-cancel").onclick=()=>{if(specialistController){specialistController.abort();$("specialist-cancel").disabled=true;$("specialist-status").textContent="Cancelling…";}};
+$("provider-picker").addEventListener("close",()=>{specialistController?.abort();});
 $("attachment-run").onclick=()=>runSpecialist("attachment");
 $("providers-open").onclick=async()=>{
  showDialog("provider-picker");projectControls();refreshSpecialistControls();void refreshMedia();void refreshAccount();
@@ -824,10 +835,11 @@ function updateBug(){
  const link=$("bug-github");
  link.href=draft.valid?bugIssueBase+"?"+new URLSearchParams({title:draft.title,body:draft.body}):bugIssueBase;
  link.setAttribute("aria-disabled",String(!draft.valid));link.tabIndex=draft.valid?0:-1;$("bug-download").disabled=!draft.valid;
- $("bug-submit").disabled=!draft.valid||bugSending||bugReceipt===draft.body;
+ $("bug-submit").disabled=testingRuntime||!draft.valid||bugSending||bugReceipt===draft.body;
+ if(testingRuntime){link.setAttribute("aria-disabled","true");link.tabIndex=-1;$("bug-status").textContent="Testing only · download a local report draft. Submission is disabled."; }
 }
 $("bug-submit").onclick=async()=>{
- const draft=bugDraft();if(!draft.valid||bugSending||bugReceipt===draft.body)return;
+ const draft=bugDraft();if(testingRuntime||!draft.valid||bugSending||bugReceipt===draft.body)return;
  bugSending=true;updateBug();$("bug-status").textContent="Submitting report…";
  try{
   const endpoint=hostedRuntime?"/api/gateway/bug-report":hostedOrigin+"/api/gateway/bug-report";
@@ -840,7 +852,7 @@ $("bug-submit").onclick=async()=>{
 };
 $("bug-open").onclick=()=>{updateBug();showDialog("bug-picker");};
 for(const id of ["bug-area","bug-description","bug-diagnostics"])$(id).addEventListener("input",updateBug);
-$("bug-github").addEventListener("click",e=>{if(!bugDraft().valid)e.preventDefault();});
+$("bug-github").addEventListener("click",e=>{if(testingRuntime||!bugDraft().valid)e.preventDefault();});
 $("bug-download").onclick=()=>{
  const d=bugDraft();if(!d.valid)return;
  const url=URL.createObjectURL(new Blob([d.title+"\n\n"+d.body+"\n"],{type:"text/plain;charset=utf-8"}));

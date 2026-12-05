@@ -257,14 +257,23 @@ export async function localAvailability(api=globalThis.LanguageModel){
  if(!api||typeof api.availability!=="function"||typeof api.create!=="function")return "unavailable";
  try{const status=await api.availability();return ["available","downloadable","downloading"].includes(status)?status:"unavailable";}catch{return "unavailable";}
 }
-export async function runLocalPrompt(prompt,{api=globalThis.LanguageModel,allowDownload=false,signal}={}){
+export async function runLocalPrompt(prompt,{api=globalThis.LanguageModel,allowDownload=false,signal,onProgress}={}){
  if(typeof prompt!=="string"||!prompt.trim()||prompt.length>12000)throw Error("Enter a task of 1–12000 characters.");
  const status=await localAvailability(api);
  if(status==="unavailable")throw Error("This browser/device has no supported local language model.");
  if(status!=="available"&&!allowDownload)throw Error("Model download requires separate permission.");
- const session=await api.create(signal?{signal}:{});
+ signal?.throwIfAborted();
+ const options=signal?{signal}:{};
+ if(typeof onProgress==="function"&&status!=="available"){
+  options.monitor=monitor=>monitor.addEventListener("downloadprogress",event=>{
+   if(!signal?.aborted&&Number.isFinite(event.loaded)&&event.loaded>=0&&event.loaded<=1)onProgress(event.loaded);
+  });
+ }
+ const session=await api.create(options);
  try{
+  signal?.throwIfAborted();
   const answer=await session.prompt(prompt,signal?{signal}:{});
+  signal?.throwIfAborted();
   if(typeof answer!=="string"||!answer.trim())throw Error("Local model returned no response.");
   return {requestedModel:"browser-local",provider:"browser",model:"browser-local",status:"answered",answer,costBasis:"Browser-managed local inference; no hosted Gateway inference request."};
  }finally{session.destroy?.();}

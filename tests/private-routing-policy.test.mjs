@@ -1,0 +1,63 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {resolvePrivateIntent,resourcePolicy,assessFixture,implementationTask,engineeringStagePrompt,comparisonTask} from '../scripts/private-routing-policy.mjs';
+test('route by prompt intent, preserve explicit overrides',()=>{
+ for(const [prompt,expected] of [
+ ['Name one color.','general'],['Write a Python function.','coding'],['Audit and fix this JavaScript code.','engineering'],
+ ['Write code, review it and correct it.','engineering'],['Compare both models: write a function.','compare'],['Compare apples and oranges.','general'],
+ ['Summarize the following paragraph.','general'],['Write a SQL query.','coding']
+ ])assert.equal(resolvePrivateIntent(prompt).kind,expected,prompt);
+ assert.deepEqual(resolvePrivateIntent('Write code','general'),{kind:'general',source:'manual',reason:'Explicit user-selected task type.'});
+});
+test('recognized unsupported capabilities fail closed for every routing profile',()=>{
+ const profiles=['auto','general','coding','compare','engineering'];
+ const prompts=['Generate an image of a mountain.','Browse the web for news.','Send an email.','Make a high-resolution image.','Search online for current prices.','Transcribe the attached audio.','Analyze this screenshot.','Read the uploaded PDF.','Deploy my website.','Make a phone call.','Compare both models: generate a video.','Ｇｅｎｅｒａｔｅ an image.','Generate\u200b an\nimage.','Browse\u00a0the\tweb.'];
+ for(const profile of profiles)for(const prompt of prompts)assert.throws(()=>resolvePrivateIntent(prompt,profile),/outside the qualified private text models/,profile+': '+prompt);
+ for(const profile of profiles)for(const prompt of ['', ' \u200b ', 'x'.repeat(1001)])assert.throws(()=>resolvePrivateIntent(prompt,profile),/1–1000 characters/);
+ assert.throws(()=>resolvePrivateIntent('hello','unknown'));
+});
+test('ordinary text tasks and manual preferences remain available',()=>{
+ const prompts=['Draft an email.','Describe image generation techniques.','Write a deployment plan.','Summarize the following text.','Write a JavaScript function.','Explain web search technology.'];
+ for(const prompt of prompts)for(const profile of ['general','coding','compare','engineering'])assert.equal(resolvePrivateIntent(prompt,profile).kind,profile);
+ assert.equal(resolvePrivateIntent('Draft an email.').kind,'general');
+ assert.equal(resolvePrivateIntent('Write a JavaScript function.').kind,'coding');
+ assert.equal(resolvePrivateIntent('Compare both models: write a function.').kind,'compare');
+});
+test('known constrained and unknown memory default to one worker; explicit consent bounded to two',()=>{
+ for(const memory of [undefined,null,NaN,0,2,4,8])assert.equal(resourcePolicy(memory).maxConcurrent,1);
+ assert.equal(resourcePolicy(2,true).maxConcurrent,1);assert.equal(resourcePolicy(4,true).maxConcurrent,1);
+ assert.equal(resourcePolicy(undefined,true).maxConcurrent,2);assert.equal(resourcePolicy(8,true).maxConcurrent,2);
+ assert.equal(resourcePolicy(8,true).maxAttempts,3);assert.equal(resourcePolicy(8,true).taskTimeoutMs,600000);
+});
+test('narrow fixture checks distinguish correct, wrong, incomplete and refusal responses',()=>{
+ assert(assessFixture('one-color','Red').passed);assert(!assessFixture('one-color','I am sorry, I cannot assist.').passed);assert(!assessFixture('one-color','Car').passed);
+ assert(assessFixture('add-function','function add(a,b){return a+b;}').passed);
+ assert(assessFixture('add-function','function sum(x,y){ // sum\n return y+x; }').passed);
+ for(const answer of ['function add(a,b){return a-b;}','function add(a,b){return a+b;','function add(a,b){return a+a;}','function add(a,a){return a+a;}','function add(a,b){return c+d;}','console.log(3)'])assert(!assessFixture('add-function',answer).passed,answer);
+ assert(!assessFixture('unknown','Red').passed);
+});
+
+test('engineering stages preserve task requirements and separate orchestration instructions',()=>{
+ const task='Write a JavaScript function to add two numbers, then review and correct it.';
+ assert.equal(implementationTask(task),'Write a JavaScript function to add two numbers');
+ assert.equal(implementationTask('Validate input, then review and correct errors in the log.'),'Validate input, then review and correct errors in the log.');
+ const draft='function add(a,b){return a+b;}';
+ const review='Require integers only.';
+ assert(!engineeringStagePrompt('develop',task).includes('then review'));
+ const correction=engineeringStagePrompt('correct',task,draft,review);
+ assert(correction.includes('Do not add restrictions or validation not requested'));
+ assert(correction.includes(JSON.stringify(draft))&&correction.includes(JSON.stringify(review)));
+ assert(engineeringStagePrompt('review',task,draft).includes('Do not invent requirements.'));
+});
+test('reject duplicate declarations and unrequested integer-only restrictions',()=>{
+ const valid='function add(a,b){return a+b;}';
+ assert(!assessFixture('add-function',valid+'\nfunction add(a,b){if(!Number.isInteger(a))throw Error();return a+b;}').passed);
+ assert(!assessFixture('add-function','function add(a,b){if(!Number.isInteger(a)||!Number.isInteger(b))throw Error();return a+b;}').passed);
+ assert(assessFixture('add-function',valid).passed);
+});
+
+test('explicit comparison prefix is routing metadata rather than an implementation task',()=>{
+ assert.equal(comparisonTask('Compare both models: write a short JavaScript add function.'),'write a short JavaScript add function.');
+ assert.equal(comparisonTask('Compare two JavaScript functions.'),'Compare two JavaScript functions.');
+ assert.equal(comparisonTask('Compare both models:'),'Compare both models:');
+});
