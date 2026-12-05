@@ -1,5 +1,5 @@
 import config from './private-dual-config.mjs';
-import {resolvePrivateIntent,resourcePolicy,engineeringStagePrompt} from './private-routing-policy.mjs';
+import {resolvePrivateIntent,resourcePolicy,engineeringStagePrompt,comparisonTask} from './private-routing-policy.mjs';
 const $=id=>document.getElementById(id), now=()=>new Date().toISOString();
 const byKey=key=>config.find(c=>c.key===key);
 const absolute=path=>new URL(path,location.origin).href;
@@ -78,6 +78,7 @@ function infer(c,prompt,signal,resources){
  });
 }
 function stagePrompt(s,task,completed,kind){
+ if(kind==='compare')return comparisonTask(task);
  if(kind!=='engineering')return task;
  return engineeringStagePrompt(s.name,task,completed.get('s1')?.answer,completed.get('s2')?.answer);
 }

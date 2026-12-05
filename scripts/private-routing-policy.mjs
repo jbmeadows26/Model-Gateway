@@ -23,6 +23,10 @@ export function resourcePolicy(deviceMemory,parallelConsent=false){
 
 // Orchestration commands describe the workflow, not additional implementation requirements.
 // Strip only a standalone trailing review/correction instruction; preserve substantive requirements.
+export function comparisonTask(task){
+ const trimmed=task.trim();
+ return trimmed.replace(/^(?:compare (?:both|two) models|compare model (?:answers|responses|outputs)|cross[- ]check (?:models|answers))\s*:\s*/i,'').trim()||trimmed;
+}
 export function implementationTask(task){
  const trimmed=task.trim();
  return trimmed.replace(/,?\s+then\s+(?:independently\s+)?review\s+and\s+(?:correct|revise|fix)\s+it[.!]?\s*$/i,'').trim()||trimmed;

@@ -28,9 +28,10 @@ try{
  await context.route('**/*',r=>{const u=r.request().url();if(u.startsWith(origin+'/'))return r.continue();if(!privatePhase&&/(^|\.)hf\.co$|(^|\.)huggingface\.co$/.test(new URL(u).hostname))return r.continue();return r.abort();});
  await context.addInitScript(()=>{
   Object.defineProperty(navigator,'deviceMemory',{configurable:true,get:()=>undefined}); // Explicit unknown-memory policy fixture, not real hardware.
-  window.__runs=[];const post=Worker.prototype.postMessage;
+  window.__runs=[];window.__workerEvents=[];const post=Worker.prototype.postMessage,terminate=Worker.prototype.terminate,records=new WeakMap();
+  Worker.prototype.terminate=function(...args){const result=Reflect.apply(terminate,this,args);const record=records.get(this);if(record){record.terminated=Date.now();record.terminationOrder=window.__workerEvents.push({type:'terminate',id:record.id});}return result;};
   Worker.prototype.postMessage=function(data,...args){
-   if(typeof data?.prompt==='string'){const record={prompt:data.prompt,started:Date.now()};window.__runs.push(record);const worker=this;const listener=e=>{if(['result','error'].includes(e.data?.type)){record.ended=Date.now();record.terminal=e.data;worker.removeEventListener('message',listener);}};worker.addEventListener('message',listener);}
+   if(typeof data?.prompt==='string'){const record={id:window.__runs.length,prompt:data.prompt,started:Date.now()};record.startOrder=window.__workerEvents.push({type:'dispatch',id:record.id});window.__runs.push(record);records.set(this,record);const worker=this;const listener=e=>{if(['result','error'].includes(e.data?.type)){record.ended=Date.now();record.terminal=e.data;worker.removeEventListener('message',listener);}};worker.addEventListener('message',listener);}
    return Reflect.apply(post,this,[data,...args]);
   };
  });
@@ -68,9 +69,9 @@ try{
  const general=await execute('auto','Name one color.',[modelA],{expectedKind:'general'});record('prompt-intent-general-route');
  const coding=await execute('auto','Write a short JavaScript add function.',[modelB],{expectedKind:'coding'});record('prompt-intent-coding-route');
  const serial=await execute('auto','Compare both models: write a short JavaScript add function.',[modelA,modelB],{expectedKind:'compare'});
- assert(serial.runs[1].started>=serial.runs[0].ended);record('unknown-memory-default-serial');
+ assert(serial.runs.every(r=>Number.isInteger(r.terminationOrder)));assert(serial.runs[0].terminationOrder<serial.runs[1].startOrder,'Second worker dispatched before first worker terminated');record('unknown-memory-default-serial');
  const pair=await execute('compare','Write a short JavaScript add function.',[modelA,modelB],{parallel:true});
- assert(Math.max(...pair.runs.map(r=>r.started))<Math.min(...pair.runs.map(r=>r.ended)));record('workspace-two-native-workers-overlap');
+ assert(pair.runs.every(r=>Number.isInteger(r.terminationOrder)));assert(Math.max(...pair.runs.map(r=>r.startOrder))<Math.min(...pair.runs.map(r=>r.terminationOrder)),'Both workers must be dispatched before either terminates');record('workspace-two-native-workers-overlap');
  const chain=await execute('auto','Write a JavaScript function to add two numbers, then review and correct it.',[modelB,modelA,modelB],{expectedKind:'engineering'});
  assert(chain.runs[1].prompt.includes(JSON.stringify(chain.runs[0].terminal.answer)));
  assert(chain.runs[2].prompt.includes(JSON.stringify(chain.runs[0].terminal.answer))&&chain.runs[2].prompt.includes(JSON.stringify(chain.runs[1].terminal.answer)));

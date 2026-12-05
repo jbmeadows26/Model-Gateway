@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {resolvePrivateIntent,resourcePolicy,assessFixture,implementationTask,engineeringStagePrompt} from '../scripts/private-routing-policy.mjs';
+import {resolvePrivateIntent,resourcePolicy,assessFixture,implementationTask,engineeringStagePrompt,comparisonTask} from '../scripts/private-routing-policy.mjs';
 test('route by prompt intent, preserve explicit overrides',()=>{
  for(const [prompt,expected] of [
  ['Name one color.','general'],['Write a Python function.','coding'],['Audit and fix this JavaScript code.','engineering'],
@@ -44,4 +44,10 @@ test('reject duplicate declarations and unrequested integer-only restrictions',(
  assert(!assessFixture('add-function',valid+'\nfunction add(a,b){if(!Number.isInteger(a))throw Error();return a+b;}').passed);
  assert(!assessFixture('add-function','function add(a,b){if(!Number.isInteger(a)||!Number.isInteger(b))throw Error();return a+b;}').passed);
  assert(assessFixture('add-function',valid).passed);
+});
+
+test('explicit comparison prefix is routing metadata rather than an implementation task',()=>{
+ assert.equal(comparisonTask('Compare both models: write a short JavaScript add function.'),'write a short JavaScript add function.');
+ assert.equal(comparisonTask('Compare two JavaScript functions.'),'Compare two JavaScript functions.');
+ assert.equal(comparisonTask('Compare both models:'),'Compare both models:');
 });
