@@ -4,6 +4,7 @@ import {readFile,stat,mkdir,writeFile} from 'node:fs/promises';
 import {resolve,extname,sep} from 'node:path';
 import assert from 'node:assert/strict';
 import {assessFixture} from '../scripts/private-routing-policy.mjs';
+import {qualityCases,assessQualityCase,summarizeQuality} from './private-quality-fixtures.mjs';
 const root=resolve('private-dual-preview'),engine=process.env.LOCAL_QA_ENGINE==='webkit'?'webkit':'chromium';
 const evidence={engine,sha:process.env.GATEWAY_TEST_SHA,scope:'isolated-unified-workspace-preview',physicalDevice:false,qualityVerified:false,checks:[],reports:[],requests:[]};
 let controlledHTTPRequests=0;
@@ -359,6 +360,24 @@ try{
  const manual=await execute('general','Name one color.',[modelA],{expectedKind:'general'});
  assert(assessFixture('one-color',manual.runs[0].terminal.answer).passed);
  record('valid-manual-route-recovers-after-policy-rejection');
+ // Capture each frozen case through the real workspace and downloaded handoff.
+ // Score all native responses, including refusals, without retrying for correctness.
+ // A quality failure is recorded separately; functional CI never certifies accuracy.
+ evidence.qualityAudit={cases:[],summary:null};
+ for(const c of qualityCases){
+  const model=c.profile==='coding'?modelB:modelA;
+  const result=await execute(c.profile,c.prompt,[model],{expectedKind:c.profile});
+  const answer=result.runs[0].terminal.answer,response=result.report.modelResponses[0];
+  assert.equal(result.runs[0].prompt,c.prompt,'No reference or altered prompt may reach the native worker');
+  assert.equal(response.answer,answer);assert.equal(response.requestedModel,model);
+  const verdict=assessQualityCase(c.id,answer);
+  evidence.qualityAudit.cases.push({id:c.id,role:c.role,model,revision:response.revision,maxNewTokens:response.maxNewTokens,prompt:c.prompt,answer,verdict});
+ }
+ evidence.qualityAudit.summary=summarizeQuality(evidence.qualityAudit.cases);
+ assert.equal(evidence.qualityAudit.summary.qualityCertified,false);
+ assert.equal(evidence.qualityAudit.summary.releaseAuthorized,false);
+ assert.equal(Object.values(evidence.qualityAudit.summary.counts).reduce((a,b)=>a+b,0),qualityCases.length);
+ record('frozen-output-quality-audit-captured-without-claiming-certification');
  await tabs[1].locator('#remove').click();await tabs[1].getByText('Model removed.',{exact:true}).waitFor();
  const before=await page.evaluate(()=>window.__runs.length);
  await page.locator('#private-dual-kind').selectOption('engineering');await page.locator('#prompt').fill('Write a JavaScript function to add two numbers.');await page.locator('#private-dual-run').click();
