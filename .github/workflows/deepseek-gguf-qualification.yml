@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test tests/local-harness-contract.test.mjs tests/deepseek-watchdog.test.mjs tests/deepseek-watchdog.worker.test.mjs tests/deepseek-gguf-runtime.test.mjs
+      - run: node --test tests/local-harness-contract.test.mjs tests/deepseek-watchdog.test.mjs tests/deepseek-watchdog.worker.test.mjs tests/deepseek-gguf-runtime.test.mjs tests/deepseek-native-v2.test.mjs
   watchdog-browser:
     name: Model-free watchdog fault injection
     needs: harness-contract
@@ -127,7 +127,7 @@ jobs:
           MODE: ${{ inputs.strict_retest && 'strict' || 'native' }}
         run: |
           test "$EXECUTION_OUTCOME" = success
-          node --input-type=module -e 'import {readFile} from "node:fs/promises"; import assert from "node:assert/strict"; const e=JSON.parse(await readFile("deepseek-gguf-evidence/qualification.json","utf8")); assert.equal(e.checkoutSha,process.env.GATEWAY_CHECKOUT_SHA); assert.equal(e.mode,process.env.MODE); assert.equal(e.actualRuntimeFaultAndRecoveryPassed,true); if(e.mode==='native'){assert.equal(e.nativeAcceptancePassed,true);assert.equal(e.rawStrictFormatCertified,false);}else{assert.equal(e.isolatedAcceptancePassed,true);assert.equal(e.rawStrictFormatCertified,true);} assert.equal(e.qualityGate?.passed,true); assert.equal(e.performanceGate?.passed,true); assert.equal(e.releaseAuthorized,false);'
+          node --input-type=module -e 'import {readFile} from "node:fs/promises"; import assert from "node:assert/strict"; const e=JSON.parse(await readFile("deepseek-gguf-evidence/qualification.json","utf8")); assert.equal(e.checkoutSha,process.env.GATEWAY_CHECKOUT_SHA); assert.equal(e.mode,process.env.MODE); assert.equal(e.actualRuntimeFaultAndRecoveryPassed,true); if(e.mode==='native'){assert.equal(e.nativeRubricVersion,'native-final-boundary-v2');assert.equal(e.nativeAcceptancePassed,true);assert.equal(e.rawStrictFormatCertified,false);assert.equal(e.qualityResults.length,6);for(const r of e.qualityResults){assert.equal(r.rubricVersion,e.nativeRubricVersion);assert(r.baselineV1);assert.equal(r.rawStrictFormatCertified,false);}}else{assert.equal(e.isolatedAcceptancePassed,true);assert.equal(e.rawStrictFormatCertified,true);} assert.equal(e.qualityGate?.passed,true); assert.equal(e.performanceGate?.passed,true); assert.equal(e.releaseAuthorized,false);'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

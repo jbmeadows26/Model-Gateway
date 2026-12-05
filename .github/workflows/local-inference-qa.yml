@@ -10,6 +10,7 @@ on:
       - 'tests/deepseek-gguf-qualification*.mjs'
       - 'tests/deepseek-gguf-runtime*.mjs'
       - 'tests/deepseek-native-contract.mjs'
+      - 'tests/deepseek-native-v2*.mjs'
       - 'tests/deepseek-watchdog*.mjs'
       - 'tests/deepseek-watchdog*.sh'
       - '.github/workflows/deepseek-gguf-qualification.yml'
