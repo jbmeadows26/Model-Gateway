@@ -2,13 +2,18 @@
 export function resolvePrivateIntent(task,selection='auto'){
  if(typeof task!=='string'||!task.trim()||task.length>1000)throw Error('Enter a task of 1–1000 characters.');
  if(!['auto','general','coding','compare','engineering'].includes(selection))throw Error('Unknown private task profile.');
- if(selection!=='auto')return {kind:selection,source:'manual',reason:'Explicit user-selected task type.'};
- const text=task.normalize('NFKC').toLowerCase();
+ // Normalize only for local classification; never rewrite the submitted task.
+ const text=task.normalize('NFKC').replace(/\p{Cf}/gu,'').replace(/\s+/gu,' ').trim().toLowerCase();
+ if(!text)throw Error('Enter a task of 1–1000 characters.');
  const coding=/\b(?:javascript|typescript|python|rust|golang|java|sql|html|css|react|node\.js|source code|programming|code|function|algorithm|debug|refactor|unit test|api endpoint|software)\b/.test(text);
  const review=/\b(?:review|audit|critique|check|verify|test)\b/.test(text), correction=/\b(?:correct|revise|fix|repair|improve|refine)\b/.test(text);
  const compare=/\b(?:both models|two models|independent (?:models|answers|responses)|compare model (?:answers|responses|outputs)|cross[- ]check (?:models|answers))\b/.test(text);
- const unsupported=/\b(?:generate|create|render|draw)\s+(?:an?\s+)?(?:image|video|picture|illustration)\b|\b(?:transcribe (?:the |this )?(?:audio|recording)|browse the web|search the web|look up current|deploy (?:the |this )?(?:app|site)|send (?:an? |the )?email)\b/.test(text);
+ // A profile is a routing preference, not a capability grant. Block recognized
+ // unsupported operations before honoring any automatic or manual selection.
+ // This is a bounded English-language heuristic, not a semantic classifier.
+ const unsupported=/\b(?:generate|create|render|draw|produce|make)\s+(?:(?:an?|the|this|new|high[- ]resolution|photorealistic|animated)\s+){0,4}(?:image|video|picture|illustration|animation|audio file)\b|\b(?:transcribe\s+(?:(?:the|this|an?|attached)\s+){0,3}(?:audio|recording|video)|(?:browse|search|surf)\s+(?:the\s+)?(?:web|internet)|search online|look up (?:the )?(?:current|latest)|(?:deploy|publish)\s+(?:(?:the|this|an?|my)\s+)?(?:app|site|website)|send\s+(?:(?:an?|the|this)\s+)?email|(?:analyze|inspect|read|extract text from)\s+(?:(?:the|this|an?|attached|uploaded)\s+){0,4}(?:screenshot|image|photo|pdf|attachment)|make\s+(?:a\s+)?phone call)\b/.test(text);
  if(unsupported)throw Error('This task requires a capability outside the qualified private text models. No cloud fallback.');
+ if(selection!=='auto')return {kind:selection,source:'manual',reason:'Explicit user-selected task type.'};
  if(coding&&review&&correction)return {kind:'engineering',source:'automatic',reason:'Software task requests review and revision.'};
  if(compare)return {kind:'compare',source:'automatic',reason:'Independent model responses explicitly requested.'};
  if(coding)return {kind:'coding',source:'automatic',reason:'Software or code-related intent detected.'};

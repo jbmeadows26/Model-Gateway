@@ -9,9 +9,19 @@ test('route by prompt intent, preserve explicit overrides',()=>{
  ])assert.equal(resolvePrivateIntent(prompt).kind,expected,prompt);
  assert.deepEqual(resolvePrivateIntent('Write code','general'),{kind:'general',source:'manual',reason:'Explicit user-selected task type.'});
 });
-test('unsupported intent and invalid inputs fail closed',()=>{
- for(const prompt of ['Generate an image of a mountain.','Browse the web for news.','Send an email.',''])assert.throws(()=>resolvePrivateIntent(prompt));
- assert.throws(()=>resolvePrivateIntent('x'.repeat(1001)));assert.throws(()=>resolvePrivateIntent('hello','unknown'));
+test('recognized unsupported capabilities fail closed for every routing profile',()=>{
+ const profiles=['auto','general','coding','compare','engineering'];
+ const prompts=['Generate an image of a mountain.','Browse the web for news.','Send an email.','Make a high-resolution image.','Search online for current prices.','Transcribe the attached audio.','Analyze this screenshot.','Read the uploaded PDF.','Deploy my website.','Make a phone call.','Compare both models: generate a video.','Ｇｅｎｅｒａｔｅ an image.','Generate\u200b an\nimage.','Browse\u00a0the\tweb.'];
+ for(const profile of profiles)for(const prompt of prompts)assert.throws(()=>resolvePrivateIntent(prompt,profile),/outside the qualified private text models/,profile+': '+prompt);
+ for(const profile of profiles)for(const prompt of ['', ' \u200b ', 'x'.repeat(1001)])assert.throws(()=>resolvePrivateIntent(prompt,profile),/1–1000 characters/);
+ assert.throws(()=>resolvePrivateIntent('hello','unknown'));
+});
+test('ordinary text tasks and manual preferences remain available',()=>{
+ const prompts=['Draft an email.','Describe image generation techniques.','Write a deployment plan.','Summarize the following text.','Write a JavaScript function.','Explain web search technology.'];
+ for(const prompt of prompts)for(const profile of ['general','coding','compare','engineering'])assert.equal(resolvePrivateIntent(prompt,profile).kind,profile);
+ assert.equal(resolvePrivateIntent('Draft an email.').kind,'general');
+ assert.equal(resolvePrivateIntent('Write a JavaScript function.').kind,'coding');
+ assert.equal(resolvePrivateIntent('Compare both models: write a function.').kind,'compare');
 });
 test('known constrained and unknown memory default to one worker; explicit consent bounded to two',()=>{
  for(const memory of [undefined,null,NaN,0,2,4,8])assert.equal(resourcePolicy(memory).maxConcurrent,1);
