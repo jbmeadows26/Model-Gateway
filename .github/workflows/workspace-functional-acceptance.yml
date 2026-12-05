@@ -8,6 +8,8 @@ on:
       - 'tests/private-dual-workspace.browser.mjs'
       - 'scripts/stage-private-dual-preview.mjs'
       - 'scripts/private-dual-workspace.mjs'
+      - 'scripts/private-routing-policy.mjs'
+      - 'tests/private-routing-policy.test.mjs'
       - '.github/workflows/workspace-functional-acceptance.yml'
       - 'local-lab/**'
       - 'scripts/build-local-lab.mjs'
@@ -104,6 +106,7 @@ jobs:
           LOCAL_QA_ENGINE: ${{ matrix.engine }}
           GATEWAY_TEST_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
+          node --test tests/private-routing-policy.test.mjs
           node scripts/stage-private-dual-preview.mjs
           node tests/private-dual-workspace.browser.mjs
       - uses: actions/upload-artifact@v4

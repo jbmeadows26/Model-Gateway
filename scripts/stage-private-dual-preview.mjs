@@ -17,6 +17,7 @@ const config=specs.map(({directory,...s})=>{
 });
 writeFileSync(join(out,'private-dual-config.mjs'),'export default '+JSON.stringify(config)+';\n');
 cpSync('scripts/private-dual-workspace.mjs',join(out,'private-dual-workspace.mjs'));
+cpSync('scripts/private-routing-policy.mjs',join(out,'private-routing-policy.mjs'));
 const app=join(out,'app.mjs');
 writeFileSync(app,readFileSync(app,'utf8')+`
 import {mountPrivateDual} from "./private-dual-workspace.mjs";

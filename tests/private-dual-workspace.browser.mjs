@@ -3,6 +3,7 @@ import {createServer} from 'node:http';
 import {readFile,stat,mkdir,writeFile} from 'node:fs/promises';
 import {resolve,extname,sep} from 'node:path';
 import assert from 'node:assert/strict';
+import {assessFixture} from '../scripts/private-routing-policy.mjs';
 const root=resolve('private-dual-preview'),engine=process.env.LOCAL_QA_ENGINE==='webkit'?'webkit':'chromium';
 const evidence={engine,sha:process.env.GATEWAY_TEST_SHA,scope:'isolated-unified-workspace-preview',physicalDevice:false,qualityVerified:false,checks:[],reports:[],requests:[]};
 const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.wasm':'application/wasm','.svg':'image/svg+xml'};
@@ -26,6 +27,7 @@ try{
  context.on('request',r=>{if(privatePhase&&!r.url().startsWith(origin+'/')&&!r.url().startsWith('blob:'))outbound.push(r.url().split('?')[0]);});
  await context.route('**/*',r=>{const u=r.request().url();if(u.startsWith(origin+'/'))return r.continue();if(!privatePhase&&/(^|\.)hf\.co$|(^|\.)huggingface\.co$/.test(new URL(u).hostname))return r.continue();return r.abort();});
  await context.addInitScript(()=>{
+  Object.defineProperty(navigator,'deviceMemory',{configurable:true,get:()=>undefined}); // Explicit unknown-memory policy fixture, not real hardware.
   window.__runs=[];const post=Worker.prototype.postMessage;
   Worker.prototype.postMessage=function(data,...args){
    if(typeof data?.prompt==='string'){const record={prompt:data.prompt,started:Date.now()};window.__runs.push(record);const worker=this;const listener=e=>{if(['result','error'].includes(e.data?.type)){record.ended=Date.now();record.terminal=e.data;worker.removeEventListener('message',listener);}};worker.addEventListener('message',listener);}
@@ -43,9 +45,9 @@ try{
  const baseline=evidence.requests.length;
  const modelA='HuggingFaceTB/SmolLM2-135M-Instruct',modelB='onnx-community/Qwen2.5-Coder-0.5B-Instruct';
  const record=name=>evidence.checks.push({name,passed:true});
- async function execute(kind,prompt,models){
+ async function execute(kind,prompt,models,{parallel=false,expectedKind=kind}={}){
   const start=await page.evaluate(()=>window.__runs.length),urlStart=workerURLs.length;
-  await page.locator('#private-dual-kind').selectOption(kind);await page.locator('#prompt').fill(prompt);await page.locator('#private-dual-run').click();
+  await page.locator('#private-dual-kind').selectOption(kind);await page.locator('#private-dual-parallel').setChecked(parallel);await page.locator('#prompt').fill(prompt);await page.locator('#private-dual-run').click();
   await page.waitForFunction(()=>['complete','error','cancelled'].includes(document.querySelector('#private-dual-status')?.dataset.state),null,{timeout:650000});
   assert.equal(await page.locator('#private-dual-status').getAttribute('data-state'),'complete',await page.locator('#private-dual-status').innerText());
   const runs=await page.evaluate(n=>window.__runs.slice(n),start);assert.equal(runs.length,models.length);
@@ -59,19 +61,29 @@ try{
   assert.equal(report.task,prompt);assert.deepEqual(report.stages.map(s=>s.requested),models);
   for(const s of report.stages){assert.equal(s.status,'responses-received');assert(runs.some(r=>r.terminal.answer===s.answer));assert(report.modelResponses.some(a=>a.stageId===s.id&&a.answer===s.answer&&a.requestedModel===s.requested));}
   assert.equal(report.validation,'not-executed');assert.equal(report.workflow.execution.qualityVerified,false);
+  assert.equal(report.workflow.kind,expectedKind);assert.equal(report.workflow.routing.source,kind==='auto'?'automatic':'manual');assert.equal(report.workflow.routing.resources.maxConcurrent,parallel?2:1);
   evidence.reports.push({kind,report,runs});return {report,runs};
  }
- await execute('general','Name one color.',[modelA]);record('general-profile-uses-installed-general-model');
- await execute('coding','Write a short JavaScript add function.',[modelB]);record('coding-profile-uses-installed-coder');
- const pair=await execute('compare','Write a short JavaScript add function.',[modelA,modelB]);
+ const general=await execute('auto','Name one color.',[modelA],{expectedKind:'general'});record('prompt-intent-general-route');
+ const coding=await execute('auto','Write a short JavaScript add function.',[modelB],{expectedKind:'coding'});record('prompt-intent-coding-route');
+ const serial=await execute('auto','Compare both models: write a short JavaScript add function.',[modelA,modelB],{expectedKind:'compare'});
+ assert(serial.runs[1].started>=serial.runs[0].ended);record('unknown-memory-default-serial');
+ const pair=await execute('compare','Write a short JavaScript add function.',[modelA,modelB],{parallel:true});
  assert(Math.max(...pair.runs.map(r=>r.started))<Math.min(...pair.runs.map(r=>r.ended)));record('workspace-two-native-workers-overlap');
- const chain=await execute('engineering','Write a JavaScript function to add two numbers.',[modelB,modelA,modelB]);
+ const chain=await execute('auto','Write a JavaScript function to add two numbers, then review and correct it.',[modelB,modelA,modelB],{expectedKind:'engineering'});
  assert(chain.runs[1].prompt.includes(JSON.stringify(chain.runs[0].terminal.answer)));
  assert(chain.runs[2].prompt.includes(JSON.stringify(chain.runs[0].terminal.answer))&&chain.runs[2].prompt.includes(JSON.stringify(chain.runs[1].terminal.answer)));
  assert.equal(chain.report.candidate,chain.runs[2].terminal.answer);record('workspace-automatic-engineering-chain-and-real-export');
+ evidence.fixtureQuality={scope:'narrow-static-fixtures-only',general:assessFixture('one-color',general.runs[0].terminal.answer),coding:assessFixture('add-function',coding.runs[0].terminal.answer),comparison:pair.runs.map(r=>assessFixture('add-function',r.terminal.answer)),correction:assessFixture('add-function',chain.runs[2].terminal.answer)};
+ assert(evidence.fixtureQuality.general.passed&&evidence.fixtureQuality.coding.passed,'Baseline task quality fixture failed');record('baseline-static-quality-fixtures');
+ // Unsupported capability must be blocked before any native worker dispatch.
+ const blockedBefore=await page.evaluate(()=>window.__runs.length);
+ await page.locator('#private-dual-kind').selectOption('auto');await page.locator('#prompt').fill('Generate an image of a mountain.');await page.locator('#private-dual-run').click();
+ await page.waitForFunction(()=>document.querySelector('#private-dual-status')?.dataset.state==='error',null,{timeout:30000});
+ assert.match(await page.locator('#private-dual-status').innerText(),/outside the qualified private text models/);assert.equal(await page.evaluate(()=>window.__runs.length),blockedBefore);record('unsupported-auto-intent-blocked-before-dispatch');
  await tabs[1].locator('#remove').click();await tabs[1].getByText('Model removed.',{exact:true}).waitFor();
  const before=await page.evaluate(()=>window.__runs.length);
- await page.locator('#private-dual-kind').selectOption('engineering');await page.locator('#private-dual-run').click();
+ await page.locator('#private-dual-kind').selectOption('engineering');await page.locator('#prompt').fill('Write a JavaScript function to add two numbers.');await page.locator('#private-dual-run').click();
  await page.waitForFunction(()=>document.querySelector('#private-dual-status')?.dataset.state==='error',null,{timeout:60000});
  assert.match(await page.locator('#private-dual-status').innerText(),/Install the required private model/);
  assert.equal(await page.evaluate(()=>window.__runs.length),before);assert(await page.locator('#export').isDisabled());record('missing-required-model-blocks-all-dispatch');
