@@ -12,6 +12,7 @@ on:
       - 'tests/deepseek-native-contract.mjs'
       - 'tests/deepseek-native-v2*.mjs'
       - 'tests/deepseek-heldout*.mjs'
+      - 'tests/deepseek-assessment*.mjs'
       - 'tests/deepseek-watchdog*.mjs'
       - 'tests/deepseek-watchdog*.sh'
       - '.github/workflows/deepseek-gguf-qualification.yml'

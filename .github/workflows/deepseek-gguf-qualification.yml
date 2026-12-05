@@ -32,7 +32,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test tests/local-harness-contract.test.mjs tests/deepseek-watchdog.test.mjs tests/deepseek-watchdog.worker.test.mjs tests/deepseek-gguf-runtime.test.mjs tests/deepseek-native-v2.test.mjs tests/deepseek-heldout.test.mjs
+      - run: node --test tests/local-harness-contract.test.mjs tests/deepseek-watchdog.test.mjs tests/deepseek-watchdog.worker.test.mjs tests/deepseek-gguf-runtime.test.mjs tests/deepseek-native-v2.test.mjs tests/deepseek-heldout.test.mjs tests/deepseek-assessment.test.mjs
   watchdog-browser:
     name: Model-free watchdog fault injection
     needs: harness-contract
@@ -79,10 +79,11 @@ jobs:
           APPROVED_RETEST: ${{ inputs.strict_retest }}
         run: |
           if [ "$APPROVED_RETEST" != "true" ]; then
-            echo "::error::Strict DeepSeek qualification remains FAILED (59cc70a, run 47426211163). Prompt-only repair closed; no blind model retry. Watchdog tests do not certify inference."
+            echo "::error::Strict DeepSeek qualification remains FAILED (59cc70a, run 47426211163). Last native run 47462334646 also failed completion. New model capture requires explicit fresh reviewer questions or strict retest authorization. Watchdog and assessment tests do not certify inference."
             exit 1
           fi
   compact-qualification:
+    if: ${{ inputs.strict_retest || inputs.review_questions_json != '' }}
     name: Compact supervised held-out capture (review pending; not acceptance)
     needs: [harness-contract, watchdog-browser]
     runs-on: ubuntu-24.04
@@ -135,7 +136,7 @@ jobs:
           MODE: ${{ inputs.strict_retest && 'strict' || 'heldout' }}
         run: |
           test "$EXECUTION_OUTCOME" = success
-          node --input-type=module -e 'import {readFile} from "node:fs/promises"; import assert from "node:assert/strict"; const e=JSON.parse(await readFile("deepseek-gguf-evidence/qualification.json","utf8")); assert.equal(e.checkoutSha,process.env.GATEWAY_CHECKOUT_SHA); assert.equal(e.mode,process.env.MODE); assert.equal(e.actualRuntimeFaultAndRecoveryPassed,true); if(e.mode==='heldout'){assert.equal(e.heldoutProtocol,'native-review-capture-v1');assert.equal(e.heldoutCaptureComplete,true);assert.equal(e.heldoutCapture?.completionPassed,true);assert.equal(e.heldoutCapture?.correctnessAccepted,false);assert.equal(e.independentReviewApproved,false);assert.equal(e.reviewRequired,true);assert.equal(e.nativeAcceptancePassed,false);assert.equal(e.rawStrictFormatCertified,false);assert.equal(e.qualityGate,null);assert.equal(e.qualityResults.length,6);for(const r of e.qualityResults){assert.equal(r.reviewStatus,'unreviewed');assert.equal(r.mathStatus,'ungraded');assert.equal(r.passed,false);}}else{assert.equal(e.isolatedAcceptancePassed,true);assert.equal(e.rawStrictFormatCertified,true);assert.equal(e.qualityGate?.passed,true);} assert.equal(e.performanceGate?.passed,true); assert.equal(e.releaseAuthorized,false);'
+          node --input-type=module -e 'import {readFile} from "node:fs/promises"; import assert from "node:assert/strict"; const e=JSON.parse(await readFile("deepseek-gguf-evidence/qualification.json","utf8")); assert.equal(e.checkoutSha,process.env.GATEWAY_CHECKOUT_SHA); assert.equal(e.mode,process.env.MODE); assert.equal(e.actualRuntimeFaultAndRecoveryPassed,true); if(e.mode==='heldout'){assert.equal(e.heldoutProtocol,'native-review-capture-v1');assert.equal(e.heldoutCaptureComplete,true);assert.equal(e.heldoutCapture?.completionPassed,true);assert.equal(e.heldoutCapture?.correctnessAccepted,false);assert.equal(e.assessment?.coverage,true);assert.equal(e.assessment?.accuracyPassed,false);assert.equal(e.assessment?.releaseAuthorized,false);assert.equal(e.assessment?.formatNotApplicable,6);assert.equal(e.independentReviewApproved,false);assert.equal(e.reviewRequired,true);assert.equal(e.nativeAcceptancePassed,false);assert.equal(e.rawStrictFormatCertified,false);assert.equal(e.qualityGate,null);assert.equal(e.qualityResults.length,6);for(const r of e.qualityResults){assert.equal(r.reviewStatus,'unreviewed');assert.equal(r.mathStatus,'ungraded');assert.equal(r.passed,false);}}else{assert.equal(e.isolatedAcceptancePassed,true);assert.equal(e.rawStrictFormatCertified,true);assert.equal(e.qualityGate?.passed,true);} assert.equal(e.performanceGate?.passed,true); assert.equal(e.releaseAuthorized,false);'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

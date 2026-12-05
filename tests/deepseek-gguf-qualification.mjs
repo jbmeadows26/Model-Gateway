@@ -10,6 +10,7 @@ import {checkpoint,evaluatePerformance,DEEPSEEK_FIXTURES,compactQuestion,scoreCo
 import {nativeQualityGate} from './deepseek-native-contract.mjs';
 import {scoreNativeFixtureV2,NATIVE_RUBRIC_VERSION} from './deepseek-native-v2.mjs';
 import {HELDOUT_PROTOCOL,ENGINEERING_QUESTIONS,validateQuestions,captureResponse,captureGate} from './deepseek-heldout.mjs';
+import {assessResponse,summarizeAssessment} from './deepseek-assessment.mjs';
 const candidate={repo:'bartowski/DeepSeek-R1-Distill-Qwen-1.5B-GGUF',revision:'167848c66784dbc93fe6c5e1d01fbaa168aaa758',file:'DeepSeek-R1-Distill-Qwen-1.5B-Q2_K.gguf',sha256:'902a0f3910078db0fdb1cf58686d36160794b96e4698eae577fb18b35f2b0d87',runtime:'@wllama/wllama@2.3.7',redistributionApproved:false};
 const engine=process.env.LOCAL_QA_ENGINE==='chromium'?'chromium':'webkit';
 const mode=process.env.GATEWAY_DEEPSEEK_MODE??'strict';assert(['native','strict','heldout'].includes(mode));
@@ -65,7 +66,7 @@ try{
    const question=mode==='strict'?compactQuestion(fixture):fixture.question;
    const output=await bounded('quality '+fixture.id,()=>page.evaluate(q=>window.pilot.run(q,{budget:256,quality:true}),question),240000);
    const result=mode==='heldout'?captureResponse(fixture,output,checkTermination):mode==='native'?scoreNativeFixtureV2(fixture,output,checkTermination):scoreCompactFixture(fixture,output);evidence.qualityResults.push(result);
-   if(mode==='heldout')evidence.heldoutCapture=captureGate(evidence.qualityResults,heldoutQuestions);else evidence.qualityGate=mode==='native'?nativeQualityGate(evidence.qualityResults,DEEPSEEK_FIXTURES):compactQualityGate(evidence.qualityResults);assert.deepEqual(external,[]);await report();
+   if(mode==='heldout'){evidence.heldoutCapture=captureGate(evidence.qualityResults,heldoutQuestions);evidence.assessmentRows=evidence.qualityResults.map(row=>assessResponse(row,{executionVerified:evidence.technicalExecutionPassed}));evidence.assessment=summarizeAssessment(evidence.assessmentRows,heldoutQuestions.map(q=>q.id));}else evidence.qualityGate=mode==='native'?nativeQualityGate(evidence.qualityResults,DEEPSEEK_FIXTURES):compactQualityGate(evidence.qualityResults);assert.deepEqual(external,[]);await report();
    console.log('Compact fixture disposition: '+JSON.stringify({id:result.id,completed:result.completed,formatPassed:result.formatPassed??null,rubricVersion:result.rubricVersion??null,baselineV1:result.baselineV1??null,extractionMethod:result.extractionMethod??null,mathStatus:result.mathStatus,terminationAccepted:result.terminationAccepted,passed:result.passed}));
    if(mode!=='heldout'&&evidence.qualityResults.length===1&&!compactScreenAllowsRemaining(evidence.qualityResults)){
     evidence.qualityNotRunReason='First original fixture failed; remaining cases unverified, no retry';
