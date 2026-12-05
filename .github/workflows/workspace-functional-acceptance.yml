@@ -10,6 +10,9 @@ on:
       - 'scripts/private-dual-workspace.mjs'
       - 'scripts/private-routing-policy.mjs'
       - 'tests/private-routing-policy.test.mjs'
+      - 'tests/private-quality-fixtures.mjs'
+      - 'tests/private-reviewer-candidate.browser.mjs'
+      - 'scripts/build-private-reviewer-candidate.mjs'
       - '.github/workflows/workspace-functional-acceptance.yml'
       - 'local-lab/**'
       - 'scripts/build-local-lab.mjs'
@@ -111,6 +114,14 @@ jobs:
           node --test tests/private-routing-policy.test.mjs
           node scripts/stage-private-dual-preview.mjs
           node tests/private-dual-workspace.browser.mjs
+      - name: Qualify larger reviewer in isolated browser lab
+        env:
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+          GATEWAY_TEST_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          node --check scripts/build-private-reviewer-candidate.mjs
+          node scripts/build-private-reviewer-candidate.mjs
+          node tests/private-reviewer-candidate.browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -118,5 +129,6 @@ jobs:
           path: |
             independent-local-evidence/
             private-dual-evidence/
+            reviewer-candidate-evidence/
           if-no-files-found: warn
           retention-days: 7
