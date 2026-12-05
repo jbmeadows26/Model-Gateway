@@ -79,6 +79,38 @@ try{
  evidence.fixtureQuality={scope:'narrow-static-fixtures-only',general:assessFixture('one-color',general.runs[0].terminal.answer),coding:assessFixture('add-function',coding.runs[0].terminal.answer),comparison:pair.runs.map(r=>assessFixture('add-function',r.terminal.answer)),draft:assessFixture('add-function',chain.runs[0].terminal.answer),correction:assessFixture('add-function',chain.runs[2].terminal.answer)};
  assert(evidence.fixtureQuality.general.passed&&evidence.fixtureQuality.coding.passed,'Baseline task quality fixture failed');record('baseline-static-quality-fixtures');
  assert(evidence.fixtureQuality.draft.passed&&evidence.fixtureQuality.correction.passed,'Engineering draft/correction quality fixture failed');record('engineering-draft-and-correction-static-quality-fixtures');
+ // Cancel native workers, without injecting synthetic answers or intercepting model output.
+ async function cancelActive(kind,prompt,parallel,expectedWorkers){
+  const before=await page.evaluate(()=>window.__runs.length);
+  await page.locator('#private-dual-kind').selectOption(kind);await page.locator('#private-dual-parallel').setChecked(parallel);await page.locator('#prompt').fill(prompt);await page.locator('#private-dual-run').click();
+  await page.waitForFunction(({before,expectedWorkers})=>window.__runs.slice(before).length===expectedWorkers&&window.__runs.slice(before).every(r=>!r.terminationOrder),{before,expectedWorkers},{timeout:90000,polling:20});
+  await page.locator('#private-dual-cancel').click();
+  await page.waitForFunction(()=>document.querySelector('#private-dual-status')?.dataset.state==='cancelled'&&!document.querySelector('#private-dual-run')?.disabled,null,{timeout:30000});
+  const runs=await page.evaluate(n=>window.__runs.slice(n),before);
+  assert.equal(runs.length,expectedWorkers,'Cancellation must prevent downstream dispatch');
+  assert(runs.every(r=>Number.isInteger(r.terminationOrder)&&r.terminationOrder>r.startOrder),'Each dispatched worker must terminate');
+  assert(await page.locator('#private-dual-cancel').isDisabled());assert(await page.locator('#export').isDisabled(),'A cancelled workflow must not export a prior or partial candidate');
+  assert.equal(await page.locator('#private-dual-status').innerText(),'Private execution cancelled.');
+  evidence.cancellations??=[];evidence.cancellations.push({kind,expectedWorkers,runs});
+ }
+ await cancelActive('engineering','Write a JavaScript function to add two numbers, then review and correct it.',false,1);record('engineering-cancellation-blocks-dependent-stages');
+ await cancelActive('compare','Write a long list of JavaScript examples.',true,2);record('parallel-cancellation-terminates-both-workers');
+ await execute('auto','Name one color.',[modelA],{expectedKind:'general'});record('actual-private-recovery-after-cancellation');
+ // Corrupt a real cached artifact temporarily; verify preflight blocks the entire workflow.
+ await page.evaluate(async()=>{
+  const {default:config}=await import('/private-dual-config.mjs');const c=config.find(x=>x.key==='coding');const f=c.manifest.files.find(x=>x.path.endsWith('.json'));
+  if(!f)throw Error('Missing reversible JSON artifact');
+  const cache=await caches.open(c.cache),url=new URL(c.scope+'models/'+c.model+'/'+f.path,location.origin).href;
+  const response=await cache.match(url);if(!response)throw Error('Missing installed artifact');
+  window.__dualSavedArtifact={cache:c.cache,url,response};await cache.put(url,new Response('corrupted functional acceptance fixture'));
+ });
+ const corruptBefore=await page.evaluate(()=>window.__runs.length);
+ await page.locator('#private-dual-kind').selectOption('engineering');await page.locator('#prompt').fill('Write a JavaScript function to add two numbers.');await page.locator('#private-dual-run').click();
+ await page.waitForFunction(()=>document.querySelector('#private-dual-status')?.dataset.state==='error',null,{timeout:90000});
+ assert.match(await page.locator('#private-dual-status').innerText(),/Private artifact read failed|Private model integrity failed/);
+ assert.equal(await page.evaluate(()=>window.__runs.length),corruptBefore);assert(await page.locator('#export').isDisabled());record('corrupt-required-artifact-blocks-entire-workflow');
+ await page.evaluate(async()=>{const {cache,url,response}=window.__dualSavedArtifact;await (await caches.open(cache)).put(url,response);delete window.__dualSavedArtifact;});
+ await execute('auto','Write a short JavaScript add function.',[modelB],{expectedKind:'coding'});record('actual-private-recovery-after-artifact-repair');
  // Unsupported capability must be blocked before any native worker dispatch.
  const blockedBefore=await page.evaluate(()=>window.__runs.length);
  await page.locator('#private-dual-kind').selectOption('auto');await page.locator('#prompt').fill('Generate an image of a mountain.');await page.locator('#private-dual-run').click();
@@ -90,6 +122,7 @@ try{
  await page.waitForFunction(()=>document.querySelector('#private-dual-status')?.dataset.state==='error',null,{timeout:60000});
  assert.match(await page.locator('#private-dual-status').innerText(),/Install the required private model/);
  assert.equal(await page.evaluate(()=>window.__runs.length),before);assert(await page.locator('#export').isDisabled());record('missing-required-model-blocks-all-dispatch');
+ await execute('auto','Name one color.',[modelA],{expectedKind:'general'});record('remaining-installed-model-runs-after-coder-removal');
  assert.deepEqual(outbound,[]);assert(!evidence.requests.slice(baseline).some(r=>r.method!=='GET'||r.path.includes('/infer')));record('no-hosted-inference-or-external-request');
  evidence.passed=true;
 }catch(e){evidence.passed=false;evidence.failure=String(e);evidence.terminal=await page?.locator('#private-dual-status').innerText({timeout:3000}).catch(()=>null);throw e;}
