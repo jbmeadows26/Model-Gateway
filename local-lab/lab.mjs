@@ -29,7 +29,17 @@ async function check(){
 }
 async function init(){
  if(!isSecureContext||!navigator.serviceWorker||!globalThis.WebAssembly||!globalThis.caches||!crypto.subtle)throw Error("This browser lacks required secure local runtime features.");
- const res=await fetch(new URL("manifest.json",scope),{cache:"no-store"});if(!res.ok)throw Error("Reviewed lab bundle not available.");
+ const manifestURL=new URL("manifest.json",scope);
+ // Firefox bypasses the controlled offline response for no-store requests.
+ // Only use the installed shell's exact cached manifest when offline and controlled.
+ let res;
+ if(navigator.onLine===false){
+  if(navigator.serviceWorker.controller?.scriptURL!==new URL("sw.js",scope).href)throw Error("Reviewed offline shell not active.");
+  res=await (await caches.open("eg-local-shell-v1")).match(manifestURL.href);
+ }else{
+  res=await fetch(manifestURL,{cache:"no-store"});
+ }
+ if(!res?.ok)throw Error("Reviewed lab bundle not available.");
  manifest=await res.json();
  if(manifest.model!=="HuggingFaceTB/SmolLM2-135M-Instruct"||manifest.revision!=="12fd25f77366fa6b3b4b768ec3050bf629380bac"||manifest.runtime!=="3.8.1"||manifest.files.length!==6)throw Error("Unexpected model manifest.");
  const registration=await navigator.serviceWorker.register(new URL("sw.js",scope),{scope:scope.pathname});

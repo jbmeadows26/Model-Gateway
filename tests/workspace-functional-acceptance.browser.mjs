@@ -80,6 +80,8 @@ try {
  await lab.locator('#install').click();
  await lab.getByText('Download verified. Ready for local execution.',{exact:true}).waitFor({timeout:300000});
  record('consented-real-installation');
+ // Observe the entire reload and execution phase; no timing gap may hide catalog traffic.
+ privatePhase=true;
  await page.reload();
  await run.waitFor();
  // Test the online shell with hosted inference disabled, not offline workspace navigation.
