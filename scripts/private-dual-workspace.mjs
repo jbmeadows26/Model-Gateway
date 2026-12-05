@@ -112,6 +112,8 @@ async function execute(route,task,signal,resources){
  }
  signal.throwIfAborted();
  const responded=stages.filter(s=>s.status==='responses-received').length;
+ // Preserve observed responses and failure evidence, but never promote an unfinished workflow to a candidate.
+ if(responded!==plan.length)candidate=null;
  return {schema:'model-gateway.task.v1',mode:'workflow',task,target:'Local files',destination:'',createdAt,completedAt:now(),candidate,
   models:[...new Set(answers.map(a=>a.model))],answers,stages,status:responded===plan.length?'review-required':'incomplete-workflow',validation:'not-executed',delivery:'not-sent',
   policy:{paidFallback:false,additionalSpendLimit:0},
@@ -140,7 +142,7 @@ export function mountPrivateDual({begin,complete,fail}){
   controller=new AbortController();run.disabled=true;select.disabled=true;parallel.disabled=true;cancel.disabled=false;status.dataset.state='running';status.textContent='Checking installed models and routing locally…';
   const active=controller;let timedOut=false;
   const deadline=setTimeout(()=>{timedOut=true;active.abort(new Error('Private task exceeded time budget.'));},resources.taskTimeoutMs);
-  try{const route=resolvePrivateIntent(task,selection);const r=await execute(route,task,active.signal,resources);active.signal.throwIfAborted();complete(r);status.dataset.state=r.status==='review-required'?'complete':'error';status.textContent=r.status+' · no cloud fallback';}
+  try{const route=resolvePrivateIntent(task,selection);const r=await execute(route,task,active.signal,resources);active.signal.throwIfAborted();complete(r);status.dataset.state=r.status==='review-required'?'complete':'error';status.textContent=r.status==='incomplete-workflow'?'Incomplete workflow · diagnostic only · no cloud fallback':r.status+' · no cloud fallback';}
   catch(e){const message=active.signal.aborted?(active.signal.reason?.message||'Private execution cancelled.'):(e?.message||'Private execution failed.');fail(message);status.dataset.state=active.signal.aborted&&!timedOut?'cancelled':'error';status.textContent=message;}
   finally{clearTimeout(deadline);controller=null;run.disabled=false;select.disabled=false;parallel.disabled=false;cancel.disabled=true;updateRoute();}
  };

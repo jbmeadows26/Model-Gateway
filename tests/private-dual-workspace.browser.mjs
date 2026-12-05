@@ -35,12 +35,63 @@ try{
    return Reflect.apply(post,this,[data,...args]);
   };
  });
- const tabs=[];
+ const tabs=[];evidence.installations=[];
+ // Record installer status and sanitized network failures instead of losing the cause
+ // behind a generic locator timeout. Never seed, copy or skip model verification.
  for(const path of ['/local-lab/','/local-coder/']){
-  const lab=await context.newPage();tabs.push(lab);await lab.goto(origin+path);
-  await lab.getByText('Ready to download.',{exact:true}).waitFor({timeout:120000});
-  await lab.locator('#consent').check();await lab.locator('#install').click();
-  await lab.getByText('Download verified. Ready for local execution.',{exact:true}).waitFor({timeout:300000});
+  const lab=await context.newPage();tabs.push(lab);
+  const installation={path,attempts:[],errors:[]};evidence.installations.push(installation);
+  let activeAttempt=null;
+  const safeURL=value=>{try{const u=new URL(value);return u.origin+u.pathname;}catch{return 'invalid-url';}};
+  lab.on('requestfailed',r=>{if(activeAttempt&&activeAttempt.network.length<100)activeAttempt.network.push({url:safeURL(r.url()),failure:r.failure()?.errorText??'request failed'});});
+  lab.on('response',r=>{if(activeAttempt&&r.status()>=400&&activeAttempt.network.length<100)activeAttempt.network.push({url:safeURL(r.url()),status:r.status()});});
+  lab.on('pageerror',e=>installation.errors.push(String(e.message).slice(0,300)));
+  try{
+   await lab.goto(origin+path);
+   await lab.getByText('Ready to download.',{exact:true}).waitFor({timeout:120000});
+   await lab.locator('#consent').check();
+   const success='Download verified. Ready for local execution.';
+   for(let attempt=1;attempt<=2;attempt++){
+    const entry={attempt,startedAt:new Date().toISOString(),network:[]};
+    installation.attempts.push(entry);activeAttempt=entry;
+    try{
+     await lab.locator('#install').click();
+     // A failed installer restores its controls. Report that terminal state immediately.
+     await lab.waitForFunction(expected=>{
+      const status=document.querySelector('#status')?.textContent;
+      return status===expected||(!document.querySelector('#install')?.disabled&&document.querySelector('#cancel')?.disabled);
+     },success,{timeout:300000,polling:100});
+     entry.status=await lab.locator('#status').innerText();
+     if(entry.status===success){entry.passed=true;installation.passed=true;break;}
+     entry.passed=false;
+    }catch(e){
+     entry.passed=false;entry.error=String(e).slice(0,400);
+     entry.status=await lab.locator('#status').innerText({timeout:3000}).catch(()=>null);
+     // A hung installation must stop and finish its cache cleanup before a retry.
+     if(await lab.locator('#cancel').isEnabled().catch(()=>false)){
+      await lab.locator('#cancel').click();
+      await lab.waitForFunction(()=>document.querySelector('#cancel')?.disabled&&!document.querySelector('#install')?.disabled,null,{timeout:30000});
+      entry.cleanupStatus=await lab.locator('#status').innerText();
+     }
+    }finally{entry.finishedAt=new Date().toISOString();activeAttempt=null;}
+    const integrityOrStorage=/integrity|storage|quota|artifact|unexpected|unsupported|manifest|permission|denied/i.test(entry.status||'');
+    const permanentHTTP=entry.network.some(n=>[400,401,403,404,410,451].includes(n.status));
+    const transientHTTP=entry.network.some(n=>n.status===408||n.status===429||n.status>=500);
+    const transientFetch=/failed to fetch|load failed|networkerror|network request failed|connection reset|connection timed out/i.test(entry.status||'');
+    const cancelledDownload=entry.error?.includes('Timeout')&&/^Downloading \d+\/\d+:/.test(entry.status||'')&&entry.cleanupStatus==='Download cancelled.';
+    entry.retryEligible=!integrityOrStorage&&!permanentHTTP&&(transientHTTP||transientFetch||cancelledDownload);
+    if(attempt===2||!entry.retryEligible)throw Error('Private model installation failed for '+path+': '+(entry.status||entry.error||'unknown error'));
+    console.warn('Retrying one transient or cancelled model download: '+path+'; first attempt status: '+entry.status);
+   }
+   assert.equal(installation.passed,true);
+   assert.equal(await lab.locator('#status').innerText(),success);
+  }catch(e){
+   installation.passed=false;installation.failure=String(e);
+   installation.terminal=await lab.locator('#status').innerText({timeout:3000}).catch(()=>null);
+   await mkdir('private-dual-evidence',{recursive:true});
+   await lab.screenshot({path:'private-dual-evidence/'+engine+'-install-'+(path.includes('coder')?'coding':'general')+'.png',timeout:5000}).catch(()=>{});
+   throw e;
+  }
  }
  page=await context.newPage();page.on('worker',w=>workerURLs.push(w.url()));await page.goto(origin+'/workspace');await page.locator('#private-dual-run').waitFor();privatePhase=true;
  const baseline=evidence.requests.length;
@@ -111,6 +162,45 @@ try{
  assert.equal(await page.evaluate(()=>window.__runs.length),corruptBefore);assert(await page.locator('#export').isDisabled());record('corrupt-required-artifact-blocks-entire-workflow');
  await page.evaluate(async()=>{const {cache,url,response}=window.__dualSavedArtifact;await (await caches.open(cache)).put(url,response);delete window.__dualSavedArtifact;});
  await execute('auto','Write a short JavaScript add function.',[modelB],{expectedKind:'coding'});record('actual-private-recovery-after-artifact-repair');
+ // Induce a real native reviewer failure: remove its exact cached WASM, not its output.
+ // The model artifacts remain intact, so the draft should run and only the reviewer fail.
+ const faultTask='Write a JavaScript function to add two numbers, then review and correct it.';
+ const faultBefore=await page.evaluate(()=>window.__runs.length);
+ await page.evaluate(async()=>{
+  const {default:config}=await import('/private-dual-config.mjs');const c=config.find(x=>x.key==='general');
+  const path=c.manifest.runtimeFiles.find(x=>x.endsWith('ort-wasm-simd-threaded.jsep.wasm'));if(!path)throw Error('Missing runtime manifest WASM entry');
+  const cache=await caches.open(c.shell),url=new URL(c.scope+path,location.origin).href;
+  const response=await cache.match(url);if(!response)throw Error('Missing cached WASM before fault injection');
+  window.__reviewerFault={cache:c.shell,url,response};if(!await cache.delete(url))throw Error('Could not remove WASM');
+ });
+ try{
+  await page.locator('#private-dual-kind').selectOption('engineering');await page.locator('#private-dual-parallel').setChecked(false);await page.locator('#prompt').fill(faultTask);await page.locator('#private-dual-run').click();
+  await page.waitForFunction(()=>['complete','error','cancelled'].includes(document.querySelector('#private-dual-status')?.dataset.state)&&!document.querySelector('#private-dual-run')?.disabled,null,{timeout:650000});
+  assert.equal(await page.locator('#private-dual-status').getAttribute('data-state'),'error');
+  assert.match(await page.locator('#private-dual-status').innerText(),/Incomplete workflow.*diagnostic only/);
+  const runs=await page.evaluate(n=>window.__runs.slice(n),faultBefore);
+  assert.equal(runs.length,2,'Correction must not dispatch after reviewer failure');
+  assert.equal(runs[0].terminal?.type,'result');assert(runs[0].terminal.answer.trim());
+  assert.equal(runs[1].terminal?.type,'error');assert.match(runs[1].terminal.message,/Cached ONNX WASM missing/);
+  assert(runs.every(r=>Number.isInteger(r.terminationOrder)&&r.terminationOrder>r.startOrder));
+  assert.equal(await page.locator('#export').innerText(),'Download diagnostic');
+  const [download]=await Promise.all([page.waitForEvent('download',{timeout:15000}),page.locator('#export').click()]);
+  const diagnostic=JSON.parse(await readFile(await download.path(),'utf8'));
+  assert.equal(diagnostic.task,faultTask);assert.equal(diagnostic.status,'incomplete-workflow');assert.equal(diagnostic.candidate,null);
+  assert.equal(diagnostic.validation,'not-executed');assert.equal(diagnostic.delivery,'not-sent');assert.equal(diagnostic.requiresHumanApproval,true);
+  assert.deepEqual(diagnostic.stages.map(s=>s.status),['responses-received','incomplete','blocked-dependency-or-policy']);
+  assert.deepEqual(diagnostic.stages.map(s=>s.attempts.length),[1,1,0]);
+  assert.equal(diagnostic.workflow.execution.dispatchAttempts,2);assert.equal(diagnostic.workflow.execution.respondedStages,1);
+  assert.equal(diagnostic.modelResponses.length,1);assert.equal(diagnostic.modelResponses[0].answer,runs[0].terminal.answer);
+  assert.match(diagnostic.stages[1].attempts[0].reason,/Cached ONNX WASM missing/);
+  evidence.runtimeFault={runs,diagnostic};record('native-reviewer-failure-blocks-correction-and-withholds-candidate');
+ }finally{
+  await page.evaluate(async()=>{const {cache,url,response}=window.__reviewerFault;await (await caches.open(cache)).put(url,response);delete window.__reviewerFault;});
+ }
+ const recovered=await execute('auto',faultTask,[modelB,modelA,modelB],{expectedKind:'engineering'});
+ assert.equal(recovered.report.candidate,recovered.runs[2].terminal.answer);
+ assert(assessFixture('add-function',recovered.report.candidate).passed);
+ record('full-engineering-recovery-after-native-reviewer-runtime-fault');
  // Unsupported capability must be blocked before any native worker dispatch.
  const blockedBefore=await page.evaluate(()=>window.__runs.length);
  await page.locator('#private-dual-kind').selectOption('auto');await page.locator('#prompt').fill('Generate an image of a mountain.');await page.locator('#private-dual-run').click();
