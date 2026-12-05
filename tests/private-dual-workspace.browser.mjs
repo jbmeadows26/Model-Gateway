@@ -6,10 +6,16 @@ import assert from 'node:assert/strict';
 import {assessFixture} from '../scripts/private-routing-policy.mjs';
 const root=resolve('private-dual-preview'),engine=process.env.LOCAL_QA_ENGINE==='webkit'?'webkit':'chromium';
 const evidence={engine,sha:process.env.GATEWAY_TEST_SHA,scope:'isolated-unified-workspace-preview',physicalDevice:false,qualityVerified:false,checks:[],reports:[],requests:[]};
+let controlledHTTPRequests=0;
 const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.wasm':'application/wasm','.svg':'image/svg+xml'};
 const server=createServer(async(req,res)=>{
  try{
   const u=new URL(req.url,'http://localhost');
+  if(req.method==='GET'&&u.pathname==='/__qa/controlled-install-fault'){
+   controlledHTTPRequests++;
+   res.writeHead(503,{'Content-Type':'text/plain','Cache-Control':'no-store'}).end('Controlled transient download failure');
+   return;
+  }
   if(req.method!=='GET'||u.pathname.startsWith('/api/')){evidence.requests.push({method:req.method,path:u.pathname});res.writeHead(503).end();return;}
   let p=resolve(root,'.'+decodeURIComponent(u.pathname==='/workspace'?'/workspace.html':u.pathname));
   if(p!==root&&!p.startsWith(root+sep)){res.writeHead(403).end();return;}
@@ -51,6 +57,34 @@ try{
    await lab.getByText('Ready to download.',{exact:true}).waitFor({timeout:120000});
    await lab.locator('#consent').check();
    const success='Download verified. Ready for local execution.';
+   const cacheName=path==='/local-lab/'?'eg-local-model-v1-smollm2':'eg-local-model-v1-qwen-coder';
+   // Controlled transport fault on the SECOND real artifact, after a genuine cache write.
+   // No model bytes, hashes, installer logic or inference responses are substituted.
+   if(path==='/local-lab/'){
+    const manifest=await lab.evaluate(async()=>{const r=await fetch('./manifest.json');if(!r.ok)throw Error('Missing fixture manifest');return r.json();});
+    assert(manifest.files.length>=2);
+    const first=new URL(path+'models/'+manifest.model+'/'+manifest.files[0].path,origin).href;
+    const failureURL='https://huggingface.co/'+manifest.model+'/resolve/'+manifest.revision+'/'+manifest.files[1].path;
+    installation.controlledFault={status:503,artifact:manifest.files[1].path,injected:0,partialCacheObserved:false};
+    // WebKit's service-worker-controlled page can bypass Playwright request routing.
+    // Redirect precisely one installer fetch to a real loopback HTTP 503, then
+    // immediately restore native fetch. All other requests retain their original URL.
+    await lab.evaluate(({cacheName,first,failureURL})=>{
+     const original=window.fetch;
+     window.__controlledInstallFault={injected:0,partialCacheObserved:false,status:null};
+     window.fetch=async function(input,options){
+      const url=new URL(typeof input==='string'||input instanceof URL?String(input):input.url,location.href);
+      if(url.href!==failureURL)return Reflect.apply(original,window,[input,options]);
+      window.fetch=original;
+      const fault=window.__controlledInstallFault;
+      fault.injected++;
+      fault.partialCacheObserved=await caches.has(cacheName)&&Boolean(await (await caches.open(cacheName)).match(first));
+      const response=await Reflect.apply(original,window,[new URL('/__qa/controlled-install-fault',location.origin),{cache:'no-store',credentials:'omit',signal:options?.signal}]);
+      fault.status=response.status;
+      return response;
+     };
+    },{cacheName,first,failureURL});
+   }
    for(let attempt=1;attempt<=2;attempt++){
     const entry={attempt,startedAt:new Date().toISOString(),network:[]};
     installation.attempts.push(entry);activeAttempt=entry;
@@ -74,6 +108,15 @@ try{
       entry.cleanupStatus=await lab.locator('#status').innerText();
      }
     }finally{entry.finishedAt=new Date().toISOString();activeAttempt=null;}
+    if(installation.controlledFault){
+     const observed=await lab.evaluate(()=>window.__controlledInstallFault);
+     Object.assign(installation.controlledFault,observed,{serverRequests:controlledHTTPRequests});
+     // Some engines do not report service-worker-controlled fetches to Playwright.
+     // Record the actual native Response status separately from the page event stream.
+     if(observed?.injected===1&&Number.isInteger(observed.status)&&!entry.network.some(n=>n.status===observed.status)){
+      entry.network.push({url:origin+'/__qa/controlled-install-fault',status:observed.status,source:'native-fetch-response'});
+     }
+    }
     const integrityOrStorage=/integrity|storage|quota|artifact|unexpected|unsupported|manifest|permission|denied/i.test(entry.status||'');
     const permanentHTTP=entry.network.some(n=>[400,401,403,404,410,451].includes(n.status));
     const transientHTTP=entry.network.some(n=>n.status===408||n.status===429||n.status>=500);
@@ -81,10 +124,25 @@ try{
     const cancelledDownload=entry.error?.includes('Timeout')&&/^Downloading \d+\/\d+:/.test(entry.status||'')&&entry.cleanupStatus==='Download cancelled.';
     entry.retryEligible=!integrityOrStorage&&!permanentHTTP&&(transientHTTP||transientFetch||cancelledDownload);
     if(attempt===2||!entry.retryEligible)throw Error('Private model installation failed for '+path+': '+(entry.status||entry.error||'unknown error'));
+    entry.cleanupVerified=await lab.evaluate(async name=>!await caches.has(name),cacheName);
+    assert.equal(entry.cleanupVerified,true,'Installer must delete the incomplete cache before retry');
+    assert(await lab.locator('#run').isDisabled(),'Partially installed model must not be executable');
     console.warn('Retrying one transient or cancelled model download: '+path+'; first attempt status: '+entry.status);
    }
    assert.equal(installation.passed,true);
    assert.equal(await lab.locator('#status').innerText(),success);
+   if(installation.controlledFault){
+    Object.assign(installation.controlledFault,await lab.evaluate(()=>window.__controlledInstallFault),{serverRequests:controlledHTTPRequests});
+    assert.equal(installation.controlledFault.serverRequests,1,'Exactly one real loopback HTTP 503 must be served');
+    assert.equal(installation.controlledFault.status,503,'Native fetch must receive the HTTP 503');
+    assert.equal(installation.controlledFault.injected,1,'Controlled HTTP failure must be exercised exactly once');
+    assert.equal(installation.controlledFault.partialCacheObserved,true,'Fault must occur after a real partial cache write');
+    assert.equal(installation.attempts.length,2,'Exactly one additional installation attempt required');
+    assert.equal(installation.attempts[0].passed,false);assert.equal(installation.attempts[0].retryEligible,true);
+    assert(installation.attempts[0].network.some(n=>n.status===503),'Missing observed HTTP 503');
+    assert.equal(installation.attempts[0].cleanupVerified,true);
+    assert.equal(installation.attempts[1].passed,true);
+   }
   }catch(e){
    installation.passed=false;installation.failure=String(e);
    installation.terminal=await lab.locator('#status').innerText({timeout:3000}).catch(()=>null);
@@ -97,6 +155,7 @@ try{
  const baseline=evidence.requests.length;
  const modelA='HuggingFaceTB/SmolLM2-135M-Instruct',modelB='onnx-community/Qwen2.5-Coder-0.5B-Instruct';
  const record=name=>evidence.checks.push({name,passed:true});
+ record('controlled-transient-download-retry-and-partial-cache-cleanup');
  async function execute(kind,prompt,models,{parallel=false,expectedKind=kind}={}){
   const start=await page.evaluate(()=>window.__runs.length),urlStart=workerURLs.length;
   await page.locator('#private-dual-kind').selectOption(kind);await page.locator('#private-dual-parallel').setChecked(parallel);await page.locator('#prompt').fill(prompt);await page.locator('#private-dual-run').click();
@@ -117,7 +176,7 @@ try{
   assert.equal(report.workflow.routing.generationLimits[modelA],48);assert.equal(report.workflow.routing.generationLimits[modelB],128);
   evidence.reports.push({kind,report,runs});return {report,runs};
  }
- const general=await execute('auto','Name one color.',[modelA],{expectedKind:'general'});record('prompt-intent-general-route');
+ const general=await execute('auto','Name one color.',[modelA],{expectedKind:'general'});record('prompt-intent-general-route');assert(assessFixture('one-color',general.runs[0].terminal.answer).passed);record('actual-inference-after-controlled-installation-retry');
  const coding=await execute('auto','Write a short JavaScript add function.',[modelB],{expectedKind:'coding'});record('prompt-intent-coding-route');
  const serial=await execute('auto','Compare both models: write a short JavaScript add function.',[modelA,modelB],{expectedKind:'compare'});
  assert(serial.runs.every(r=>Number.isInteger(r.terminationOrder)));assert(serial.runs[0].terminationOrder<serial.runs[1].startOrder,'Second worker dispatched before first worker terminated');record('unknown-memory-default-serial');
