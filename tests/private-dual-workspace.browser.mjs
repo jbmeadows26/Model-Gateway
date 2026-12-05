@@ -7,6 +7,7 @@ import {assessFixture} from '../scripts/private-routing-policy.mjs';
 const root=resolve('private-dual-preview'),engine=process.env.LOCAL_QA_ENGINE==='webkit'?'webkit':'chromium';
 const evidence={engine,sha:process.env.GATEWAY_TEST_SHA,scope:'isolated-unified-workspace-preview',physicalDevice:false,qualityVerified:false,checks:[],reports:[],requests:[]};
 let controlledHTTPRequests=0;
+const permanentHTTPRequests={forbidden:0,integrity:0};
 const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.wasm':'application/wasm','.svg':'image/svg+xml'};
 const server=createServer(async(req,res)=>{
  try{
@@ -15,6 +16,23 @@ const server=createServer(async(req,res)=>{
    controlledHTTPRequests++;
    res.writeHead(503,{'Content-Type':'text/plain','Cache-Control':'no-store'}).end('Controlled transient download failure');
    return;
+  }
+  if(req.method==='GET'&&u.pathname==='/__qa/controlled-install-permanent'){
+   const kind=u.searchParams.get('kind');
+   if(kind==='forbidden'){
+    permanentHTTPRequests.forbidden++;
+    res.writeHead(403,{'Content-Type':'text/plain','Cache-Control':'no-store'}).end('Controlled permanent authorization failure');return;
+   }
+   if(kind==='integrity'){
+    // Use the pinned manifest's exact byte length, never its real bytes.
+    // This exercises hash verification, not merely a truncated download.
+    const manifest=JSON.parse(await readFile(resolve(root,'local-lab/manifest.json'),'utf8'));
+    const size=manifest.files[1].size;
+    if(!Number.isSafeInteger(size)||size<1||size>1048576)throw Error('Invalid small artifact fault fixture');
+    permanentHTTPRequests.integrity++;
+    res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':size,'Cache-Control':'no-store'}).end(Buffer.alloc(size));return;
+   }
+   res.writeHead(400).end();return;
   }
   if(req.method!=='GET'||u.pathname.startsWith('/api/')){evidence.requests.push({method:req.method,path:u.pathname});res.writeHead(503).end();return;}
   let p=resolve(root,'.'+decodeURIComponent(u.pathname==='/workspace'?'/workspace.html':u.pathname));
@@ -27,6 +45,14 @@ const server=createServer(async(req,res)=>{
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
 let browser,page,privatePhase=false;const outbound=[],workerURLs=[];
+function retryEligible(entry){
+    const integrityOrStorage=/integrity|storage|quota|artifact|unexpected|unsupported|manifest|permission|denied/i.test(entry.status||'');
+    const permanentHTTP=entry.network.some(n=>[400,401,403,404,410,451].includes(n.status));
+    const transientHTTP=entry.network.some(n=>n.status===408||n.status===429||n.status>=500);
+    const transientFetch=/failed to fetch|load failed|networkerror|network request failed|connection reset|connection timed out/i.test(entry.status||'');
+    const cancelledDownload=entry.error?.includes('Timeout')&&/^Downloading \d+\/\d+:/.test(entry.status||'')&&entry.cleanupStatus==='Download cancelled.';
+    return !integrityOrStorage&&!permanentHTTP&&(transientHTTP||transientFetch||cancelledDownload);
+}
 try{
  browser=await (engine==='webkit'?webkit:chromium).launch();
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
@@ -65,6 +91,52 @@ try{
     assert(manifest.files.length>=2);
     const first=new URL(path+'models/'+manifest.model+'/'+manifest.files[0].path,origin).href;
     const failureURL='https://huggingface.co/'+manifest.model+'/resolve/'+manifest.revision+'/'+manifest.files[1].path;
+    // Exercise actual installer rejection and the same retry policy used below.
+    // These are separately labeled, expected failures, not failed acceptance.
+    installation.permanentFaults=[];
+    for(const kind of ['forbidden','integrity']){
+     const expectedStatus=kind==='forbidden'?403:200;
+     const endpoint=new URL('/__qa/controlled-install-permanent',origin);endpoint.searchParams.set('kind',kind);
+     const entry={kind,attempt:1,network:[],startedAt:new Date().toISOString()};
+     installation.permanentFaults.push(entry);activeAttempt=entry;
+     try{
+      await lab.evaluate(({cacheName,first,failureURL,endpoint})=>{
+       const original=window.fetch;
+       window.__permanentInstallFault={injected:0,partialCacheObserved:false,status:null};
+       window.fetch=async function(input,options){
+        const url=new URL(typeof input==='string'||input instanceof URL?String(input):input.url,location.href);
+        if(url.href!==failureURL)return Reflect.apply(original,window,[input,options]);
+        window.fetch=original;
+        const fault=window.__permanentInstallFault;fault.injected++;
+        fault.partialCacheObserved=await caches.has(cacheName)&&Boolean(await (await caches.open(cacheName)).match(first));
+        const response=await Reflect.apply(original,window,[endpoint,{cache:'no-store',credentials:'omit',signal:options?.signal}]);
+        fault.status=response.status;
+        if(response.ok)fault.responseBytes=(await response.clone().arrayBuffer()).byteLength;
+        return response;
+       };
+      },{cacheName,first,failureURL,endpoint:endpoint.href});
+      await lab.locator('#install').click();
+      await lab.waitForFunction(expected=>{
+       const status=document.querySelector('#status')?.textContent;
+       return status===expected||(!document.querySelector('#install')?.disabled&&document.querySelector('#cancel')?.disabled);
+      },success,{timeout:300000,polling:100});
+      entry.status=await lab.locator('#status').innerText();
+      entry.observed=await lab.evaluate(()=>window.__permanentInstallFault);
+      entry.serverRequests=permanentHTTPRequests[kind];
+      assert.equal(entry.observed.injected,1);assert.equal(entry.observed.partialCacheObserved,true);
+      assert.equal(entry.serverRequests,1);assert.equal(entry.observed.status,expectedStatus);
+      if(!entry.network.some(n=>n.status===expectedStatus))entry.network.push({url:origin+'/__qa/controlled-install-permanent',status:expectedStatus,source:'native-fetch-response'});
+      assert.equal(entry.status,kind==='forbidden'?'Model download failed: '+manifest.files[1].path:'Model integrity check failed: '+manifest.files[1].path);
+      if(kind==='integrity')assert.equal(entry.observed.responseBytes,manifest.files[1].size,'Integrity fixture must have the expected byte length');
+      entry.retryEligible=retryEligible(entry);
+      assert.equal(entry.retryEligible,false,'Permanent failures must never qualify for retry');
+      entry.cleanupVerified=await lab.evaluate(async name=>!await caches.has(name),cacheName);
+      assert.equal(entry.cleanupVerified,true,'Incomplete cache must be deleted on permanent failure');
+      assert(await lab.locator('#run').isDisabled(),'Failed installation must not be executable');
+      assert(await lab.locator('#install').isEnabled(),'Explicit fresh installation remains available');
+      entry.passed=true;
+     }finally{entry.finishedAt=new Date().toISOString();activeAttempt=null;}
+    }
     installation.controlledFault={status:503,artifact:manifest.files[1].path,injected:0,partialCacheObserved:false};
     // WebKit's service-worker-controlled page can bypass Playwright request routing.
     // Redirect precisely one installer fetch to a real loopback HTTP 503, then
@@ -117,12 +189,7 @@ try{
       entry.network.push({url:origin+'/__qa/controlled-install-fault',status:observed.status,source:'native-fetch-response'});
      }
     }
-    const integrityOrStorage=/integrity|storage|quota|artifact|unexpected|unsupported|manifest|permission|denied/i.test(entry.status||'');
-    const permanentHTTP=entry.network.some(n=>[400,401,403,404,410,451].includes(n.status));
-    const transientHTTP=entry.network.some(n=>n.status===408||n.status===429||n.status>=500);
-    const transientFetch=/failed to fetch|load failed|networkerror|network request failed|connection reset|connection timed out/i.test(entry.status||'');
-    const cancelledDownload=entry.error?.includes('Timeout')&&/^Downloading \d+\/\d+:/.test(entry.status||'')&&entry.cleanupStatus==='Download cancelled.';
-    entry.retryEligible=!integrityOrStorage&&!permanentHTTP&&(transientHTTP||transientFetch||cancelledDownload);
+    entry.retryEligible=retryEligible(entry);
     if(attempt===2||!entry.retryEligible)throw Error('Private model installation failed for '+path+': '+(entry.status||entry.error||'unknown error'));
     entry.cleanupVerified=await lab.evaluate(async name=>!await caches.has(name),cacheName);
     assert.equal(entry.cleanupVerified,true,'Installer must delete the incomplete cache before retry');
@@ -155,6 +222,9 @@ try{
  const baseline=evidence.requests.length;
  const modelA='HuggingFaceTB/SmolLM2-135M-Instruct',modelB='onnx-community/Qwen2.5-Coder-0.5B-Instruct';
  const record=name=>evidence.checks.push({name,passed:true});
+ assert(evidence.installations[0].permanentFaults.every(f=>f.passed&&f.retryEligible===false&&f.cleanupVerified));
+ record('permanent-http-403-rejected-without-retry');
+ record('same-size-artifact-hash-mismatch-rejected-without-retry');
  record('controlled-transient-download-retry-and-partial-cache-cleanup');
  async function execute(kind,prompt,models,{parallel=false,expectedKind=kind}={}){
   const start=await page.evaluate(()=>window.__runs.length),urlStart=workerURLs.length;
