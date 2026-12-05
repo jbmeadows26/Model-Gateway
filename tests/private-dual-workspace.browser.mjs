@@ -257,6 +257,14 @@ try{
  assert(chain.runs[1].prompt.includes(JSON.stringify(chain.runs[0].terminal.answer)));
  assert(chain.runs[2].prompt.includes(JSON.stringify(chain.runs[0].terminal.answer))&&chain.runs[2].prompt.includes(JSON.stringify(chain.runs[1].terminal.answer)));
  assert.equal(chain.report.candidate,chain.runs[2].terminal.answer);record('workspace-automatic-engineering-chain-and-real-export');
+ const qualification=chain.report.workflow.reviewQualification;
+ assert.equal(qualification.model,modelA);assert.equal(qualification.status,'failed-conformance');assert.equal(qualification.qualified,false);
+ assert.equal(qualification.verifiedReview,false);assert.equal(qualification.humanReviewRequired,true);assert.equal(qualification.fixtureEvidence.conforms,0);assert.equal(qualification.fixtureEvidence.total,2);
+ assert.equal(chain.report.requiresHumanApproval,true);assert.equal(chain.report.validation,'not-executed');
+ assert.equal(await page.locator('#export').innerText(),'Download unverified draft');
+ assert.match(await page.locator('#private-review-qualification').innerText(),/no qualified reviewer/);
+ assert.equal(await page.locator('[data-role="review"] h3').innerText(),'Experimental reviewer response (unqualified)');
+ record('failed-reviewer-disposition-visible-and-preserved-in-export');
  evidence.fixtureQuality={scope:'narrow-static-fixtures-only',general:assessFixture('one-color',general.runs[0].terminal.answer),coding:assessFixture('add-function',coding.runs[0].terminal.answer),comparison:pair.runs.map(r=>assessFixture('add-function',r.terminal.answer)),draft:assessFixture('add-function',chain.runs[0].terminal.answer),correction:assessFixture('add-function',chain.runs[2].terminal.answer)};
  assert(evidence.fixtureQuality.general.passed&&evidence.fixtureQuality.coding.passed,'Baseline task quality fixture failed');record('baseline-static-quality-fixtures');
  assert(evidence.fixtureQuality.draft.passed&&evidence.fixtureQuality.correction.passed,'Engineering draft/correction quality fixture failed');record('engineering-draft-and-correction-static-quality-fixtures');

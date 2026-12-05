@@ -3,6 +3,13 @@ import {resolvePrivateIntent,resourcePolicy,engineeringStagePrompt,comparisonTas
 const $=id=>document.getElementById(id), now=()=>new Date().toISOString();
 const byKey=key=>config.find(c=>c.key===key);
 const absolute=path=>new URL(path,location.origin).href;
+// Evidence-backed disposition, limited to the exact tested reviewer revision.
+function reviewerQualification(){
+ const c=byKey('general');
+ const failed=c.model==='HuggingFaceTB/SmolLM2-135M-Instruct'&&c.revision==='12fd25f77366fa6b3b4b768ec3050bf629380bac';
+ return {model:c.model,revision:c.revision,status:failed?'failed-conformance':'unqualified',qualified:false,independentModel:true,verifiedReview:false,humanReviewRequired:true,fixtureEvidence:failed?{commit:'58d61cc85cac26dd98a8a927fe0dd830fcfc0fec',run:47578362187,conforms:0,total:2,engines:['chromium','webkit']}:null};
+}
+const reviewWarning='Experimental review only — no qualified reviewer; human review required.';
 const plans={
  general:[{id:'s1',name:'answer',key:'general',dependsOn:[]}],
  coding:[{id:'s1',name:'develop',key:'coding',dependsOn:[]}],
@@ -117,18 +124,18 @@ async function execute(route,task,signal,resources){
  return {schema:'model-gateway.task.v1',mode:'workflow',task,target:'Local files',destination:'',createdAt,completedAt:now(),candidate,
   models:[...new Set(answers.map(a=>a.model))],answers,stages,status:responded===plan.length?'review-required':'incomplete-workflow',validation:'not-executed',delivery:'not-sent',
   policy:{paidFallback:false,additionalSpendLimit:0},
-  workflow:{mode:route.source==='manual'?'manual':'automatic',kind,selectionBasis:route.reason,routing:{...route,resources,generationLimits:Object.fromEntries(config.map(c=>[c.model,c.maxNewTokens]))},execution:{plannedStages:plan.length,respondedStages:responded,skippedStages:0,incompleteStages:plan.length-responded,dispatchAttempts:stages.reduce((n,s)=>n+s.attempts.length,0),attemptBudget:plan.length,billingVerified:false,qualityVerified:false}}
+  workflow:{mode:route.source==='manual'?'manual':'automatic',kind,selectionBasis:route.reason,reviewQualification:kind==='engineering'?reviewerQualification():null,routing:{...route,resources,generationLimits:Object.fromEntries(config.map(c=>[c.model,c.maxNewTokens]))},execution:{plannedStages:plan.length,respondedStages:responded,skippedStages:0,incompleteStages:plan.length-responded,dispatchAttempts:stages.reduce((n,s)=>n+s.attempts.length,0),attemptBudget:plan.length,billingVerified:false,qualityVerified:false}}
  };
 }
 export function mountPrivateDual({begin,complete,fail}){
  const group=document.createElement('section');group.setAttribute('aria-label','Experimental private routing');
  const label=document.createElement('label');label.textContent='Private task type ';
  const select=document.createElement('select');select.id='private-dual-kind';
- for(const [value,name] of [['auto','Automatic — detect task type'],['general','General answer'],['coding','Coding'],['compare','Compare both models'],['engineering','Draft, review and correct']])select.add(new Option(name,value));
+ for(const [value,name] of [['auto','Automatic — detect task type'],['general','General answer'],['coding','Coding'],['compare','Compare both models'],['engineering','Experimental draft, review and correct']])select.add(new Option(name,value));
  label.append(select);
  const parallelLabel=document.createElement('label');const parallel=document.createElement('input');parallel.type='checkbox';parallel.id='private-dual-parallel';parallelLabel.append(parallel,document.createTextNode(' Allow up to two simultaneous models (higher memory use).'));
  const explanation=document.createElement('p');explanation.id='private-dual-route';explanation.setAttribute('aria-live','polite');
- const updateRoute=()=>{try{const r=resolvePrivateIntent($('prompt').value.trim(),select.value),p=resourcePolicy(navigator.deviceMemory,parallel.checked);explanation.textContent=r.kind+' · '+r.reason+' '+p.reason;}catch(e){explanation.textContent=e.message;}};
+ const updateRoute=()=>{try{const r=resolvePrivateIntent($('prompt').value.trim(),select.value),p=resourcePolicy(navigator.deviceMemory,parallel.checked);explanation.textContent=r.kind+' · '+r.reason+' '+p.reason+(r.kind==='engineering'?' '+reviewWarning:'');}catch(e){explanation.textContent=e.message;}};
  $('prompt').addEventListener('input',updateRoute);select.onchange=updateRoute;parallel.onchange=updateRoute;
  const run=document.createElement('button');run.id='private-dual-run';run.type='button';run.textContent='Run private task';
  const cancel=document.createElement('button');cancel.id='private-dual-cancel';cancel.type='button';cancel.textContent='Cancel private task';cancel.disabled=true;
