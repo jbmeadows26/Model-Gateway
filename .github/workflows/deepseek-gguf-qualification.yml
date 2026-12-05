@@ -1,0 +1,146 @@
+name: DeepSeek compact GGUF isolated acceptance
+on:
+  workflow_dispatch:
+    inputs:
+      strict_retest:
+        description: 'Explicitly authorize strict raw qualification after architecture review'
+        type: boolean
+        default: false
+      review_questions_json:
+        description: 'Optional reviewer-supplied six question-only records; provenance separately verified'
+        type: string
+        default: ''
+  workflow_call:
+    inputs:
+      strict_retest:
+        type: boolean
+        default: false
+      review_questions_json:
+        type: string
+        default: ''
+permissions:
+  contents: read
+jobs:
+  harness-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/local-harness-contract.test.mjs tests/deepseek-watchdog.test.mjs tests/deepseek-watchdog.worker.test.mjs tests/deepseek-gguf-runtime.test.mjs tests/deepseek-native-v2.test.mjs tests/deepseek-heldout.test.mjs tests/deepseek-assessment.test.mjs
+  watchdog-browser:
+    name: Model-free watchdog fault injection
+    needs: harness-contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+      - name: Preflight POSIX evidence capture in browser container
+        shell: sh
+        run: sh tests/deepseek-watchdog-capture.test.sh
+      - name: Run actual browser workers without model weights
+        shell: sh
+        env:
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+        run: |
+          sh tests/deepseek-watchdog-capture.sh node tests/deepseek-watchdog.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: deepseek-watchdog-${{ matrix.engine }}
+          path: watchdog-evidence/
+          if-no-files-found: error
+          retention-days: 7
+  strict-scope:
+    name: Strict DeepSeek acceptance — explicitly blocked pending architecture decision
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Reject release while prior strict qualification is failed
+        env:
+          APPROVED_RETEST: ${{ inputs.strict_retest }}
+        run: |
+          if [ "$APPROVED_RETEST" != "true" ]; then
+            echo "::error::Strict DeepSeek qualification remains FAILED (59cc70a, run 47426211163). Last native run 47462334646 also failed completion. New model capture requires explicit fresh reviewer questions or strict retest authorization. Watchdog and assessment tests do not certify inference."
+            exit 1
+          fi
+  compact-qualification:
+    if: ${{ inputs.strict_retest || inputs.review_questions_json != '' }}
+    name: Compact supervised held-out capture (review pending; not acceptance)
+    needs: [harness-contract, watchdog-browser]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify exact checkout identity
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -eu
+          actual="$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)"
+          GATEWAY_CHECKOUT_SHA="$actual" node --input-type=module -e 'import {verifyCheckoutIdentity} from "./tests/local-harness-contract.mjs"; console.log(verifyCheckoutIdentity(process.env.GATEWAY_CHECKOUT_SHA,process.env.EXPECTED_SHA));'
+          printf 'GATEWAY_CHECKOUT_SHA=%s\n' "$actual" >> "$GITHUB_ENV"
+      - run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+      - name: Execute compact artifact with supervised two-thread WASM offline
+        id: execute
+        timeout-minutes: 38
+        env:
+          GATEWAY_DEEPSEEK_EVALUATION_ONLY: 'true'
+          GATEWAY_DEEPSEEK_MODE: ${{ inputs.strict_retest && 'strict' || 'heldout' }}
+          GATEWAY_HELDOUT_QUESTIONS_JSON: ${{ inputs.review_questions_json }}
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+        run: node tests/deepseek-gguf-qualification.mjs
+      - name: Record exact execution disposition and failure audit
+        if: always()
+        env:
+          EXECUTION_OUTCOME: ${{ steps.execute.outcome }}
+          JOB_STATUS: ${{ job.status }}
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          node --input-type=module -e 'import {readFile} from "node:fs/promises"; import {stageOutcome,checkpoint} from "./tests/local-harness-contract.mjs"; const stage=stageOutcome({jobConclusion:process.env.JOB_STATUS,executionConclusion:process.env.EXECUTION_OUTCOME}); let evidence=null; try{evidence=JSON.parse(await readFile("deepseek-gguf-evidence/qualification.json","utf8"))}catch(e){if(e.code!=="ENOENT")throw e} const audit={engine:process.env.ENGINE,checkoutSha:process.env.GATEWAY_CHECKOUT_SHA??null,stage,evidence,releaseAuthorized:false,retryAuthorized:false,fullAcceptance:false};console.log("GGUF qualification audit: "+JSON.stringify(audit));await checkpoint("deepseek-gguf-evidence/failure-audit.json",audit);'
+      - name: Require genuine held-out capture or explicitly authorized strict acceptance
+        if: always()
+        env:
+          EXECUTION_OUTCOME: ${{ steps.execute.outcome }}
+          MODE: ${{ inputs.strict_retest && 'strict' || 'heldout' }}
+        run: |
+          test "$EXECUTION_OUTCOME" = success
+          node --input-type=module -e 'import {readFile} from "node:fs/promises"; import assert from "node:assert/strict"; const e=JSON.parse(await readFile("deepseek-gguf-evidence/qualification.json","utf8")); assert.equal(e.checkoutSha,process.env.GATEWAY_CHECKOUT_SHA); assert.equal(e.mode,process.env.MODE); assert.equal(e.actualRuntimeFaultAndRecoveryPassed,true); if(e.mode==='heldout'){assert.equal(e.heldoutProtocol,'native-review-capture-v1');assert.equal(e.heldoutCaptureComplete,true);assert.equal(e.heldoutCapture?.completionPassed,true);assert.equal(e.heldoutCapture?.correctnessAccepted,false);assert.equal(e.assessment?.coverage,true);assert.equal(e.assessment?.accuracyPassed,false);assert.equal(e.assessment?.releaseAuthorized,false);assert.equal(e.assessment?.formatNotApplicable,6);assert.equal(e.independentReviewApproved,false);assert.equal(e.reviewRequired,true);assert.equal(e.nativeAcceptancePassed,false);assert.equal(e.rawStrictFormatCertified,false);assert.equal(e.qualityGate,null);assert.equal(e.qualityResults.length,6);for(const r of e.qualityResults){assert.equal(r.reviewStatus,'unreviewed');assert.equal(r.mathStatus,'ungraded');assert.equal(r.passed,false);}}else{assert.equal(e.isolatedAcceptancePassed,true);assert.equal(e.rawStrictFormatCertified,true);assert.equal(e.qualityGate?.passed,true);} assert.equal(e.performanceGate?.passed,true); assert.equal(e.releaseAuthorized,false);'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: deepseek-gguf-qualification-${{ matrix.engine }}
+          path: deepseek-gguf-evidence/
+          if-no-files-found: error
+          retention-days: 7

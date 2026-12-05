@@ -6,6 +6,16 @@ on:
       - 'local-lab/**'
       - 'scripts/build-local-lab.mjs'
       - 'tests/local-lab.browser.mjs'
+      - 'tests/local-harness-contract*.mjs'
+      - 'tests/deepseek-gguf-qualification*.mjs'
+      - 'tests/deepseek-gguf-runtime*.mjs'
+      - 'tests/deepseek-native-contract.mjs'
+      - 'tests/deepseek-native-v2*.mjs'
+      - 'tests/deepseek-heldout*.mjs'
+      - 'tests/deepseek-assessment*.mjs'
+      - 'tests/deepseek-watchdog*.mjs'
+      - 'tests/deepseek-watchdog*.sh'
+      - '.github/workflows/deepseek-gguf-qualification.yml'
       - '.github/workflows/local-inference-qa.yml'
 permissions:
   contents: read
@@ -13,16 +23,9 @@ concurrency:
   group: local-inference-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  actual-inference:
+  harness-contract:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
-    container:
-      image: mcr.microsoft.com/playwright:v1.64.0-noble
-      options: --ipc=host
-    strategy:
-      fail-fast: false
-      matrix:
-        engine: [chromium, webkit]
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,6 +34,35 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - run: node --test tests/local-harness-contract.test.mjs
+  actual-inference:
+    needs: harness-contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+        candidate: [smollm2, qwen-coder]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify exact checkout identity
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -eu
+          actual="$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)"
+          GATEWAY_CHECKOUT_SHA="$actual" node --input-type=module -e 'import {verifyCheckoutIdentity} from "./tests/local-harness-contract.mjs"; console.log(verifyCheckoutIdentity(process.env.GATEWAY_CHECKOUT_SHA,process.env.EXPECTED_SHA));'
+          printf 'GATEWAY_CHECKOUT_SHA=%s\n' "$actual" >> "$GITHUB_ENV"
       - name: Install exact test runner
         run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
       - name: Record browser test environment
@@ -39,15 +71,46 @@ jobs:
           cat /etc/os-release
           node --version
       - name: Build isolated model lab
+        timeout-minutes: 5
+        env:
+          GATEWAY_DEEPSEEK_EVALUATION_ONLY: 'true'
+          GATEWAY_LOCAL_CANDIDATE: ${{ matrix.candidate }}
         run: node scripts/build-local-lab.mjs
       - name: Execute actual browser model with network disabled after install
+        id: execute
+        timeout-minutes: 35
         env:
           LOCAL_QA_ENGINE: ${{ matrix.engine }}
+          GATEWAY_LOCAL_CANDIDATE: ${{ matrix.candidate }}
         run: node tests/local-lab.browser.mjs
+      - name: Record execution disposition and failure audit
+        if: always()
+        env:
+          EXECUTION_OUTCOME: ${{ steps.execute.outcome }}
+          JOB_STATUS: ${{ job.status }}
+          CANDIDATE: ${{ matrix.candidate }}
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          node --input-type=module -e 'import {readFile} from "node:fs/promises"; import {stageOutcome,checkpoint,auditFailure} from "./tests/local-harness-contract.mjs"; const engine=process.env.ENGINE, prefix="local-lab-evidence/"+engine; const read=async suffix=>{try{return JSON.parse(await readFile(prefix+suffix+".json","utf8"))}catch(e){if(e.code==="ENOENT")return null;throw e}}; const stage=stageOutcome({jobConclusion:process.env.JOB_STATUS,executionConclusion:process.env.EXECUTION_OUTCOME}); const identity={candidate:process.env.CANDIDATE,engine,checkoutSha:process.env.GATEWAY_CHECKOUT_SHA??null}; await checkpoint("local-lab-evidence/execution-stage.json",{...identity,...stage}); const audit={...identity,...auditFailure({stage,installation:await read("-installation"),performance:await read("-performance"),quality:await read("-quality-progress"),failure:await read("-failure")})}; console.log("Failure audit: "+JSON.stringify(audit)); await checkpoint("local-lab-evidence/failure-audit.json",audit);'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: local-inference-evidence-${{ matrix.engine }}
+          name: local-inference-evidence-${{ matrix.candidate }}-${{ matrix.engine }}
           path: local-lab-evidence/
           if-no-files-found: warn
           retention-days: 7
+  compact-deepseek:
+    name: Required compact DeepSeek acceptance
+    uses: ./.github/workflows/deepseek-gguf-qualification.yml
+  acceptance:
+    name: Required local model acceptance
+    needs: [harness-contract, actual-inference, compact-deepseek]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Reject failed or skipped required qualification
+        env:
+          HARNESS: ${{ needs.harness-contract.result }}
+          GENERAL_MODELS: ${{ needs.actual-inference.result }}
+          DEEPSEEK: ${{ needs.compact-deepseek.result }}
+        run: test "$HARNESS" = success && test "$GENERAL_MODELS" = success && test "$DEEPSEEK" = success
