@@ -7,12 +7,14 @@ import {assessFixture} from '../scripts/private-routing-policy.mjs';
 import {qualityCases,assessQualityCase,summarizeQuality} from './private-quality-fixtures.mjs';
 const root=resolve('private-dual-preview'),engine=process.env.LOCAL_QA_ENGINE==='webkit'?'webkit':'chromium';
 const evidence={engine,sha:process.env.GATEWAY_TEST_SHA,scope:'isolated-unified-workspace-preview',physicalDevice:false,qualityVerified:false,checks:[],reports:[],requests:[]};
-let controlledHTTPRequests=0;
+let controlledHTTPRequests=0,denyNetwork=false;
+const deniedNetworkRequests=[];
 const permanentHTTPRequests={forbidden:0,integrity:0};
 const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.wasm':'application/wasm','.svg':'image/svg+xml'};
 const server=createServer(async(req,res)=>{
  try{
   const u=new URL(req.url,'http://localhost');
+  if(denyNetwork){deniedNetworkRequests.push({method:req.method,path:u.pathname});res.writeHead(503).end('Network disabled for offline acceptance');return;}
   if(req.method==='GET'&&u.pathname==='/__qa/controlled-install-fault'){
    controlledHTTPRequests++;
    res.writeHead(503,{'Content-Type':'text/plain','Cache-Control':'no-store'}).end('Controlled transient download failure');
@@ -386,6 +388,30 @@ try{
  assert.equal(evidence.qualityAudit.summary.releaseAuthorized,false);
  assert.equal(Object.values(evidence.qualityAudit.summary.counts).reduce((a,b)=>a+b,0),qualityCases.length);
  record('frozen-output-quality-audit-captured-without-claiming-certification');
+ // Offline means a fresh workspace reload, not only a previously opened tab.
+ await page.waitForFunction(()=>navigator.serviceWorker?.controller?.scriptURL.endsWith('/private-dual-offline-sw.js'),null,{timeout:120000});
+ const shell=await page.evaluate(async()=>{
+  const names=(await caches.keys()).filter(n=>n.startsWith('eg-private-dual-shell-'));
+  if(names.length!==1)throw Error('Expected one current dual workspace shell cache');
+  const cache=await caches.open(names[0]);return {name:names[0],keys:(await cache.keys()).map(r=>new URL(r.url).pathname+new URL(r.url).search).sort()};
+ });
+ assert.deepEqual(shell.keys,['/workspace','/style.css?v=elephant-14','/app.mjs?v=elephant-marketing-entry-1','/engine.mjs','/orchestrator.mjs','/private-dual-workspace.mjs','/private-routing-policy.mjs','/private-dual-config.mjs'].sort());
+ const offlineRequestsStart=deniedNetworkRequests.length;
+ evidence.offlineWorkspace={shell,networkDisabled:true};
+ try{
+  denyNetwork=true;await context.setOffline(true);
+  await page.reload({waitUntil:'domcontentloaded',timeout:60000});
+  await page.locator('#private-dual-run').waitFor({timeout:60000});
+  assert.equal(await page.evaluate(()=>navigator.onLine),false);
+  assert(await page.locator('#export').isDisabled(),'Reload must not restore stale private output');
+  const offline=await execute('compare','Name one color.',[modelA,modelB],{expectedKind:'compare'});
+  assert.equal(offline.report.modelResponses.length,2);
+  evidence.offlineWorkspace.responses=offline.report.modelResponses.map(r=>({model:r.model,revision:r.revision,answer:r.answer}));
+  evidence.offlineWorkspace.deniedRequests=deniedNetworkRequests.slice(offlineRequestsStart);
+  assert.deepEqual(evidence.offlineWorkspace.deniedRequests,[],'Offline execution must not reach loopback network');
+  assert.deepEqual(outbound,[]);
+  record('fresh-offline-workspace-reload-and-two-native-models');
+ }finally{await context.setOffline(false);denyNetwork=false;}
  await tabs[1].locator('#remove').click();await tabs[1].getByText('Model removed.',{exact:true}).waitFor();
  const before=await page.evaluate(()=>window.__runs.length);
  await page.locator('#private-dual-kind').selectOption('engineering');await page.locator('#prompt').fill('Write a JavaScript function to add two numbers.');await page.locator('#private-dual-run').click();

@@ -2,6 +2,7 @@
 import {cpSync,existsSync,mkdirSync,readFileSync,writeFileSync,renameSync} from 'node:fs';
 import {resolve,join} from 'node:path';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 const out=resolve('private-dual-preview');assert(!existsSync(out),'Preview already exists');
 mkdirSync(out);cpSync('site/fact-check',out,{recursive:true});
 renameSync(join(out,'index.html'),join(out,'workspace.html'));
@@ -28,6 +29,7 @@ const appSource=readFileSync(app,'utf8'),catalogAnchor='async function independe
 assert(appSource.includes(catalogAnchor),'Private catalog guard requires review');
 writeFileSync(app,appSource.replace(catalogAnchor,catalogAnchor+'\n if(!hostedRuntime||navigator.onLine===false)throw Error("Catalog unavailable in isolated private preview");')+`
 import {mountPrivateDual} from "./private-dual-workspace.mjs";
+if(navigator.onLine!==false&&navigator.serviceWorker)navigator.serviceWorker.register("/private-dual-offline-sw.js",{scope:"/"}).catch(error=>console.warn("Private offline preparation failed",error));
 mountPrivateDual({
  begin(){
   if(busy||durableBusy||authPending)return false;
@@ -55,4 +57,13 @@ mountPrivateDual({
  }
 });
 `);
-console.log("Staged QA-only private dual-model workspace.");
+// Cache only the explicitly enumerated public shell, never private prompts,
+// reports, credentials, provider API responses or model downloads.
+const assets=['/workspace','/style.css?v=elephant-14','/app.mjs?v=elephant-marketing-entry-1','/engine.mjs','/orchestrator.mjs','/private-dual-workspace.mjs','/private-routing-policy.mjs','/private-dual-config.mjs'];
+const runtimeAssets=config.flatMap(c=>['worker.mjs','model-cache.js','manifest.json',...c.manifest.runtimeFiles].map(file=>[c.scope+file,c.shell]));
+const digest=createHash('sha256');
+for(const path of [...assets,...runtimeAssets.map(([url])=>url)]){digest.update(path);digest.update(readFileSync(join(out,path==='/workspace'?'workspace.html':path.slice(1).split('?')[0])));}
+const revision=digest.digest('hex').slice(0,24);
+const header='const cacheName='+JSON.stringify('eg-private-dual-shell-'+revision)+';\nconst assets=new Set('+JSON.stringify(assets)+'),runtimeAssets=new Map('+JSON.stringify(runtimeAssets)+');\n';
+writeFileSync(join(out,'private-dual-offline-sw.js'),header+"\nself.addEventListener(\"install\",event=>event.waitUntil((async()=>{\n const cache=await caches.open(cacheName);\n await cache.addAll([...assets].map(url=>new Request(url,{cache:\"reload\",credentials:\"omit\"})));\n await self.skipWaiting();\n})()));\nself.addEventListener(\"activate\",event=>event.waitUntil((async()=>{\n await Promise.all((await caches.keys()).filter(name=>name.startsWith(\"eg-private-dual-shell-\")&&name!==cacheName).map(name=>caches.delete(name)));\n await self.clients.claim();\n})()));\nself.addEventListener(\"fetch\",event=>{\n const request=event.request,url=new URL(request.url),key=url.pathname+url.search;\n if(request.method!==\"GET\"||url.origin!==self.location.origin)return;\n if(assets.has(key)){event.respondWith((async()=>await (await caches.open(cacheName)).match(url.href)||new Response(\"Offline workspace asset missing\",{status:503}))());return;}\n // Read exact installed runtime assets only from the appropriate model's own cache.\n if(runtimeAssets.has(key))event.respondWith((async()=>await (await caches.open(runtimeAssets.get(key))).match(url.href)||new Response(\"Installed runtime asset missing\",{status:503}))());\n});\n");
+console.log("Staged QA-only private dual-model workspace with explicit offline shell.");
