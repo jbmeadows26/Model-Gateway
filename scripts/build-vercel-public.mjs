@@ -68,7 +68,11 @@ if (process.env.GATEWAY_LOCAL_LAB_PREVIEW === '1') {
   const filterAnchor='function filter(){';
   assert(appSource.includes(filterAnchor),'Offline catalog filter requires review');
   const offlineFilter='function filter(){\n if(navigator.onLine===false){$("catalog-status").textContent="Offline — installed private models remain available.";return;}';
-  writeFileSync(appEntry,appSource.replace(identityAnchor,offlineIdentity).replace(catalogAnchor,offlineCatalog).replace(filterAnchor,offlineFilter));
+  // Isolated local previews must not fall back to the production catalog, including during initial refresh.
+  const independentAnchor='async function independentCatalog(){';
+  assert(appSource.includes(independentAnchor),'Private catalog guard requires review');
+  const privateCatalog=independentAnchor+'\n if(!hostedRuntime||navigator.onLine===false)throw Error("Catalog unavailable in isolated private preview");';
+  writeFileSync(appEntry,appSource.replace(identityAnchor,offlineIdentity).replace(catalogAnchor,offlineCatalog).replace(filterAnchor,offlineFilter).replace(independentAnchor,privateCatalog));
   const bridge=path.join(output,'local-workspace.mjs');
   writeFileSync(bridge,`export function mountPrivateWorkspace({begin,complete,fail}){\nconst button=document.createElement("button");
 button.type="button";button.id="private-model-run";button.textContent="Run installed private model";

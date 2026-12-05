@@ -13,13 +13,20 @@ const config=specs.map(({directory,...s})=>{
  const manifest=JSON.parse(readFileSync(join(directory,'manifest.json'),'utf8'));
  assert.equal(manifest.model,s.model);assert.equal(manifest.revision,s.revision);assert.equal(manifest.runtime,'3.8.1');assert.equal(manifest.license,'Apache-2.0');
  const target=join(out,s.scope.slice(1,-1));cpSync(directory,target,{recursive:true,errorOnExist:true,force:false});
- return {...s,manifest};
+ // Model/runtime provenance stays pinned. This preview changes only Qwen's generation ceiling.
+ const maxNewTokens=s.key==='coding'?128:48;
+ const workerPath=join(target,'worker.mjs'),source=readFileSync(workerPath,'utf8');
+ assert.equal(source.split('max_new_tokens:48').length,2,'Pinned generation setting drifted');
+ if(maxNewTokens!==48)writeFileSync(workerPath,source.replace('max_new_tokens:48','max_new_tokens:'+maxNewTokens));
+ return {...s,manifest,maxNewTokens};
 });
 writeFileSync(join(out,'private-dual-config.mjs'),'export default '+JSON.stringify(config)+';\n');
 cpSync('scripts/private-dual-workspace.mjs',join(out,'private-dual-workspace.mjs'));
 cpSync('scripts/private-routing-policy.mjs',join(out,'private-routing-policy.mjs'));
 const app=join(out,'app.mjs');
-writeFileSync(app,readFileSync(app,'utf8')+`
+const appSource=readFileSync(app,'utf8'),catalogAnchor='async function independentCatalog(){';
+assert(appSource.includes(catalogAnchor),'Private catalog guard requires review');
+writeFileSync(app,appSource.replace(catalogAnchor,catalogAnchor+'\n if(!hostedRuntime||navigator.onLine===false)throw Error("Catalog unavailable in isolated private preview");')+`
 import {mountPrivateDual} from "./private-dual-workspace.mjs";
 mountPrivateDual({
  begin(){

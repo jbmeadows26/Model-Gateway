@@ -62,6 +62,7 @@ try{
   for(const s of report.stages){assert.equal(s.status,'responses-received');assert(runs.some(r=>r.terminal.answer===s.answer));assert(report.modelResponses.some(a=>a.stageId===s.id&&a.answer===s.answer&&a.requestedModel===s.requested));}
   assert.equal(report.validation,'not-executed');assert.equal(report.workflow.execution.qualityVerified,false);
   assert.equal(report.workflow.kind,expectedKind);assert.equal(report.workflow.routing.source,kind==='auto'?'automatic':'manual');assert.equal(report.workflow.routing.resources.maxConcurrent,parallel?2:1);
+  assert.equal(report.workflow.routing.generationLimits[modelA],48);assert.equal(report.workflow.routing.generationLimits[modelB],128);
   evidence.reports.push({kind,report,runs});return {report,runs};
  }
  const general=await execute('auto','Name one color.',[modelA],{expectedKind:'general'});record('prompt-intent-general-route');
@@ -74,8 +75,9 @@ try{
  assert(chain.runs[1].prompt.includes(JSON.stringify(chain.runs[0].terminal.answer)));
  assert(chain.runs[2].prompt.includes(JSON.stringify(chain.runs[0].terminal.answer))&&chain.runs[2].prompt.includes(JSON.stringify(chain.runs[1].terminal.answer)));
  assert.equal(chain.report.candidate,chain.runs[2].terminal.answer);record('workspace-automatic-engineering-chain-and-real-export');
- evidence.fixtureQuality={scope:'narrow-static-fixtures-only',general:assessFixture('one-color',general.runs[0].terminal.answer),coding:assessFixture('add-function',coding.runs[0].terminal.answer),comparison:pair.runs.map(r=>assessFixture('add-function',r.terminal.answer)),correction:assessFixture('add-function',chain.runs[2].terminal.answer)};
+ evidence.fixtureQuality={scope:'narrow-static-fixtures-only',general:assessFixture('one-color',general.runs[0].terminal.answer),coding:assessFixture('add-function',coding.runs[0].terminal.answer),comparison:pair.runs.map(r=>assessFixture('add-function',r.terminal.answer)),draft:assessFixture('add-function',chain.runs[0].terminal.answer),correction:assessFixture('add-function',chain.runs[2].terminal.answer)};
  assert(evidence.fixtureQuality.general.passed&&evidence.fixtureQuality.coding.passed,'Baseline task quality fixture failed');record('baseline-static-quality-fixtures');
+ assert(evidence.fixtureQuality.draft.passed&&evidence.fixtureQuality.correction.passed,'Engineering draft/correction quality fixture failed');record('engineering-draft-and-correction-static-quality-fixtures');
  // Unsupported capability must be blocked before any native worker dispatch.
  const blockedBefore=await page.evaluate(()=>window.__runs.length);
  await page.locator('#private-dual-kind').selectOption('auto');await page.locator('#prompt').fill('Generate an image of a mountain.');await page.locator('#private-dual-run').click();
