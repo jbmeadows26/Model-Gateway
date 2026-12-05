@@ -3,7 +3,7 @@ import {createServer} from "node:http";
 import {readFile,stat,mkdir,writeFile,mkdtemp,rm} from "node:fs/promises";
 import {resolve,extname,sep} from "node:path";
 import assert from "node:assert/strict";
-import {waitForExecution,checkTermination,evaluatePerformance,checkpoint} from "./local-harness-contract.mjs";
+import {waitForExecution,waitForSetup,checkTermination,evaluatePerformance,checkpoint} from "./local-harness-contract.mjs";
 import {tmpdir,cpus,totalmem,platform,arch} from "node:os";
 const root=resolve(".local-lab-build");
 const candidate=process.env.GATEWAY_LOCAL_CANDIDATE||"smollm2",reasoning=candidate==="deepseek-reasoning";
@@ -11,11 +11,15 @@ const installTimeout=reasoning?780000:510000,inferenceTimeout=reasoning?600000:1
 // Predeclared minimum CI desktop evaluation bar; not a mobile or product quality certification.
 const thresholds=Object.freeze({loadMsMax:60000,ttftMsMax:75000,decodeTokensPerSecondMin:2,totalMsMax:150000,minGeneratedTokens:2});
 const types={".html":"text/html",".mjs":"text/javascript",".js":"text/javascript",".css":"text/css",".json":"application/json",".wasm":"application/wasm"};
+const shellRequests=[];
 const server=createServer(async(req,res)=>{
  try{
   const u=new URL(req.url,"http://localhost");
   if(u.pathname==="/control/"){res.setHeader("Content-Type","text/html");res.end('<!doctype html><title>Reload control</title><p>control</p>');return;}
   if(u.pathname==="/control/sw.js"){res.setHeader("Content-Type","text/javascript");res.end("self.addEventListener('install',e=>e.waitUntil(caches.open('reload-control').then(c=>c.add('/control/')).then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',e=>{if(e.request.mode==='navigate')e.respondWith(caches.match('/control/').then(r=>r||fetch(e.request)));});");return;}if(!u.pathname.startsWith("/local-lab/")){res.writeHead(404).end();return;}
+  const started=Date.now(),entry={path:u.pathname,startedAt:started,status:null,elapsedMs:null,finished:false};shellRequests.push(entry);if(shellRequests.length>150)shellRequests.shift();
+  res.once("finish",()=>{entry.status=res.statusCode;entry.elapsedMs=Date.now()-started;entry.finished=true;});
+  res.once("close",()=>{if(!entry.finished){entry.status=res.statusCode;entry.elapsedMs=Date.now()-started;entry.closedEarly=true;}});
   let p=resolve(root,"."+decodeURIComponent(u.pathname.slice("/local-lab".length)));
   if(p!==root&&!p.startsWith(root+sep)){res.writeHead(403).end();return;}
   if((await stat(p)).isDirectory())p=resolve(p,"index.html");
@@ -61,8 +65,13 @@ try{
  page.on("pageerror",e=>diagnostics.push({type:"pageerror",message:e.message}));
  context.on("requestfailed",r=>diagnostics.push({type:"requestfailed",url:r.url().split("?")[0],error:r.failure()?.errorText}));let privatePhase=false;
  context.on("request",req=>{if(privatePhase&&!req.url().startsWith(origin)&&!req.url().startsWith("blob:"))outbound.push(req.url());});
+ async function waitForLabSetup(expectedStatus,timeoutMs){
+  const outcome=await waitForSetup({expectedStatus,timeoutMs,read:async timeout=>page.locator("#status").evaluate(el=>({state:el.dataset.setupState??null,status:el.textContent,failure:el.dataset.setupFailure?JSON.parse(el.dataset.setupFailure):null}),null,{timeout})});
+  assert.equal(outcome.state,"ready","Local setup terminal state: "+outcome.state+" "+JSON.stringify(outcome.failure??null));
+ }
  await page.goto(origin+"/local-lab/");
- await page.getByText("Ready to download.",{exact:true}).waitFor({timeout:120000});
+ await waitForLabSetup("Ready to download.",120000);
+ await checkpoint("local-lab-evidence/"+engine+"-setup.json",{candidate,engine,checkoutSha,setupEvidence:JSON.parse(await page.locator("#status").getAttribute("data-setup-evidence")??"null"),shellRequests});
  assert(await page.locator("#install").isDisabled());
  phase="installation";await page.locator("#consent").check();await page.locator("#install").click();
  await page.waitForFunction(()=>{const s=document.querySelector("#status").textContent;return s==="Download verified. Ready for local execution."||(document.querySelector("#cancel").disabled&&!s.startsWith("Downloading "));},{},{timeout:installTimeout});
@@ -101,7 +110,7 @@ try{
   const answer=(await page.locator("#answer").innerText()).trim();assert(answer);answers.push({prompt,answer,performance:await metrics()});
  }
  assert.deepEqual(outbound,[]);
- phase="offline-reload";await page.reload();await page.getByText("Model stored on this device.",{exact:true}).waitFor({timeout:30000});
+ phase="offline-reload";await page.reload();await waitForLabSetup("Model stored on this device.",30000);
  // A cached model must actually execute after a cold offline navigation.
  const reloadPrompt=reasoning?"If each of 2 bags contains 4 apples, how many apples are there altogether? Give the final number.":"Name one animal.";
  await page.locator("#prompt").fill(reloadPrompt);await page.locator("#run").click();
@@ -158,7 +167,9 @@ try{
  const status=await page?.locator("#status").innerText({timeout:3000}).catch(()=>null);
  const failure=await page?.locator("#status").getAttribute("data-install-failure",{timeout:3000}).catch(()=>null);
  const executionFailure=await page?.locator("#status").getAttribute("data-execution-failure",{timeout:3000}).catch(()=>null);
- const evidence={engine,candidate,reference,phase,activeFixture,executionFailure:executionFailure?JSON.parse(executionFailure):null,installFailure:installFailure??(failure?JSON.parse(failure):null),storageEvidence,status,diagnostics:diagnostics.slice(-100),error:String(error),sha:checkoutSha,workflowSha:process.env.GITHUB_SHA??null};
+ const setupFailure=await page?.locator("#status").getAttribute("data-setup-failure",{timeout:3000}).catch(()=>null);
+ const setupEvidence=await page?.locator("#status").getAttribute("data-setup-evidence",{timeout:3000}).catch(()=>null);
+ const evidence={engine,candidate,reference,phase,activeFixture,setupFailure:setupFailure?JSON.parse(setupFailure):null,setupEvidence:setupEvidence?JSON.parse(setupEvidence):null,shellRequests,executionFailure:executionFailure?JSON.parse(executionFailure):null,installFailure:installFailure??(failure?JSON.parse(failure):null),storageEvidence,status,diagnostics:diagnostics.slice(-100),error:String(error),sha:checkoutSha,workflowSha:process.env.GITHUB_SHA??null};
  console.error(JSON.stringify(evidence));
  await writeFile("local-lab-evidence/"+engine+"-failure.json",JSON.stringify(evidence,null,2));
  await page?.screenshot({path:"local-lab-evidence/"+engine+"-failure.png",timeout:5000}).catch(()=>{});

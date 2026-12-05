@@ -8,15 +8,15 @@ export function classifyExecution(snapshot){
  if(state==='failed'||state==='cancelled')return {terminal:true,state,failure:snapshot.failure??null};
  return {terminal:true,state:'invalid',failure:{message:'Inconsistent execution state: '+String(state)}};
 }
-export async function waitForExecution({read,now=()=>performance.now(),sleep=ms=>new Promise(r=>setTimeout(r,ms)),timeoutMs,pollMs=100}){
+export async function waitForExecution({read,now=()=>performance.now(),sleep=ms=>new Promise(r=>setTimeout(r,ms)),timeoutMs,pollMs=100,classify=classifyExecution,deadlineMessage='Execution deadline exceeded'}){
  if(!Number.isFinite(timeoutMs)||timeoutMs<=0||!Number.isFinite(pollMs)||pollMs<=0)throw Error('Invalid execution deadline');
  const start=now();
  while(true){
   const remaining=timeoutMs-(now()-start);
-  if(remaining<=0)return {terminal:true,state:'timeout',failure:{message:'Execution deadline exceeded'}};
+  if(remaining<=0)return {terminal:true,state:'timeout',failure:{message:deadlineMessage}};
   const snapshot=await read(Math.min(remaining,5000));
-  if(now()-start>=timeoutMs)return {terminal:true,state:'timeout',failure:{message:'Execution deadline exceeded'}};
-  const outcome=classifyExecution(snapshot);if(outcome.terminal)return outcome;
+  if(now()-start>=timeoutMs)return {terminal:true,state:'timeout',failure:{message:deadlineMessage}};
+  const outcome=classify(snapshot);if(outcome.terminal)return outcome;
   const left=timeoutMs-(now()-start);if(left>0)await sleep(Math.min(pollMs,left));
  }
 }
@@ -41,7 +41,7 @@ export async function checkpoint(path,record){
 }
 export function auditFailure({stage,installation,performance,quality,failure}){
  const cases=Array.isArray(quality?.qualityResults)?quality.qualityResults:[];
- return {disposition:stage.state==='failed'?'failed-audit-required':stage.state==='passed'?'execution-passed-only':'unverified',stage,installationRecorded:!!installation,performanceRecorded:!!performance,performancePassed:performance?.performanceGate?.passed??null,completedFixtures:cases.filter(c=>c.completed===true).length,formatPasses:cases.filter(c=>c.formatPassed===true).length,terminationPasses:cases.filter(c=>c.terminationAccepted===true).length,compositePasses:cases.filter(c=>c.passed===true).length,failure:failure??null,rootCause:failure?.executionFailure||failure?.installFailure?'reported-error-requires-diagnosis':cases.some(c=>c.formatPassed===false)?'observed-format-noncompliance':'undetermined',releaseAuthorized:false,retryAuthorized:false};
+ return {disposition:stage.state==='failed'?'failed-audit-required':stage.state==='passed'?'execution-passed-only':'unverified',stage,installationRecorded:!!installation,performanceRecorded:!!performance,performancePassed:performance?.performanceGate?.passed??null,completedFixtures:cases.filter(c=>c.completed===true).length,formatPasses:cases.filter(c=>c.formatPassed===true).length,terminationPasses:cases.filter(c=>c.terminationAccepted===true).length,compositePasses:cases.filter(c=>c.passed===true).length,failure:failure??null,rootCause:failure?.setupFailure?'reported-setup-error-requires-diagnosis':failure?.executionFailure||failure?.installFailure?'reported-error-requires-diagnosis':cases.some(c=>c.formatPassed===false)?'observed-format-noncompliance':'undetermined',releaseAuthorized:false,retryAuthorized:false};
 }
 
 // An acceptance record is invalid unless it identifies the exact requested checkout.
@@ -78,3 +78,14 @@ export function scoreCompactFixture(fixture,output){
 export function compactQualityGate(results){const ids=DEEPSEEK_FIXTURES.map(f=>f.id);return {required:ids.length,completed:results.filter(r=>r.completed===true).length,formatPasses:results.filter(r=>r.formatPassed===true).length,terminationPasses:results.filter(r=>r.terminationAccepted===true).length,compositePasses:results.filter(r=>r.passed===true).length,passed:results.length===ids.length&&ids.every(id=>results.filter(r=>r.id===id&&r.passed===true).length===1)};}
 
 export function compactScreenAllowsRemaining(results){return results.length===1&&results[0].id==='original-add'&&results[0].passed===true;}
+
+export function classifySetup(snapshot,expectedStatus){
+ const state=snapshot?.state??null;
+ if(state===null||state==='running')return {terminal:false,state};
+ if(state==='ready'&&snapshot.status===expectedStatus&&!snapshot.failure)return {terminal:true,state:'ready'};
+ if(state==='failed')return {terminal:true,state:'failed',failure:snapshot.failure??{message:snapshot.status??'Setup failed'}};
+ return {terminal:true,state:'invalid',failure:{message:'Inconsistent setup state: '+String(state)}};
+}
+export function waitForSetup({expectedStatus,...options}){
+ return waitForExecution({...options,classify:snapshot=>classifySetup(snapshot,expectedStatus),deadlineMessage:'Setup deadline exceeded'});
+}
