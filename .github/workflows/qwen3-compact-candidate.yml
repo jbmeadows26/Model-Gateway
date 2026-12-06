@@ -76,7 +76,12 @@ jobs:
             let content=readFileSync(target,'utf8').replaceAll(base.model,model).replaceAll(base.revision,revision).replaceAll('eg-local-model-v1-smollm2','eg-local-model-v1-qwen3-compact').replaceAll('eg-local-shell-v1','eg-local-shell-v1-qwen3-compact').replaceAll('SmolLM2 135M Instruct','Qwen3 0.6B (evaluation)').replaceAll('value="smollm2"','value="qwen3-compact"');
             if(name==='worker.mjs'){
               assert(content.includes('max_new_tokens:48'));
-              content=content.replace('content:data.prompt','content:data.prompt+" /no_think"').replace('max_new_tokens:48','max_new_tokens:96');
+              // Qwen3 official hard switch: render the pinned tokenizer template before generation.
+              // Keep raw completion and frozen quality fixtures; never strip reasoning to force a pass.
+              const original='const out=await pipe([{role:"user",content:data.prompt}],{max_new_tokens:48,do_sample:false,return_full_text:false});';
+              assert(content.includes(original),'Worker generation contract drift');
+              const changed='const rendered=pipe.tokenizer.apply_chat_template([{role:"user",content:data.prompt}],{tokenize:false,add_generation_prompt:true,enable_thinking:false}); if(typeof rendered!=="string"||!rendered.endsWith("<think>\\n\\n</think>\\n\\n"))throw Error("Pinned tokenizer did not honor hard non-thinking mode."); const out=await pipe(rendered,{max_new_tokens:96,do_sample:false,return_full_text:false,add_special_tokens:false});';
+              content=content.replace(original,changed);
             }
             writeFileSync(target,content);
           }
@@ -98,7 +103,7 @@ jobs:
             ['HuggingFaceTB/SmolLM2-360M-Instruct','onnx-community/Qwen3-0.6B-ONNX'],
             ['c38281e01d0c0b0c36eac2f5bcb5b51fa2e803fc','558750086ed49d78cb701ed6fa85af33fd16453f'],
             ['isolated-reviewer-360m-candidate','isolated-qwen3-compact-candidate'],
-            ['evidence.maxNewTokens=48','evidence.maxNewTokens=96'],
+            ['evidence.maxNewTokens=48','evidence.maxNewTokens=96;evidence.templateMode="hard-non-thinking"'],
             ["qualityCases.filter(c=>c.role!=='coding')","qualityCases.filter(c=>c.role==='general'||c.role==='coding')"],
             ['[...frozen,...unseen]','frozen'],
             ['evidence.nativeNaturalCompletionVerified=false;evidence.passed=true;','evidence.nativeNaturalCompletionVerified=false;assert.equal(evidence.fixtureGatePassed,true,"Compact model failed frozen quality gate");evidence.passed=true;'],
