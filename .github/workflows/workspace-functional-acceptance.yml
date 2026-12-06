@@ -1,6 +1,12 @@
 name: Workspace functional acceptance
 on:
   workflow_dispatch:
+    inputs:
+      evaluate_rejected_high_memory_candidate:
+        description: "Explicit engineering-only TinyLlama retest (known rejected; not a release waiver)"
+        type: boolean
+        required: false
+        default: false
   pull_request:
     paths:
       - 'tests/workspace-functional-acceptance.browser.mjs'
@@ -124,7 +130,11 @@ jobs:
           node --check scripts/build-private-reviewer-candidate.mjs
           node scripts/build-private-reviewer-candidate.mjs
           node tests/private-reviewer-candidate.browser.mjs
-      - name: Evaluate isolated high-memory TinyLlama candidate
+      # Known rejected candidate is outside the runnable release portfolio.
+      # Retain its strict test as an opt-in investigation, not a required
+      # low-memory regression and never a model-quality certification.
+      - name: Retest rejected high-memory TinyLlama candidate (explicit opt-in)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.evaluate_rejected_high_memory_candidate }}
         env:
           GATEWAY_HIGH_MEMORY_EVALUATION: '1'
           LOCAL_QA_ENGINE: ${{ matrix.engine }}

@@ -98,7 +98,11 @@ try{
  assert.deepEqual(evidence.outbound,[]);
  const summary={};for(const c of evidence.cases){const s=summary[c.role]??={total:0,conforms:0,nonconforming:0,unscored:0};s.total++;s[c.verdict.status]++;}
  evidence.roles=summary;evidence.fixtureGatePassed=evidence.cases.every(c=>c.verdict.status==='conforms');
- evidence.nativeNaturalCompletionVerified=false;evidence.passed=true;
+ evidence.nativeNaturalCompletionVerified=false;evidence.captureCompleted=true;
+ // The explicit candidate retest is a strict gate, separate from functional
+ // regression. Capturing outputs must never turn a failed candidate green.
+ assert.equal(evidence.fixtureGatePassed,true,'High-memory reviewer failed frozen quality conformance; no promotion');
+ evidence.passed=true;
 }catch(e){evidence.passed=false;evidence.failure=String(e);evidence.terminal=await page?.locator('#status').innerText({timeout:3000}).catch(()=>null);throw e;}
 finally{
  await mkdir('high-memory-reviewer-evidence',{recursive:true});await writeFile('high-memory-reviewer-evidence/'+engine+'.json',JSON.stringify(evidence,null,2));

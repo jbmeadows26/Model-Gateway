@@ -39,3 +39,25 @@ Exact source commit: 80339677f5c0fad93b3031dee066eea8e621f2ca. [Functional run 4
 - Both preexisting dual-model functional suites passed all 28 checks. The candidate remains unqualified and cannot be promoted.
 
 Corrective experiment: run the identical package in an empty disk-backed browser profile instead of a temporary context, preserve the installer quota preflight and all integrity checks, record real disk capacity and browser storage estimates before and after install, verify failed-install cleanup, and remove the evaluation profile afterward. The temporary-context quota hypothesis is not yet proven. Do not increase reported quotas artificially, seed model cache entries, reduce required headroom, or retry for correctness. If the disk-backed profile still cannot install, stop and reassess the model package/storage architecture rather than repeatedly rerunning the same failure.
+
+## Final TinyLlama disposition — rejected, no promotion
+
+Corrective experiment at exact commit 8ba2f566a563f65a63c1c19117550f670eecaa06, [functional run 47598353227](https://github.com/jbmeadows26/Model-Gateway/actions/runs/47598353227).
+
+| Evidence | Chromium job 145920598313 | WebKit job 145920598151 |
+| --- | --- | --- |
+| Fresh persistent profile | Yes | Yes |
+| Available filesystem bytes | 91,539,570,688 | 88,097,046,528 |
+| Browser quota before install | 10,761,145,473 | 1,048,576,000 |
+| Browser usage before install | 23,727,233 | 22,545,136 |
+| Required bytes incl. 20% headroom | 1,093,788,542 | 1,093,788,542 |
+| Installation | Verified (61 cache entries) | Denied (zero entries, cache removed) |
+| Strict quality results | 0/3 general, 0/6 review | Not reached |
+| External requests during private phase | None observed | None observed |
+| Profile cleanup | Completed | Completed |
+
+Chromium's successful installation after changing to a fresh disk-backed profile is evidence that the candidate can install in that specific environment; it does not prove a universal cause for the earlier quota write failure. WebKit's reported free origin quota (1,026,030,864 bytes) is smaller than the required 1,093,788,542 bytes. This is a verified preflight failure despite available disk capacity. Chromium approved the subtraction implementation as correct, approved an incorrect boundary check, and approved a constant result as a doubling function. The output capture passed but model conformance did not. Exact-output scoring did not separately evaluate semantic content, and natural completion was not verified.
+
+**Decision: reject this exact TinyLlama revision/quantization/generation configuration for independent review; do not expose it as runnable.** Preserve both failed installation and failed quality evidence. No changes to model bytes, quota policies, headroom, generation settings, low-memory runtime, or approved model inventory. Stop repeating the rejected candidate in routine functional regression. The same exact test remains available only through an explicit workflow-dispatch investigation input and now fails strictly if any frozen quality fixture fails, even when every native output is captured. The default functional workflow does not qualify the rejected candidate, and a green default run must never be represented as TinyLlama or independent reviewer acceptance. No claim of a passed quality gate or release approval.
+
+Next qualification requires a materially different candidate/configuration with credible coding ability, distinct lineage, pinned artifact and licensing evidence, sufficient actual storage and memory, separately scored semantic and format correctness, and independently reviewed held-out tests. The known failed 135M and 360M reviewers and blocked DeepSeek strict qualification remain unchanged. Qualified independent review is still a release blocker for that capability.
