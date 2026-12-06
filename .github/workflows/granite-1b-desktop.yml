@@ -1,0 +1,63 @@
+name: Granite 1B desktop independent-family candidate
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/granite-1b-desktop.yml'
+      - 'scripts/build-granite-1b-desktop-candidate.mjs'
+      - 'tests/granite-1b-desktop.browser.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: granite-1b-desktop-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: c410e593e9e4257d90613b3733286e70fe9b72f3
+          path: qualified-model-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build pinned isolated browser shell
+        run: |
+          npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+          cd qualified-model-source
+          test "$(git rev-parse HEAD)" = "c410e593e9e4257d90613b3733286e70fe9b72f3"
+          GATEWAY_LOCAL_CANDIDATE=smollm2 node scripts/build-local-lab.mjs
+          mv .local-lab-build ../acceptance-smollm2
+      - name: Stage pinned model and run actual desktop offline review
+        env:
+          # Playwright Firefox requires HOME owned by the container's root user.
+          HOME: /root
+          GATEWAY_HIGH_MEMORY_EVALUATION: '1'
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+          GATEWAY_TEST_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          node --check scripts/build-granite-1b-desktop-candidate.mjs
+          node --check tests/granite-1b-desktop.browser.mjs
+          node scripts/build-granite-1b-desktop-candidate.mjs
+          node tests/granite-1b-desktop.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: granite-1b-desktop-${{ matrix.engine }}
+          path: granite-1b-desktop-evidence/
+          if-no-files-found: warn
+          retention-days: 7
