@@ -36,3 +36,18 @@ test('Granite 1B desktop reviewer remains rejected and isolated',()=>{
  assert(!w.includes('continue-on-error: true'));
  for(const path of entrypoints)for(const needle of [model,revision,'eg-local-model-v1-granite-1b-desktop'])assert(!read(path).includes(needle),path+' exposes rejected candidate '+needle);
 });
+
+
+test('AMD OLMo 1B desktop reviewer remains rejected and isolated',()=>{
+ const w=read('.github/workflows/olmo-1b-desktop.yml');
+ const b=read('scripts/build-olmo-1b-desktop-candidate.mjs');
+ const t=read('tests/olmo-1b-desktop.browser.mjs');
+ const model='onnx-community/AMD-OLMo-1B-SFT',revision='011b675f1f6ec6e8f96dea341ae0e5f69305d548';
+ assert(disposition.includes(revision)&&disposition.includes('47684057310')&&disposition.includes('0/3 general; 0/6 review'));
+ assert(w.includes("github.event_name == 'workflow_dispatch' && inputs.requalify == true"));
+ assert(w.includes('Rejected AMD OLMo isolation (not model acceptance)'));
+ assert(b.includes('productionApproved:false')&&b.includes('redistributionApproved:false'));
+ assert(t.includes('assert.equal(evidence.fixtureGatePassed,true')&&t.includes('AMD OLMo failed frozen quality conformance; no promotion'));
+ assert(!w.includes('continue-on-error: true'));
+ for(const path of entrypoints)for(const needle of [model,revision,'eg-local-model-v1-olmo-1b-desktop'])assert(!read(path).includes(needle),path+' exposes rejected candidate '+needle);
+});

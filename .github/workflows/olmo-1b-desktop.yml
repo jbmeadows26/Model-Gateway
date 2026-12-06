@@ -1,19 +1,48 @@
 name: AMD OLMo 1B desktop independent-family candidate
 on:
   workflow_dispatch:
+    inputs:
+      requalify:
+        description: "Explicit investigation of rejected AMD OLMo reviewer configuration; strict quality gate remains binding"
+        type: boolean
+        required: true
+        default: false
   pull_request:
     paths:
       - '.github/workflows/olmo-1b-desktop.yml'
       - 'scripts/build-olmo-1b-desktop-candidate.mjs'
       - 'tests/olmo-1b-desktop.browser.mjs'
       - 'tests/private-quality-fixtures.mjs'
+      - 'tests/rejected-candidate-isolation.test.mjs'
+      - 'docs/qa/private-reviewer-disposition.md'
+      - 'scripts/build-vercel-public.mjs'
+      - 'scripts/stage-private-dual-preview.mjs'
+      - 'scripts/build-local-lab.mjs'
+      - 'local-lab/**'
+      - 'site/fact-check/**'
 permissions:
   contents: read
 concurrency:
   group: olmo-1b-desktop-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  quarantine-contract:
+    name: Rejected AMD OLMo isolation (not model acceptance)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/rejected-candidate-isolation.test.mjs
   candidate:
+    # Actual offline execution succeeded; frozen review and general gates failed.
+    # Preserve the strict experiment, not a misleading routine quality pass.
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.requalify == true }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     container:
