@@ -1,6 +1,12 @@
 name: Workspace functional acceptance
 on:
   workflow_dispatch:
+    inputs:
+      evaluate_rejected_high_memory_candidate:
+        description: "Explicit engineering-only TinyLlama retest (known rejected; not a release waiver)"
+        type: boolean
+        required: false
+        default: false
   pull_request:
     paths:
       - 'tests/workspace-functional-acceptance.browser.mjs'
@@ -13,6 +19,8 @@ on:
       - 'tests/private-quality-fixtures.mjs'
       - 'tests/private-reviewer-candidate.browser.mjs'
       - 'scripts/build-private-reviewer-candidate.mjs'
+      - 'scripts/build-private-high-memory-reviewer.mjs'
+      - 'tests/private-high-memory-reviewer.browser.mjs'
       - '.github/workflows/workspace-functional-acceptance.yml'
       - 'local-lab/**'
       - 'scripts/build-local-lab.mjs'
@@ -122,6 +130,19 @@ jobs:
           node --check scripts/build-private-reviewer-candidate.mjs
           node scripts/build-private-reviewer-candidate.mjs
           node tests/private-reviewer-candidate.browser.mjs
+      # Known rejected candidate is outside the runnable release portfolio.
+      # Retain its strict test as an opt-in investigation, not a required
+      # low-memory regression and never a model-quality certification.
+      - name: Retest rejected high-memory TinyLlama candidate (explicit opt-in)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.evaluate_rejected_high_memory_candidate }}
+        env:
+          GATEWAY_HIGH_MEMORY_EVALUATION: '1'
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+          GATEWAY_TEST_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          node --check scripts/build-private-high-memory-reviewer.mjs
+          node scripts/build-private-high-memory-reviewer.mjs
+          node tests/private-high-memory-reviewer.browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -130,5 +151,6 @@ jobs:
             independent-local-evidence/
             private-dual-evidence/
             reviewer-candidate-evidence/
+            high-memory-reviewer-evidence/
           if-no-files-found: warn
           retention-days: 7
