@@ -67,3 +67,22 @@ test('Phi-3 Mini desktop reviewer remains rejected and isolated',()=>{
  assert(!w.includes('continue-on-error: true'));
  for(const path of entrypoints)for(const needle of [model,revision,'eg-local-model-v1-phi3-desktop'])assert(!read(path).includes(needle),path+' exposes rejected candidate '+needle);
 });
+
+
+test('Bonsai 2B strict general configuration remains rejected and isolated',()=>{
+ const w=read('.github/workflows/bonsai2-webgpu.yml');
+ const b=read('scripts/build-bonsai2-webgpu-candidate.mjs');
+ const t=read('tests/bonsai2-webgpu.browser.mjs');
+ const record=read('docs/qa/new-model-commercial-use-preflight.md');
+ const model='prism-ml/Ternary-Bonsai-2-2B-gguf',revision='a6032a5089ac27e96be3a80c7b42d1ad0bd89887';
+ assert(record.includes(revision)&&record.includes('47689683669')&&record.includes('5/6 strict general'));
+ assert(w.includes("github.event_name == 'workflow_dispatch' && inputs.requalify == true"));
+ assert(w.includes('Rejected Bonsai isolation (not model acceptance)'));
+ assert(w.includes('node --test tests/rejected-candidate-isolation.test.mjs'));
+ assert(b.includes('productionApproved:false')&&b.includes('redistributionApproved:false'));
+ assert(t.includes("assert(evidence.fixtureGatePassed,'Bonsai failed strict general conformance; no promotion')"));
+ assert(t.includes("assert(evidence.nativeNaturalCompletionVerified,'Bonsai did not naturally complete every fixture; no promotion')"));
+ assert(t.includes('evidence.cases.length===6')&&t.includes("result.answer.trim()===c.expected"));
+ assert(!w.includes('continue-on-error: true'));
+ for(const path of entrypoints)for(const needle of [model,revision,'eg-bonsai2-isolated-v1-','acceptance-bonsai2','bonsai2-lab'])assert(!read(path).includes(needle),path+' exposes rejected candidate '+needle);
+});

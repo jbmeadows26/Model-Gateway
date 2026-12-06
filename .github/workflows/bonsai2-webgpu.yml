@@ -1,6 +1,12 @@
 name: Bonsai 2 2B isolated WebGPU candidate
 on:
   workflow_dispatch:
+    inputs:
+      requalify:
+        description: "Investigate rejected Bonsai configuration; strict gates remain binding"
+        required: true
+        type: boolean
+        default: false
   pull_request:
     paths:
       - '.github/workflows/bonsai2-webgpu.yml'
@@ -8,13 +14,34 @@ on:
       - 'tests/bonsai2-webgpu.browser.mjs'
       - 'tests/bonsai2-lab/**'
       - 'tests/private-quality-fixtures.mjs'
+      - 'tests/rejected-candidate-isolation.test.mjs'
+      - 'docs/qa/new-model-commercial-use-preflight.md'
+      - 'scripts/build-vercel-public.mjs'
+      - 'scripts/stage-private-dual-preview.mjs'
+      - 'scripts/build-local-lab.mjs'
+      - 'local-lab/**'
+      - 'site/fact-check/**'
 permissions:
   contents: read
 concurrency:
   group: bonsai2-webgpu-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  quarantine-contract:
+    name: Rejected Bonsai isolation (not model acceptance)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/rejected-candidate-isolation.test.mjs
   candidate:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.requalify == true }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     container:
