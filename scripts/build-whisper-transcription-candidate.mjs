@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {cpSync,readFileSync,writeFileSync,existsSync} from 'node:fs';
 import {join} from 'node:path';
 const model='Xenova/whisper-tiny.en',revision='2652e278597dfbdcae0e1fb71608abc7b39a991b';
-const upstream='openai/whisper-tiny.en';
+const upstream='openai/whisper-tiny.en',upstreamRevision='87c7102498dcde7456f24cfd30239ca606ed9063';
+const licenseRevision='79fb389fc764e7c395bd330e9531d9d32ada7049';
 const weights={
  'onnx/encoder_model_quantized.onnx':'8cc3c6f8563d1b3fbd2c5af9f64c2bed8b020bc593c402d1ef53b9f08fbf1b90',
  'onnx/decoder_model_merged_quantized.onnx':'dbb2e063b7fbc41d9803b9698f93ecb035c50cbb3fb87b56cb131e4a5eb99059'
@@ -14,12 +15,26 @@ const base=JSON.parse(readFileSync(join(source,'manifest.json'),'utf8'));
 assert.equal(base.model,'HuggingFaceTB/SmolLM2-135M-Instruct');assert.equal(base.revision,'12fd25f77366fa6b3b4b768ec3050bf629380bac');assert.equal(base.runtime,'3.8.1');
 const get=async url=>{const res=await fetch(url,{signal:AbortSignal.timeout(30000)});assert(res.ok,'Pinned metadata unavailable: '+res.status);return res;};
 const identity=await(await get('https://huggingface.co/api/models/'+model+'/revision/'+revision)).json();
-assert.equal(identity.id,model);assert.equal(identity.sha,revision);assert.equal(identity.cardData?.license,'apache-2.0');
+assert.equal(identity.id,model);assert.equal(identity.sha,revision);
+// The historical card lacks a license field. Require the later explicit publisher
+// declaration AND identical selected artifact identities, not today's UI label.
+const licensed=await(await get('https://huggingface.co/api/models/'+model+'/revision/'+licenseRevision)).json();
+assert.equal(licensed.id,model);assert.equal(licensed.sha,licenseRevision);
+const licenseCard=await(await get('https://huggingface.co/'+model+'/resolve/'+licenseRevision+'/README.md')).text();
+assert(/^license:\s*apache-2\.0\s*$/m.test(licenseCard),'Pinned conversion license missing');
+assert(/^base_model:\s*openai\/whisper-tiny\.en\s*$/m.test(licenseCard),'Pinned conversion lineage missing');
+const original=await(await get('https://huggingface.co/api/models/'+upstream+'/revision/'+upstreamRevision)).json();
+assert.equal(original.id,upstream);assert.equal(original.sha,upstreamRevision);assert.equal(original.cardData?.license,'apache-2.0');
+const licensedTree=await(await get('https://huggingface.co/api/models/'+model+'/tree/'+licenseRevision+'?recursive=true&expand=false')).json();
 const tree=await(await get('https://huggingface.co/api/models/'+model+'/tree/'+revision+'?recursive=true&expand=false')).json();
 const names=['config.json','generation_config.json','preprocessor_config.json','tokenizer.json','tokenizer_config.json','special_tokens_map.json','added_tokens.json','merges.txt','vocab.json','normalizer.json',...Object.keys(weights)];
 const files=names.map(path=>{
  const f=tree.find(x=>x.path===path&&x.type==='file');assert(f,'Missing pinned file '+path);
  const kind=f.lfs?'sha256':'git-sha1',hash=f.lfs?.oid??f.oid;
+ const licensedFile=licensedTree.find(x=>x.path===path&&x.type==='file');
+ assert(licensedFile,'No artifact under explicitly licensed revision: '+path);
+ assert.equal(licensedFile.size,f.size,'Licensed artifact size differs: '+path);
+ assert.equal(licensedFile.lfs?.oid??licensedFile.oid,hash,'Licensed artifact digest differs: '+path);
  assert(Number.isSafeInteger(f.size)&&f.size>0&&f.size<700000000);
  assert((kind==='sha256'?/^[a-f0-9]{64}$/:/^[a-f0-9]{40}$/).test(hash));
  if(weights[path]){assert.equal(kind,'sha256');assert.equal(hash,weights[path]);}
@@ -39,7 +54,7 @@ for(const name of ['lab.mjs','worker.mjs','sw.js','index.html']){
  let content=readFileSync(target,'utf8').replaceAll(base.model,model).replaceAll(base.revision,revision).replaceAll('eg-local-model-v1-smollm2','eg-local-model-v1-whisper-transcription').replaceAll('eg-local-shell-v1','eg-local-shell-v1-whisper-transcription').replaceAll('SmolLM2 135M Instruct','Whisper Tiny English (evaluation)').replaceAll('value="smollm2"','value="whisper-transcription"');
  if(name==='lab.mjs'){
   content=replace(content,'manifest.files.length!==6','manifest.files.length!=='+files.length);
-  content=replace(content,'Apache-2.0 ·','MIT upstream / Apache-2.0 conversion · notice review pending ·');
+  content=replace(content,'Apache-2.0 ·','Apache-2.0 artifact declarations · notice review pending ·');
   content=replace(content,'$("run").onclick=()=>{','const audioInput=document.createElement("input");audioInput.type="file";audioInput.id="audio-file";audioInput.accept="audio/wav";audioInput.setAttribute("aria-label","Choose local WAV audio");$("prompt").before(audioInput);$("prompt").hidden=true;\n$("run").onclick=async()=>{');
   content=replace(content,'const prompt=$("prompt").value.trim();if(busy||!installed||!prompt)return;','const file=audioInput.files?.[0];if(busy||!installed||!file)return;');
   content=replace(content,'current.postMessage({prompt});',[
@@ -66,5 +81,6 @@ for(const name of ['lab.mjs','worker.mjs','sw.js','index.html']){
  writeFileSync(target,content);
 }
 writeFileSync(join(out,'MODEL-CARD.md'),card);
-writeFileSync(join(out,'manifest.json'),JSON.stringify({...base,model,revision,files,upstream,candidate:'whisper-transcription',task:'automatic-speech-recognition',productionApproved:false,redistributionApproved:false,distributionMode:'isolated-evaluation',license:'MIT original weights; Apache-2.0 conversion declaration; exact notice review pending'},null,2));
+writeFileSync(join(out,'LICENSE-DECLARATION-CARD.md'),licenseCard);
+writeFileSync(join(out,'manifest.json'),JSON.stringify({...base,model,revision,files,upstream,upstreamRevision,licenseRevision,candidate:'whisper-transcription',task:'automatic-speech-recognition',productionApproved:false,redistributionApproved:false,distributionMode:'isolated-evaluation',license:'Apache-2.0 HF upstream and matching conversion artifacts; OpenAI original project MIT; notices pending'},null,2));
 console.log(JSON.stringify({model,revision,upstream,files,bytes:files.reduce((n,f)=>n+f.size,0),runtime:base.runtime,productionApproved:false}));

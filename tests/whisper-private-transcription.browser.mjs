@@ -11,9 +11,9 @@ const manifest=JSON.parse(await readFile(resolve(root,'manifest.json'),'utf8'));
 assert.equal(manifest.model,'Xenova/whisper-tiny.en');assert.equal(manifest.revision,'2652e278597dfbdcae0e1fb71608abc7b39a991b');assert.equal(manifest.productionApproved,false);
 const evidence={scope:'isolated-whisper-private-transcription',engine,sha:process.env.GATEWAY_TEST_SHA,model:manifest.model,revision:manifest.revision,physicalDevice:false,productionApproved:false,redistributionApproved:false,qualityCertified:false,outbound:[],cases:[]};
 // Reference and threshold frozen before model execution; expected transcript is never sent to browser.
-const fixture={url:'https://huggingface.co/datasets/Xenova/transformers.js-docs/resolve/c1af7d205d87256680f6a9f26a8ba76d0d2d428b/jfk.wav',sha256:'aa81c2552465568567e670f3823117e633900d16bd6202346a72f3c8464c74c8',reference:'And so my fellow Americans ask not what your country can do for you ask what you can do for your country',maxWER:0.2};
+const fixture={url:'https://huggingface.co/datasets/Xenova/transformers.js-docs/resolve/47434bbc0cc31505529ab99fd92112b67df3e38e/jfk.wav',sha256:'aa81c2552465568567e670f3823117e633900d16bd6202346a72f3c8464c74c8',reference:'And so my fellow Americans ask not what your country can do for you ask what you can do for your country',maxWER:0.2};
 const res=await fetch(fixture.url,{signal:AbortSignal.timeout(30000)});assert(res.ok,'Pinned audio unavailable');
-const audio=Buffer.from(await res.arrayBuffer());assert(audio.length<5000000);assert.equal(createHash('sha256').update(audio).digest('hex'),fixture.sha256);
+const audio=Buffer.from(await res.arrayBuffer());assert.equal(audio.length,1940478);assert.equal(createHash('sha256').update(audio).digest('hex'),fixture.sha256);
 evidence.fixture={source:fixture.url,sha256:fixture.sha256,maxWER:fixture.maxWER,scope:'one public speech recording; not broad ASR accuracy certification'};
 function tokens(s){return s.toLowerCase().replace(/[^a-z0-9\s]/g,' ').trim().split(/\s+/).filter(Boolean);}
 function wer(reference,actual){
