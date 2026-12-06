@@ -1,6 +1,7 @@
 import {chromium,webkit} from 'playwright';
 import {createServer} from 'node:http';
-import {readFile,stat,mkdir,writeFile} from 'node:fs/promises';
+import {readFile,stat,mkdir,writeFile,mkdtemp,rm,statfs} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
 import {resolve,extname,sep} from 'node:path';
 import assert from 'node:assert/strict';
 import {qualityCases,assessQualityCase} from './private-quality-fixtures.mjs';
@@ -24,10 +25,25 @@ const server=createServer(async(req,res)=>{
  }catch{res.writeHead(404).end();}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
-let browser,page,privatePhase=false;
+let context,page,profile,privatePhase=false;
+async function snapshotStorage(){
+ if(!page)return null;
+ return page.evaluate(async()=>{
+  const estimate=await navigator.storage?.estimate?.();
+  const persisted=await navigator.storage?.persisted?.();
+  const names=await caches.keys();
+  const cacheName='eg-local-model-v1-reviewer-tinyllama';
+  const entries=names.includes(cacheName)?(await (await caches.open(cacheName)).keys()).length:0;
+  return {estimate:estimate?{usage:estimate.usage??null,quota:estimate.quota??null}:null,persisted:persisted??null,modelCacheExists:names.includes(cacheName),modelCacheEntries:entries};
+ });
+}
 try{
- browser=await (engine==='webkit'?webkit:chromium).launch();
- const context=await browser.newContext({viewport:{width:1280,height:900}});
+ // Use a fresh disk-backed profile with normal browser-managed quotas.
+ // No quota overrides, synthetic estimates, permission grants or model seeding.
+ profile=await mkdtemp(resolve(tmpdir(),'eg-reviewer-profile-'));
+ const disk=await statfs(profile);
+ evidence.storage={profileMode:'fresh-persistent-context',disk:{availableBytes:disk.bavail*disk.bsize,totalBytes:disk.blocks*disk.bsize},requiredModelBytes:evidence.modelBytes,requiredWithHeadroomBytes:Math.ceil(evidence.modelBytes*1.2)};
+ context=await (engine==='webkit'?webkit:chromium).launchPersistentContext(profile,{viewport:{width:1280,height:900}});
  context.on('request',r=>{if(privatePhase&&!r.url().startsWith(origin+'/')&&!r.url().startsWith('blob:'))evidence.outbound.push(r.url().split('?')[0]);});
  await context.route('**/*',r=>{const url=r.request().url();if(url.startsWith(origin+'/'))return r.continue();if(!privatePhase&&/(^|\.)hf\.co$|(^|\.)huggingface\.co$/.test(new URL(url).hostname))return r.continue();return r.abort();});
  await context.addInitScript(()=>{
@@ -39,13 +55,21 @@ try{
    return Reflect.apply(post,this,[data,...args]);
   };
  });
- page=await context.newPage();await page.goto(origin+'/local-lab/');
+ page=context.pages()[0]??await context.newPage();await page.goto(origin+'/local-lab/');
  evidence.reportedBrowserMemory=await page.evaluate(()=>navigator.deviceMemory??null);
  await page.getByText('Ready to download.',{exact:true}).waitFor({timeout:120000});
  assert(await page.locator('#install').isDisabled());
+ evidence.storage.beforeInstall=await snapshotStorage();
+ assert.equal(evidence.storage.beforeInstall.modelCacheEntries,0,'Fresh profile must not contain preinstalled weights');
  await page.locator('#consent').check();await page.locator('#install').click();
  await page.waitForFunction(()=>document.querySelector('#cancel')?.disabled&&!document.querySelector('#install')?.disabled||document.querySelector('#status')?.textContent==='Download verified. Ready for local execution.',null,{timeout:300000,polling:100});
  evidence.installation=await page.locator('#status').innerText();
+ evidence.storage.afterInstall=await snapshotStorage();
+ if(evidence.installation!=='Download verified. Ready for local execution.'){
+  // Fail honestly; verify rollback instead of retrying a permanent quota error.
+  assert.equal(evidence.storage.afterInstall.modelCacheEntries,0,'Failed install left model chunks');
+  assert(await page.locator('#run').isDisabled(),'Failed install left execution enabled');
+ }
  assert.equal(evidence.installation,'Download verified. Ready for local execution.');
  privatePhase=true;await context.setOffline(true);
  const frozen=qualityCases.filter(c=>c.role!=='coding').map(c=>({...c,partition:'previous-baseline'}));
@@ -79,5 +103,13 @@ try{
 finally{
  await mkdir('high-memory-reviewer-evidence',{recursive:true});await writeFile('high-memory-reviewer-evidence/'+engine+'.json',JSON.stringify(evidence,null,2));
  await page?.screenshot({path:'high-memory-reviewer-evidence/'+engine+'.png',timeout:5000}).catch(()=>{});
- console.log(JSON.stringify(evidence));await browser?.close();server.close();
+ try{
+  if(evidence.storage&&page)evidence.storage.final=await snapshotStorage().catch(()=>null);
+  await context?.close();
+ }finally{
+  if(profile)await rm(profile,{recursive:true,force:true,maxRetries:3});
+  evidence.profileCleanupCompleted=true;
+  await writeFile('high-memory-reviewer-evidence/'+engine+'.json',JSON.stringify(evidence,null,2));
+  console.log(JSON.stringify(evidence));server.close();
+ }
 }
