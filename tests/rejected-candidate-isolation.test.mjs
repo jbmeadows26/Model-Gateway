@@ -51,3 +51,19 @@ test('AMD OLMo 1B desktop reviewer remains rejected and isolated',()=>{
  assert(!w.includes('continue-on-error: true'));
  for(const path of entrypoints)for(const needle of [model,revision,'eg-local-model-v1-olmo-1b-desktop'])assert(!read(path).includes(needle),path+' exposes rejected candidate '+needle);
 });
+
+
+test('Phi-3 Mini desktop reviewer remains rejected and isolated',()=>{
+ const w=read('.github/workflows/phi3-desktop.yml');
+ const b=read('scripts/build-phi3-desktop-candidate.mjs');
+ const t=read('tests/phi3-desktop.browser.mjs');
+ const model='onnx-community/Phi-3-mini-4k-instruct-ONNX',revision='bad8b0b465dd9ba636cb5a3acc45a8e95a840b5e';
+ assert(disposition.includes(revision)&&disposition.includes('47687161693')&&disposition.includes('3/3 general; 4/6 review'));
+ assert(w.includes("github.event_name == 'workflow_dispatch' && inputs.requalify == true"));
+ assert(w.includes('Rejected Phi-3 isolation (not model acceptance)'));
+ assert(w.includes('node --test tests/rejected-candidate-isolation.test.mjs'));
+ assert(b.includes('productionApproved:false')&&b.includes('redistributionApproved:false'));
+ assert(t.includes('assert.equal(evidence.fixtureGatePassed,true')&&t.includes('Phi-3 Mini failed frozen quality conformance; no promotion'));
+ assert(!w.includes('continue-on-error: true'));
+ for(const path of entrypoints)for(const needle of [model,revision,'eg-local-model-v1-phi3-desktop'])assert(!read(path).includes(needle),path+' exposes rejected candidate '+needle);
+});
