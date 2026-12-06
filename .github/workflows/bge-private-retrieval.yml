@@ -44,6 +44,8 @@ jobs:
           mv .local-lab-build ../acceptance-smollm2
       - name: Stage pinned model and run actual offline retrieval
         env:
+          # Playwright Firefox requires HOME owned by the container's root user.
+          HOME: /root
           LOCAL_QA_ENGINE: ${{ matrix.engine }}
           GATEWAY_TEST_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
