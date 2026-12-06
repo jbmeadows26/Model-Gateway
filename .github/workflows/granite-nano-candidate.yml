@@ -1,16 +1,46 @@
 name: Granite Nano independent-family candidate
 on:
   workflow_dispatch:
+    inputs:
+      requalify:
+        description: "Explicit requalification of rejected configuration; strict quality gate remains binding"
+        type: boolean
+        required: true
+        default: false
   pull_request:
     paths:
       - '.github/workflows/granite-nano-candidate.yml'
+      - 'tests/rejected-candidate-isolation.test.mjs'
+      - 'docs/qa/private-reviewer-disposition.md'
+      - 'scripts/build-vercel-public.mjs'
+      - 'scripts/stage-private-dual-preview.mjs'
+      - 'scripts/build-local-lab.mjs'
+      - 'local-lab/**'
+      - 'site/fact-check/**'
 permissions:
   contents: read
 concurrency:
   group: granite-nano-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  quarantine-contract:
+    name: Rejected candidate isolation contract (not model acceptance)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify rejection evidence and candidate isolation
+        run: node --test tests/rejected-candidate-isolation.test.mjs
   candidate:
+    # Preserve strict tests but do not repeatedly execute a known rejected configuration.
+    # A skipped experiment never establishes model acceptance.
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.requalify == true }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     container:

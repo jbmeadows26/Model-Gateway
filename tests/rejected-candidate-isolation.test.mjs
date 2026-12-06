@@ -1,0 +1,24 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const candidates=[
+ {workflow:'qwen3-compact-candidate.yml',model:'onnx-community/Qwen3-0.6B-ONNX',revision:'558750086ed49d78cb701ed6fa85af33fd16453f',cache:'eg-local-model-v1-qwen3-compact',failure:'Compact model failed frozen quality gate',run:'47608845662'},
+ {workflow:'granite-nano-candidate.yml',model:'onnx-community/granite-4.0-350m-ONNX-web',revision:'62fc8f345c8aed0e1a28f856dc7e79b4cdb55cae',cache:'eg-local-model-v1-granite-nano',failure:'Granite failed frozen quality gate',run:'47608845716'}
+];
+const disposition=read('docs/qa/private-reviewer-disposition.md');
+const entrypoints=['scripts/build-vercel-public.mjs','scripts/stage-private-dual-preview.mjs','scripts/build-local-lab.mjs','local-lab/lab.mjs','local-lab/worker.mjs','site/fact-check/app.mjs'];
+for(const c of candidates){
+ test(c.model+' remains rejected and isolated from existing local build entrypoints',()=>{
+  const w=read('.github/workflows/'+c.workflow);
+  assert.ok(disposition.includes(c.revision)&&disposition.includes(c.run));
+  assert.ok(w.includes("github.event_name == 'workflow_dispatch' && inputs.requalify == true"));
+  assert.ok(w.includes('productionApproved:false')&&w.includes('redistributionApproved:false'));
+  assert.ok(w.includes('assert.equal(evidence.fixtureGatePassed,true')&&w.includes(c.failure));
+  assert.ok(!w.includes('continue-on-error: true'),'Strict evaluation must not be converted to advisory success');
+  for(const path of entrypoints){
+   const src=read(path);
+   for(const needle of [c.model,c.revision,c.cache])assert.ok(!src.includes(needle),path+' exposes rejected candidate '+needle);
+  }
+ });
+}
