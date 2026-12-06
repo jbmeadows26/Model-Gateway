@@ -84,3 +84,32 @@ Publisher [OLMo GGUF artifact list](https://huggingface.co/allenai/OLMo-2-0425-1
 The directories include free trials, credits, free consumer chat, evaluation-only APIs, and paid aggregators. None of those facts establishes commercial multi-tenant API entitlement or hard zero-spend enforcement. No additional hosted model is approved by this screen. Preserve existing provider holds. Any new hosted candidate needs exact current terms, approved downstream usage, privacy review, account-specific entitlement and fail-closed zero-cost checks.
 
 Keep Gemma 4 E2B as the primary LiteRT path; evaluate Ministral in the same separately isolated runtime path. OLMo is an additional independent-family candidate for the already-planned GGUF work. Promotion remains contingent on genuine runtime and frozen/held-out reviewer quality acceptance, not just license, artifact metadata or successful output capture. No deployment or spending authorized.
+
+
+## Consolidated owner follow-up screening — compact browser models and higher-memory edge
+
+Evaluation only. Upstream declarations do not clear conversion/runtime dependencies or qualify quality. No new runnable models, deployment or spending. Existing candidate queue and rejected-model dispositions remain intact.
+
+| Candidate | Evidence and proposed scope | Priority |
+| --- | --- | --- |
+| [IBM Granite 4.0 350M](https://huggingface.co/ibm-granite/granite-4.0-350m) | Apache-2.0 declared; [IBM browser demo model configuration](https://huggingface.co/spaces/ibm-granite/Granite-4.0-Nano-WebGPU/blob/1fa002bb7065f1c5052ed1b9bfb5da5e6a8c2fe7/src/constants/models.ts) lists ONNX Web conversion. Independent family; test external-data/GGUF compatibility and genuine review quality. | P0 |
+| [IBM Granite 4.0 1B](https://huggingface.co/ibm-granite/granite-4.0-1b) | Apache-2.0 declared; same browser runtime investigation, more capable candidate subject to actual tests. | P0 |
+| [Qwen3 0.6B](https://huggingface.co/Qwen/Qwen3-0.6B) | Apache-2.0 upstream; [single ONNX artifact at 5587500](https://huggingface.co/onnx-community/Qwen3-0.6B-ONNX/tree/558750086ed49d78cb701ed6fa85af33fd16453f/onnx) lists 618 MB quantized graph. Size fits existing per-file ceiling in principle; exact bytes, conversion license, full package, tokenizer/template and runtime remain unverified. Not independent of Qwen Coder. | P0 |
+| [Microsoft Phi-3 Mini ONNX Web](https://huggingface.co/microsoft/Phi-3-mini-4k-instruct-onnx-web) | Existing MIT candidate elevated, not new count. Publisher browser-specific conversion; separate multi-GB/external-data WebGPU path required. | P0 |
+| [Florence-2-base-ft ONNX](https://huggingface.co/onnx-community/Florence-2-base-ft) | MIT declared, Transformers.js multi-graph vision/OCR specialist. Verify original and conversion licenses, selected graph hashes, offline image processing and grounded OCR/coordinate fixtures. Not a general reviewer. | P0 specialist |
+| [Ministral 3 8B Instruct 2512 GGUF](https://huggingface.co/mistralai/Ministral-3-8B-Instruct-2512-GGUF) | Publisher Apache-2.0 GGUF with documented llama.cpp path. Higher-memory local candidate only, independent of Qwen. Browser support unverified. | P1 |
+| [OpenAI gpt-oss-20b](https://huggingface.co/openai/gpt-oss-20b) | Apache-2.0 declared. Publisher reports native MXFP4 execution within 16 GB memory. Local workstation candidate, not phone baseline or evidence of browser support. No hosted entitlement inferred. | P1 |
+| [IBM Granite 4.0 Micro](https://huggingface.co/ibm-granite/granite-4.0-micro), [Qwen3 1.7B](https://huggingface.co/Qwen/Qwen3-1.7B) | Additional compact text leads; exact selected package and runtime qualification pending. Qwen lineage not independent. | P1 discovery |
+| [SmolVLM 256M](https://huggingface.co/HuggingFaceTB/SmolVLM-256M-Instruct), [MiniCPM-V 4.6](https://huggingface.co/openbmb/MiniCPM-V-4.6), [MiniCPM-V 4.7 1B](https://huggingface.co/openbmb/MiniCPM-V-4.7-1B) | Vision leads; verify exact upstream/conversion license, graph/projector support and actual device footprint before enabling. Do not count Qwen-derived variants as independent reviewers. | P1 discovery |
+
+### Exclusions and holds
+
+- Liquid LFM Open, PLaMo Translate, Meta Llama, revenue/MAU-capped Stability, LTX, Kimi, modified Mistral licenses and territorial restrictions remain conditional; not approved under unrestricted preference. Review exact terms before any exception.
+- Falcon is not a family-wide Apache-2.0 clearance: compact Falcon3/H1 custom terms need separate review. H2O Danube3 and NVIDIA Nemotron/Cosmos require exact terms and hardware review. No automatic approval.
+- Baidu Unlimited-SVG, video/world models, robotics models, and MCU-specific tools are specialist discovery only, not release-critical language models. Low active parameter count does not establish total weight footprint.
+- DeepSeek flagship, Qwen large MoE and GLM flagship checkpoints are not phone-class simply because active parameters are small. Large checkpoints require exact model and device-specific qualification. Existing DeepSeek distilled failure remains binding. Do not infer hosted API access from weight licenses; no new hosted approvals.
+- llama.cpp/wllama, LiteRT-LM, ONNX Runtime Web and native runtimes each need pinned builds and transitive notice review. Native apps such as Ollama, llamafile and MLX are optional local paths, not evidence of browser operation. Full LLMs are not realistic on typical microcontrollers.
+
+### Execution order
+
+Preserve the lightweight 700,000,000-byte per-artifact bound and 20% storage headroom. First investigate Qwen3 0.6B single-file feasibility and Granite 350M/1B independent family; continue Gemma 4 E2B, Ministral 3B, OLMo and Bonsai paths in parallel as separately scoped adapters. Phi-3 browser package provides another higher-memory review path. Florence-2 is a separate specialist test, not a replacement for reviewer qualification. gpt-oss-20b and Ministral 8B are optional higher-resource local paths, not required for mobile users. Require exact artifact pins and digest verification, dependency/notice compliance, real worker output, independent semantic and format scoring, natural completion, cancellation, rollback, resource and offline tests; no synthetic success, retries for correctness, or production exposure before acceptance.
