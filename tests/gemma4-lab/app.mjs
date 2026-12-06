@@ -1,31 +1,57 @@
 import {Engine,Backend,SamplerType,loadLiteRtLm} from '@litert-lm/core';
 const status=document.querySelector('#status'),manifest=await(await fetch('/manifest.json')).json();
-const cacheName='eg-gemma4-e2b-v1-'+manifest.revision;
+const modelName='eg-gemma4-e2b-'+manifest.revision+'.litertlm';
 const digest=async buffer=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buffer)),v=>v.toString(16).padStart(2,'0')).join('');
 async function verify(buffer,c){if(buffer.byteLength!==c.bytes||await digest(buffer)!==c.sha256)throw Error('Model chunk integrity mismatch: '+c.path);return buffer;}
+async function modelDirectory(){return navigator.storage.getDirectory();}
+async function verifyFile(file){
+ if(file.size!==manifest.bytes)throw Error('Model file size mismatch');
+ let verifiedBytes=0,index=0;
+ for(const c of manifest.chunks){await verify(await file.slice(verifiedBytes,verifiedBytes+c.bytes).arrayBuffer(),c);verifiedBytes+=c.bytes;index++;}
+ if(verifiedBytes!==manifest.bytes||index!==manifest.chunks.length)throw Error('Incomplete model verification');
+ return {verifiedBytes,chunkCount:index};
+}
 async function install(){
  const estimate=await navigator.storage.estimate();if(!Number.isFinite(estimate.quota)||estimate.quota-estimate.usage<Math.ceil((manifest.bytes+manifest.runtimeBytes)*1.2))throw Error('Insufficient desktop storage headroom');
- await caches.delete(cacheName);const cache=await caches.open(cacheName);
- try{for(const c of manifest.chunks){const r=await fetch(c.path,{cache:'no-store'});if(!r.ok)throw Error('Chunk download failed');const bytes=await verify(await r.arrayBuffer(),c);await cache.put(c.path,new Response(bytes));}await cache.put('/complete',new Response(manifest.digest));status.textContent='Verified installation';}catch(e){await caches.delete(cacheName);throw e;}
+ const dir=await modelDirectory();await dir.removeEntry(modelName).catch(e=>{if(e.name!=='NotFoundError')throw e;});
+ let writer;
+ try{
+  const handle=await dir.getFileHandle(modelName,{create:true});writer=await handle.createWritable({keepExistingData:false});
+  let offset=0;
+  for(const c of manifest.chunks){const r=await fetch(c.path,{cache:'no-store'});if(!r.ok)throw Error('Chunk download failed');const bytes=await verify(await r.arrayBuffer(),c);await writer.write({type:'write',position:offset,data:bytes});offset+=bytes.byteLength;}
+  if(offset!==manifest.bytes)throw Error('Incomplete model write');
+  await writer.close();writer=null;
+  await verifyFile(await handle.getFile());
+  status.textContent='Verified installation';
+ }catch(e){if(writer)await writer.abort().catch(()=>{});await dir.removeEntry(modelName).catch(()=>{});throw e;}
 }
 document.querySelector('#install').onclick=()=>{status.textContent='Installing';install().catch(e=>status.textContent='Failed: '+e.message);};
-let engine=null;
+let engine=null,verifiedModel=null;
 globalThis.lab={
+ async verifyInstalled(){
+  if(engine)throw Error('Engine already initialized');
+  verifiedModel=null;
+  const file=await(await(await modelDirectory()).getFileHandle(modelName)).getFile();
+  const verification=await verifyFile(file);
+  verifiedModel=file;
+  return {...verification,storage:'OPFS',size:file.size};
+ },
  async load(){
   if(!navigator.gpu)throw Error('WebGPU unavailable');
-  const cache=await caches.open(cacheName);if(await(await cache.match('/complete'))?.text()!==manifest.digest)throw Error('Incomplete verified model');
-  let index=0,verifiedBytes=0;
-  const stream=new ReadableStream({async pull(controller){try{if(index===manifest.chunks.length){if(verifiedBytes!==manifest.bytes)throw Error('Model size mismatch');controller.close();return;}const c=manifest.chunks[index++],r=await cache.match(c.path);if(!r)throw Error('Missing model chunk');const buffer=await verify(await r.arrayBuffer(),c);verifiedBytes+=buffer.byteLength;controller.enqueue(new Uint8Array(buffer));}catch(e){controller.error(e);}}});
-  await loadLiteRtLm(new URL('/wasm/',location.origin).href);
-  engine=await Engine.create({model:stream,backend:Backend.GPU,mainExecutorSettings:{maxNumTokens:512}});
-  if(verifiedBytes!==manifest.bytes)throw Error('Incomplete model stream consumption');
-  return {verifiedBytes,backend:engine.settings.backend,chunkCount:index,runtime:manifest.version};
+  if(!verifiedModel)throw Error('No fully verified local model');
+  if(Backend.GPU_ARTISAN===undefined)throw Error('GPU_ARTISAN backend unavailable');
+  try{
+   await loadLiteRtLm(new URL('/wasm/',location.origin).href);
+   engine=await Engine.create({model:verifiedModel,backend:Backend.GPU_ARTISAN,benchmarkEnabled:true,mainExecutorSettings:{maxNumTokens:512}});
+   if(engine.settings.backend!==Backend.GPU_ARTISAN)throw Error('Unexpected resolved backend: '+engine.settings.backend);
+   return {backend:engine.settings.backend,backendName:'GPU_ARTISAN',runtime:manifest.version,storage:'OPFS random-access File'};
+  }catch(e){await engine?.delete();engine=null;throw e;}finally{verifiedModel=null;}
  },
  async run(prompt){
   if(!engine||typeof prompt!=='string'||!prompt.trim()||prompt.length>1000)throw Error('Invalid prompt or model unavailable');
   const chat=await engine.createConversation({preface:{extra_context:{enable_thinking:false}},sessionConfig:{maxOutputTokens:48,samplerParams:{type:SamplerType.TOP_K,k:1,temperature:1,seed:42}}});
-  try{const start=performance.now();const r=await chat.sendMessage(prompt);const answer=r.content.filter(x=>x.type==='text').map(x=>x.text).join('');if(!answer.trim())throw Error('Missing native output');return {answer,elapsedMs:performance.now()-start,benchmark:await chat.getBenchmarkInfo()};}finally{await chat.delete();}
+  try{const start=performance.now();const r=await chat.sendMessage(prompt);const answer=typeof r.content==='string'?r.content:r.content?.filter(x=>x.type==='text').map(x=>x.text).join('');if(typeof answer!=='string'||!answer.trim())throw Error('Missing native output');return {answer,elapsedMs:performance.now()-start,benchmark:await chat.getBenchmarkInfo()};}finally{await chat.delete();}
  },
- async dispose(){await engine?.delete();engine=null;}
+ async dispose(){await engine?.delete();engine=null;verifiedModel=null;}
 };
 await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;status.textContent='Ready';
