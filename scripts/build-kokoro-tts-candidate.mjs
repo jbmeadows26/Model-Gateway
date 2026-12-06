@@ -66,6 +66,9 @@ for(const name of ['lab.mjs','worker.mjs','sw.js','index.html']){
   ].join('\n'));
   content=replace(content,'busy=true;controls();$("answer").textContent="";status("Loading local model…");','busy=true;controls();clearSpeech();$("answer").textContent="";status("Loading local model…");');
   content=replace(content,'$("answer").textContent=e.data.answer;status("Local response received; quality not certified.");','try{$("answer").textContent=e.data.answer;showSpeech(e.data.answer);status("Local speech ready; quality not certified.");}catch(error){clearSpeech();status(error.message);finish(true);return;}');
+  // Expected input rejection is not a failed runtime. Preserve the already-loaded
+  // offline module worker; real integrity and inference faults remain fatal.
+  content=replace(content,'finish(e.data.type!=="result");','finish(e.data.type!=="result"&&e.data.inputRejected!==true);');
   content=replace(content,'status("Model removed.");','clearSpeech();status("Model removed.");');
   content=replace(content,'status("Local execution cancelled.");','clearSpeech();status("Local execution cancelled.");');
  }
@@ -85,7 +88,9 @@ for(const name of ['lab.mjs','worker.mjs','sw.js','index.html']){
    'const lexicon=parseDictionary(new TextDecoder().decode(dictionaryBytes));',
    'const tokenizerResponse=await env.customCache.match(new URL("'+model+'/tokenizer.json",env.localModelPath).href);',
    'if(!tokenizerResponse)throw Error("Verified tokenizer missing.");',
-   'const {phones,tokens}=toTokens(data.prompt,lexicon,(await tokenizerResponse.json()).model.vocab);',
+   'const vocab=(await tokenizerResponse.json()).model.vocab;',
+   'let converted;try{converted=toTokens(data.prompt,lexicon,vocab);}catch(error){self.postMessage({type:"error",inputRejected:true,message:String(error.message||error).slice(0,240)});return;}',
+   'const {phones,tokens}=converted;',
    'const voiceURL=new URL("'+model+'/voices/af_heart.bin",env.localModelPath).href;',
    'const voiceResponse=await env.customCache.match(voiceURL);',
    'if(!voiceResponse)throw Error("Verified voice missing.");',
@@ -101,7 +106,12 @@ for(const name of ['lab.mjs','worker.mjs','sw.js','index.html']){
    'let binary="";for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));',
    'const answer=JSON.stringify({sampleRate:24000,samples:samples.length,pcm16:btoa(binary),phonemes:phones,tokenCount:tokens.length});'
   ];
-  content=content.slice(0,start)+lines.join('\n  ')+'\n  '+content.slice(end);
+  // Complete dictionary/token validation before loading the acoustic ONNX model.
+  const validationEnd=lines.findIndex(line=>line.startsWith('const voiceURL='));
+  assert(validationEnd>0);
+  const loadStart=content.indexOf('  self.postMessage({type:"progress",message:"Initializing private CPU/WASM model…"});');
+  assert(loadStart>=0&&loadStart<start,'Pinned runtime initialization drift');
+  content=content.slice(0,loadStart)+'  '+lines.slice(0,validationEnd).join('\n  ')+'\n'+content.slice(loadStart,start)+lines.slice(validationEnd).join('\n  ')+'\n  '+content.slice(end);
  }
  writeFileSync(target,content);
 }

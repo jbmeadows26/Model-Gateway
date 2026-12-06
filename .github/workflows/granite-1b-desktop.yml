@@ -1,18 +1,41 @@
 name: Granite 1B desktop independent-family candidate
 on:
   workflow_dispatch:
+    inputs:
+      requalify:
+        description: "Explicit investigation of rejected Granite 1B reviewer; strict quality gate remains binding"
+        type: boolean
+        required: true
+        default: false
   pull_request:
     paths:
       - '.github/workflows/granite-1b-desktop.yml'
       - 'scripts/build-granite-1b-desktop-candidate.mjs'
       - 'tests/granite-1b-desktop.browser.mjs'
+      - 'tests/rejected-candidate-isolation.test.mjs'
+      - 'docs/qa/private-reviewer-disposition.md'
 permissions:
   contents: read
 concurrency:
   group: granite-1b-desktop-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  quarantine-contract:
+    name: Rejected Granite 1B isolation (not model acceptance)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/rejected-candidate-isolation.test.mjs
   candidate:
+    # Real execution succeeded but review quality failed. Preserve the strict experiment.
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.requalify == true }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     container:

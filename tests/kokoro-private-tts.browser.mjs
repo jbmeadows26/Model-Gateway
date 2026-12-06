@@ -32,7 +32,8 @@ try{
  context.on('request',r=>{if(privatePhase&&!r.url().startsWith(origin+'/')&&!r.url().startsWith('blob:'))evidence.outbound.push(r.url().split('?')[0]);});
  await context.route('**/*',r=>{const url=r.request().url();if(url.startsWith(origin+'/'))return r.continue();if(!privatePhase&&/(^|\.)hf\.co$|(^|\.)huggingface\.co$/.test(new URL(url).hostname))return r.continue();return r.abort();});
  await context.addInitScript(()=>{
-  window.__runs=[];const post=Worker.prototype.postMessage;
+  window.__runs=[];window.__terminatedWorkers=0;const post=Worker.prototype.postMessage,terminate=Worker.prototype.terminate;
+  Worker.prototype.terminate=function(...args){window.__terminatedWorkers++;return Reflect.apply(terminate,this,args);};
   Worker.prototype.postMessage=function(data,...args){
    if(typeof data?.prompt==='string'){const run={prompt:data.prompt};window.__runs.push(run);const observer=e=>{if(['result','error'].includes(e.data?.type)){run.terminal=e.data;this.removeEventListener('message',observer);}};this.addEventListener('message',observer);}
    return Reflect.apply(post,this,[data,...args]);
@@ -71,12 +72,32 @@ try{
  }
  assert.notEqual(evidence.cases[0].sha256,evidence.cases[1].sha256,'Distinct text inputs must change native waveform');
  assert(evidence.cases[1].samples>evidence.cases[0].samples,'Longer text fixture must produce longer waveform');
+ const terminatedBefore=await page.evaluate(()=>window.__terminatedWorkers);
+ evidence.rejections=[];
  for(const input of ['zqxvzz','123']){
+  const start=await page.evaluate(()=>window.__runs.length);
   await page.locator('#prompt').fill(input);await page.locator('#run').click();
   await page.waitForFunction(()=>!document.querySelector('#run').disabled&&document.querySelector('#cancel').disabled,null,{timeout:180000});
   assert.match(await page.locator('#status').innerText(),/Unsupported pronunciation|Unsupported text/);
+  const runs=await page.evaluate(n=>window.__runs.slice(n),start);
+  assert.equal(runs.length,1);assert.equal(runs[0].prompt,input);
+  assert.equal(runs[0].terminal?.type,'error');assert.equal(runs[0].terminal?.inputRejected,true);
+  assert.match(runs[0].terminal.message,/Unsupported pronunciation|Unsupported text/);
+  assert.equal(await page.evaluate(()=>window.__terminatedWorkers),terminatedBefore,'Expected input rejection must not tear down the private worker');
   assert(await page.locator('#speech-player').isHidden());assert(await page.locator('#speech-download').isHidden());
+  evidence.rejections.push({input,message:runs[0].terminal.message,workerPreserved:true});
  }evidence.invalidTextRejected=true;
+ // Real offline synthesis must recover after both rejections, not just show an enabled button.
+ const recoveryStart=await page.evaluate(()=>window.__runs.length);
+ await page.locator('#prompt').fill(cases[0].text);await page.locator('#run').click();
+ await page.waitForFunction(()=>!document.querySelector('#run').disabled&&document.querySelector('#cancel').disabled,null,{timeout:180000});
+ const recovery=await page.evaluate(n=>window.__runs.slice(n),recoveryStart);
+ assert.equal(recovery.length,1);assert.equal(recovery[0].terminal?.type,'result',recovery[0].terminal?.message);
+ const recovered=JSON.parse(recovery[0].terminal.answer);
+ assert.equal(createHash('sha256').update(Buffer.from(recovered.pcm16,'base64')).digest('hex'),evidence.cases[0].sha256);
+ assert.equal(await page.evaluate(()=>window.__terminatedWorkers),terminatedBefore);
+ assert(await page.locator('#speech-player').isVisible());assert(await page.locator('#speech-download').isVisible());
+ evidence.recoveredAfterInvalidText=true;
  assert.deepEqual(evidence.outbound,[]);
  assert(evidence.cases.every(c=>c.correct),'Frozen text-to-speech fixture failed');
  evidence.fixtureGatePassed=true;evidence.passed=true;

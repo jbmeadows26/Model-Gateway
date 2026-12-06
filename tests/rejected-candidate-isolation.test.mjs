@@ -22,3 +22,17 @@ for(const c of candidates){
   }
  });
 }
+
+
+test('Granite 1B desktop reviewer remains rejected and isolated',()=>{
+ const w=read('.github/workflows/granite-1b-desktop.yml');
+ const b=read('scripts/build-granite-1b-desktop-candidate.mjs');
+ const t=read('tests/granite-1b-desktop.browser.mjs');
+ const model='onnx-community/granite-4.0-1b-ONNX-web',revision='bfae914fa7af57f5937006bbb105cdb16c02219b';
+ assert(disposition.includes(revision)&&disposition.includes('47629275411')&&disposition.includes('4/6'));
+ assert(w.includes("github.event_name == 'workflow_dispatch' && inputs.requalify == true"));
+ assert(b.includes('productionApproved:false')&&b.includes('redistributionApproved:false'));
+ assert(t.includes('assert.equal(evidence.fixtureGatePassed,true')&&t.includes('Granite 1B failed frozen quality conformance; no promotion'));
+ assert(!w.includes('continue-on-error: true'));
+ for(const path of entrypoints)for(const needle of [model,revision,'eg-local-model-v1-granite-1b-desktop'])assert(!read(path).includes(needle),path+' exposes rejected candidate '+needle);
+});
