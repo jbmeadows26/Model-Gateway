@@ -14,3 +14,16 @@ Evidence:
 Both engines reproduced the same responses. The 360M candidate produced incorrect yes/no decisions on five of six review cases, and a correct lowercase/mixed-case response on the sixth that failed the exact requested format. These are engineering-authored strict conformance cases, not a comprehensive semantic benchmark. No native natural-completion or physical-device certification is established. Passing the capture job only means the evidence was collected, not that the reviewer passed. Qwen Coder's three coding cases do not establish independent review capability.
 
 Promotion requires a different qualified model with exact pinned artifacts, documented license and independent model lineage from the developer model; frozen evaluation cases including false approvals and false rejections; separately assessed semantic correctness and instruction conformance; native completion evidence; physical-device resource testing; human approval. Do not relax existing failed fixtures, retry for correctness or promote the 360M candidate based on successful inference. No hosted fallback or additional spend.
+
+## Alternate-family preflight — December 5, 2026
+
+The current private runtime uses a strict per-artifact limit below 700,000,000 bytes and one quantized ONNX model file. Do not relax these limits without dedicated resource and integrity qualification.
+
+| Candidate and pinned ONNX revision | Artifact finding | Disposition |
+| --- | --- | --- |
+| [TinyLlama 1.1B](https://huggingface.co/Xenova/TinyLlama-1.1B-Chat-v1.0/tree/051fa7637a9043acf3ac9fdb8a5270cf22b071f5/onnx) | 910 MB q4; 714 MB q4f16 | Exceeds current per-artifact bound |
+| [Llama 3.2 1B Instruct](https://huggingface.co/onnx-community/Llama-3.2-1B-Instruct-ONNX/tree/c5b77c42b9a13105f54d55be507e1a65b5b8149b/onnx) | 1.66 GB q4; 1.07 GB q4f16 | Exceeds bound; Meta license review required |
+| [Gemma 3 1B IT](https://huggingface.co/onnx-community/gemma-3-1b-it-ONNX/tree/a7fa005d133fd9fc99e78b812f450742ad37426d/onnx) | q4 external data 859 MB; q4f16 external data 763 MB | Exceeds bound; external-data and Gemma license review required |
+| [LFM2-700M](https://huggingface.co/onnx-community/LFM2-700M-ONNX/tree/a8b19aef3942a9893da6b1e4b6e9a627921ed53d/onnx) | q4 graph plus 559 MB external-data file | Size plausible, but external-data verification and pinned runtime compatibility need work; LFM license review required. Upstream LFM2 card advises against programming-intensive tasks. Not an approved reviewer. |
+
+These are metadata preflight observations, not native candidate execution results. No new candidate is promoted. The next reviewer qualification path is a separately scoped high-memory or compatible external-data runtime with verified artifact integrity, license clearance and a fresh independent benchmark. Continue existing offline workspace functional work independently while this blocker remains open. Zero paid inference or production activation.

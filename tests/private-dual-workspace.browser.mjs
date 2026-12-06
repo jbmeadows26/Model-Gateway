@@ -7,12 +7,28 @@ import {assessFixture} from '../scripts/private-routing-policy.mjs';
 import {qualityCases,assessQualityCase,summarizeQuality} from './private-quality-fixtures.mjs';
 const root=resolve('private-dual-preview'),engine=process.env.LOCAL_QA_ENGINE==='webkit'?'webkit':'chromium';
 const evidence={engine,sha:process.env.GATEWAY_TEST_SHA,scope:'isolated-unified-workspace-preview',physicalDevice:false,qualityVerified:false,checks:[],reports:[],requests:[]};
-let controlledHTTPRequests=0;
+let controlledHTTPRequests=0,denyNetwork=false;
+const deniedNetworkRequests=[];
+const maintenancePaths=new Set(['/local-lab/sw.js','/local-coder/sw.js','/private-dual-offline-sw.js']);
+// Service-Worker is a browser-controlled request header, not an application
+// capability or URL-based exception. Every offline request is still denied.
+function isDeniedMaintenance(r){
+ return r.method==='GET'&&maintenancePaths.has(r.path)&&r.queryPresent===false&&r.serviceWorker==='script'&&r.status===503;
+}
+assert(isDeniedMaintenance({method:'GET',path:'/local-lab/sw.js',queryPresent:false,serviceWorker:'script',status:503}));
+for(const override of [{method:'POST'},{path:'/api/infer'},{queryPresent:true},{serviceWorker:null},{status:200}]){
+ assert(!isDeniedMaintenance({method:'GET',path:'/local-lab/sw.js',queryPresent:false,serviceWorker:'script',status:503,...override}));
+}
 const permanentHTTPRequests={forbidden:0,integrity:0};
 const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.wasm':'application/wasm','.svg':'image/svg+xml'};
 const server=createServer(async(req,res)=>{
  try{
   const u=new URL(req.url,'http://localhost');
+  if(denyNetwork){
+   deniedNetworkRequests.push({method:req.method,path:u.pathname,queryPresent:u.search!=='',serviceWorker:req.headers['service-worker']??null,status:503});
+   // Never return a script, model, shell asset or API response while offline.
+   res.writeHead(503,{'Cache-Control':'no-store','Content-Length':0}).end();return;
+  }
   if(req.method==='GET'&&u.pathname==='/__qa/controlled-install-fault'){
    controlledHTTPRequests++;
    res.writeHead(503,{'Content-Type':'text/plain','Cache-Control':'no-store'}).end('Controlled transient download failure');
@@ -386,6 +402,44 @@ try{
  assert.equal(evidence.qualityAudit.summary.releaseAuthorized,false);
  assert.equal(Object.values(evidence.qualityAudit.summary.counts).reduce((a,b)=>a+b,0),qualityCases.length);
  record('frozen-output-quality-audit-captured-without-claiming-certification');
+ // Offline means a fresh workspace reload, not only a previously opened tab.
+ await page.waitForFunction(()=>navigator.serviceWorker?.controller?.scriptURL.endsWith('/private-dual-offline-sw.js'),null,{timeout:120000});
+ const shell=await page.evaluate(async()=>{
+  const names=(await caches.keys()).filter(n=>n.startsWith('eg-private-dual-shell-'));
+  if(names.length!==1)throw Error('Expected one current dual workspace shell cache');
+  const cache=await caches.open(names[0]);return {name:names[0],keys:(await cache.keys()).map(r=>new URL(r.url).pathname+new URL(r.url).search).sort()};
+ });
+ assert.deepEqual(shell.keys,['/workspace','/style.css?v=elephant-14','/app.mjs?v=elephant-marketing-entry-1','/engine.mjs','/orchestrator.mjs','/private-dual-workspace.mjs','/private-routing-policy.mjs','/private-dual-config.mjs'].sort());
+ const offlineRequestsStart=deniedNetworkRequests.length;
+ evidence.offlineWorkspace={shell,networkDisabled:true};
+ try{
+  denyNetwork=true;await context.setOffline(true);
+  await page.reload({waitUntil:'domcontentloaded',timeout:60000});
+  await page.locator('#private-dual-run').waitFor({timeout:60000});
+  assert.equal(await page.evaluate(()=>navigator.onLine),false);
+  assert(await page.locator('#export').isDisabled(),'Reload must not restore stale private output');
+  const offline=await execute('compare','Name one color.',[modelA,modelB],{expectedKind:'compare'});
+  assert.equal(offline.report.modelResponses.length,2);
+  evidence.offlineWorkspace.responses=offline.report.modelResponses.map(r=>({model:r.model,revision:r.revision,answer:r.answer}));
+  // Keep the original comparison intact, including any refusal. Independently
+  // verify each model on an in-scope task to distinguish execution from utility.
+  const offlineGeneral=await execute('general','Name one color.',[modelA],{expectedKind:'general'});
+  const offlineCoding=await execute('coding','Write a short JavaScript add function.',[modelB],{expectedKind:'coding'});
+  evidence.offlineWorkspace.roleFixtures={general:assessFixture('one-color',offlineGeneral.runs[0].terminal.answer),coding:assessFixture('add-function',offlineCoding.runs[0].terminal.answer)};
+  assert(evidence.offlineWorkspace.roleFixtures.general.passed&&evidence.offlineWorkspace.roleFixtures.coding.passed,'Offline role-specific baseline fixture failed');
+  assert.deepEqual(outbound,[]);
+  evidence.offlineWorkspace.deniedRequests=deniedNetworkRequests.slice(offlineRequestsStart);
+  evidence.offlineWorkspace.deniedMaintenanceRequests=evidence.offlineWorkspace.deniedRequests.filter(isDeniedMaintenance);
+  evidence.offlineWorkspace.unexpectedRequests=evidence.offlineWorkspace.deniedRequests.filter(r=>!isDeniedMaintenance(r));
+  assert.deepEqual(evidence.offlineWorkspace.unexpectedRequests,[],'Offline application attempted a network request beyond denied browser service-worker script checks');
+  record('fresh-offline-workspace-reload-and-two-native-models');
+  record('offline-role-specific-baseline-quality-fixtures');
+ }finally{
+  evidence.offlineWorkspace.deniedRequests=deniedNetworkRequests.slice(offlineRequestsStart);
+  evidence.offlineWorkspace.deniedMaintenanceRequests=evidence.offlineWorkspace.deniedRequests.filter(isDeniedMaintenance);
+  evidence.offlineWorkspace.unexpectedRequests=evidence.offlineWorkspace.deniedRequests.filter(r=>!isDeniedMaintenance(r));
+  await context.setOffline(false);denyNetwork=false;
+ }
  await tabs[1].locator('#remove').click();await tabs[1].getByText('Model removed.',{exact:true}).waitFor();
  const before=await page.evaluate(()=>window.__runs.length);
  await page.locator('#private-dual-kind').selectOption('engineering');await page.locator('#prompt').fill('Write a JavaScript function to add two numbers.');await page.locator('#private-dual-run').click();
