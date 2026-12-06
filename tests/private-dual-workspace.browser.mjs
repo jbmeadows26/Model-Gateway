@@ -1,6 +1,7 @@
 import {chromium,webkit} from 'playwright';
 import {createServer} from 'node:http';
-import {readFile,stat,mkdir,writeFile} from 'node:fs/promises';
+import {readFile,stat,mkdir,writeFile,mkdtemp,rm,statfs} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
 import {resolve,extname,sep} from 'node:path';
 import assert from 'node:assert/strict';
 import {assessFixture} from '../scripts/private-routing-policy.mjs';
@@ -61,7 +62,7 @@ const server=createServer(async(req,res)=>{
  }catch{res.writeHead(404).end();}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
-let browser,page,privatePhase=false;const outbound=[],workerURLs=[];
+let browser,context,page,profile,privatePhase=false;const outbound=[],workerURLs=[];
 function retryEligible(entry){
     const integrityOrStorage=/integrity|storage|quota|artifact|unexpected|unsupported|manifest|permission|denied/i.test(entry.status||'');
     const permanentHTTP=entry.network.some(n=>[400,401,403,404,410,451].includes(n.status));
@@ -71,8 +72,17 @@ function retryEligible(entry){
     return !integrityOrStorage&&!permanentHTTP&&(transientHTTP||transientFetch||cancelledDownload);
 }
 try{
- browser=await (engine==='webkit'?webkit:chromium).launch();
- const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+ const options={viewport:{width:390,height:844},isMobile:true,hasTouch:true};
+ if(engine==='chromium'){
+  // Fresh disk-backed profile with normal browser quotas and no preseeded data.
+  profile=await mkdtemp(resolve(tmpdir(),'eg-dual-workspace-'));
+  const disk=await statfs(profile);
+  evidence.storage={profileMode:'fresh-persistent-context',availableDiskBytes:disk.bavail*disk.bsize,totalDiskBytes:disk.blocks*disk.bsize};
+  context=await chromium.launchPersistentContext(profile,options);
+ }else{
+  browser=await webkit.launch();context=await browser.newContext(options);
+  evidence.storage={profileMode:'fresh-temporary-context'};
+ }
  context.on('request',r=>{if(privatePhase&&!r.url().startsWith(origin+'/')&&!r.url().startsWith('blob:'))outbound.push(r.url().split('?')[0]);});
  await context.route('**/*',r=>{const u=r.request().url();if(u.startsWith(origin+'/'))return r.continue();if(!privatePhase&&/(^|\.)hf\.co$|(^|\.)huggingface\.co$/.test(new URL(u).hostname))return r.continue();return r.abort();});
  await context.addInitScript(()=>{
@@ -98,6 +108,12 @@ try{
   try{
    await lab.goto(origin+path);
    await lab.getByText('Ready to download.',{exact:true}).waitFor({timeout:120000});
+   if(path==='/local-lab/'){
+    evidence.storage.beforeInstall=await lab.evaluate(async()=>({estimate:await navigator.storage.estimate(),cacheNames:await caches.keys()}));
+    // Initialization can open an empty model cache. Require zero actual cached entries.
+    const entries=await lab.evaluate(async()=>{let n=0;for(const name of await caches.keys())if(name.startsWith('eg-local-model-v1-'))n+=(await (await caches.open(name)).keys()).length;return n;});
+    assert.equal(entries,0,'Fresh context must not contain preinstalled model artifacts');
+   }
    await lab.locator('#consent').check();
    const success='Download verified. Ready for local execution.';
    const cacheName=path==='/local-lab/'?'eg-local-model-v1-smollm2':'eg-local-model-v1-qwen-coder';
@@ -325,7 +341,13 @@ try{
   const path=c.manifest.runtimeFiles.find(x=>x.endsWith('ort-wasm-simd-threaded.jsep.wasm'));if(!path)throw Error('Missing runtime manifest WASM entry');
   const cache=await caches.open(c.shell),url=new URL(c.scope+path,location.origin).href;
   const response=await cache.match(url);if(!response)throw Error('Missing cached WASM before fault injection');
-  window.__reviewerFault={cache:c.shell,url,response};if(!await cache.delete(url))throw Error('Could not remove WASM');
+  // Do not hold a cache-backed Response across deletion and restoration.
+   const bytes=await response.arrayBuffer(),headers=[...response.headers.entries()];
+   const sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+   const before=await navigator.storage.estimate();
+   window.__reviewerFault={cache:c.shell,url,bytes,headers,sha256,before};
+   if(!await cache.delete(url))throw Error('Could not remove WASM');
+   if(await cache.match(url))throw Error('Runtime fault was not installed');
  });
  try{
   await page.locator('#private-dual-kind').selectOption('engineering');await page.locator('#private-dual-parallel').setChecked(false);await page.locator('#prompt').fill(faultTask);await page.locator('#private-dual-run').click();
@@ -349,7 +371,22 @@ try{
   assert.match(diagnostic.stages[1].attempts[0].reason,/Cached ONNX WASM missing/);
   evidence.runtimeFault={runs,diagnostic};record('native-reviewer-failure-blocks-correction-and-withholds-candidate');
  }finally{
-  await page.evaluate(async()=>{const {cache,url,response}=window.__reviewerFault;await (await caches.open(cache)).put(url,response);delete window.__reviewerFault;});
+  evidence.runtimeFaultStorage=await page.evaluate(async()=>{
+    const {cache,url,bytes,headers,sha256,before}=window.__reviewerFault;
+    const c=await caches.open(cache),beforeRestore=await navigator.storage.estimate();
+    try{
+     await c.put(url,new Response(bytes,{headers}));
+     const restored=await c.match(url);if(!restored)throw Error('Runtime restoration missing');
+     const actual=await restored.arrayBuffer();
+     const restoredDigest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',actual)),b=>b.toString(16).padStart(2,'0')).join('');
+     if(actual.byteLength!==bytes.byteLength||restoredDigest!==sha256)throw Error('Restored WASM integrity mismatch');
+     return {before,beforeRestore,afterRestore:await navigator.storage.estimate(),bytes:bytes.byteLength,sha256,restoredDigest,restored:true};
+    }catch(error){
+     return {before,beforeRestore,afterRestore:await navigator.storage.estimate(),bytes:bytes.byteLength,sha256,restored:false,error:String(error)};
+    }finally{delete window.__reviewerFault;}
+   });
+   assert.equal(evidence.runtimeFaultStorage.restored,true,JSON.stringify(evidence.runtimeFaultStorage));
+   assert.equal(evidence.runtimeFaultStorage.sha256,evidence.runtimeFaultStorage.restoredDigest);
  }
  const recovered=await execute('auto',faultTask,[modelB,modelA,modelB],{expectedKind:'engineering'});
  assert.equal(recovered.report.candidate,recovered.runs[2].terminal.answer);
@@ -450,4 +487,18 @@ try{
  assert.deepEqual(outbound,[]);assert(!evidence.requests.slice(baseline).some(r=>r.method!=='GET'||r.path.includes('/infer')));record('no-hosted-inference-or-external-request');
  evidence.passed=true;
 }catch(e){evidence.passed=false;evidence.failure=String(e);evidence.terminal=await page?.locator('#private-dual-status').innerText({timeout:3000}).catch(()=>null);throw e;}
-finally{await mkdir('private-dual-evidence',{recursive:true});await writeFile('private-dual-evidence/'+engine+'.json',JSON.stringify({...evidence,outbound,workerURLs},null,2));await page?.screenshot({path:'private-dual-evidence/'+engine+'.png',timeout:5000}).catch(()=>{});console.log(JSON.stringify({...evidence,outbound,workerURLs}));await browser?.close();server.close();}
+finally{
+ await mkdir('private-dual-evidence',{recursive:true});
+ await page?.screenshot({path:'private-dual-evidence/'+engine+'.png',timeout:5000}).catch(()=>{});
+ try{
+  if(page&&evidence.storage)evidence.storage.final=await page.evaluate(()=>navigator.storage.estimate()).catch(()=>null);
+  await context?.close();await browser?.close();
+ }finally{
+  try{
+   if(profile){await rm(profile,{recursive:true,force:true,maxRetries:3});evidence.storage.profileCleanupCompleted=true;}
+  }finally{
+   await writeFile('private-dual-evidence/'+engine+'.json',JSON.stringify({...evidence,outbound,workerURLs},null,2));
+   console.log(JSON.stringify({...evidence,outbound,workerURLs}));server.close();
+  }
+ }
+}
