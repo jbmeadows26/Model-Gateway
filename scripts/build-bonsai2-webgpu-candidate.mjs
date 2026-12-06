@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {createWriteStream} from 'node:fs';
+import {mkdir,readFile,writeFile,stat} from 'node:fs/promises';
+import {Readable,Transform} from 'node:stream';
+import {pipeline} from 'node:stream/promises';
+import ts from 'typescript';
+const out='acceptance-bonsai2';
+const engineRevision='471fdf7fbf60ad1aaab410e6233c98c273251b95';
+const engineBlob='d908f83d4e9812cebba183aed5854e8ced1342d5';
+const model='prism-ml/Ternary-Bonsai-2-2B-gguf',revision='a6032a5089ac27e96be3a80c7b42d1ad0bd89887';
+const file='Ternary-Bonsai-2-2B-PTQ1_0.gguf',digest='36061ad406df8a4903a6db005be350c50fabfaf717f9ef0acf4b76adcd9929fa';
+const get=async(url,ms=60000)=>{const r=await fetch(url,{signal:AbortSignal.timeout(ms)});assert(r.ok,url+' '+r.status);return r;};
+const base='https://huggingface.co/'+model+'/resolve/'+revision+'/';
+const engineBase='https://raw.githubusercontent.com/PrismML-Eng/Talk/'+engineRevision+'/';
+const metadata=await(await get('https://huggingface.co/api/models/'+model+'/revision/'+revision)).json();
+assert.equal(metadata.id,model);assert.equal(metadata.sha,revision);assert.equal(metadata.cardData?.license,'apache-2.0');
+const tree=await(await get('https://huggingface.co/api/models/'+model+'/tree/'+revision+'?recursive=true&expand=false')).json();
+const artifact=tree.find(x=>x.path===file&&x.type==='file');assert(artifact);assert.equal(artifact.lfs?.oid,digest);
+assert(Number.isSafeInteger(artifact.size)&&artifact.size>0&&artifact.size<700000000);
+await mkdir(out);
+const source=Buffer.from(await(await get(engineBase+'kernels.ts')).arrayBuffer());
+assert.equal(createHash('sha1').update('blob '+source.length+'\0').update(source).digest('hex'),engineBlob);
+for(const [prefix,url] of [['model',base],['engine',engineBase]]){
+ const license=await(await get(url+'LICENSE')).text();assert(license.includes('Apache License')&&license.includes('Version 2.0'));
+ await writeFile(out+'/'+prefix+'-LICENSE.txt',license);
+ const notice=await(await get(url+(prefix==='model'?'NOTICE.txt':'NOTICE'))).text();assert(notice.trim());await writeFile(out+'/'+prefix+'-NOTICE.txt',notice);
+}
+const compiled=ts.transpileModule(source.toString('utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022},reportDiagnostics:true});
+assert(!compiled.diagnostics?.some(x=>x.category===ts.DiagnosticCategory.Error),'Engine transpile failed');
+await writeFile(out+'/engine.mjs',compiled.outputText);
+const hash=createHash('sha256');let count=0;
+const res=await get(base+file,600000);
+await pipeline(Readable.fromWeb(res.body),new Transform({transform(chunk,enc,cb){count+=chunk.length;if(count>artifact.size)return cb(Error('Artifact overrun'));hash.update(chunk);cb(null,chunk);}}),createWriteStream(out+'/model.gguf',{flags:'wx'}));
+assert.equal(count,artifact.size);assert.equal(hash.digest('hex'),digest);assert.equal((await stat(out+'/model.gguf')).size,artifact.size);
+await writeFile(out+'/manifest.json',JSON.stringify({model,revision,file,digest,bytes:artifact.size,engineRevision,engineBlob,productionApproved:false,redistributionApproved:false,independentReview:false},null,2));
+for(const name of ['index.html','app.mjs','sw.js'])await writeFile(out+'/'+name,await readFile('tests/bonsai2-lab/'+name));
+console.log('Pinned Bonsai weights and engine verified; actual browser qualification pending.');
