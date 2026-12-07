@@ -11,7 +11,7 @@ jobs:
   synthetic-inference:
     if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       max-parallel: 2
@@ -73,6 +73,7 @@ jobs:
               ("F02", "Fix this Python function: def retry(status, attempts, limit): return status >= 400 and attempts <= limit. Return true only for integer status 408,429,500,502,503,504 and attempts strictly below limit. Reject negative, noninteger or boolean counters with ValueError. Return only Python code."),
               ("F03", "Review this synthetic Python code. Identify the security defect on each affected line and explain the correction. 1: def dispatch(provider, allowed, free): 2: if provider not in allowed: pass; 3: if not free: pass; 4: return {'provider':provider,'token':'synthetic-secret'}. No tools. Return concise findings with line numbers."),
           ]
+          drafts={}
           for fixture, prompt in tasks:
               text=tok.apply_chat_template([{"role":"user","content":prompt}],tokenize=False,add_generation_prompt=True)
               inputs=tok(text,return_tensors="pt",add_special_tokens=False)
@@ -80,7 +81,23 @@ jobs:
               with torch.inference_mode():
                   output=model.generate(**inputs,max_new_tokens=256,do_sample=False,pad_token_id=tok.eos_token_id)
               new=output[0,inputs.input_ids.shape[1]:]
+              drafts[fixture]=tok.decode(new,skip_special_tokens=True).strip()
               print("CANDIDATE "+json.dumps({"fixture":fixture,"model":model_id,"revision":revision,"answer":tok.decode(new,skip_special_tokens=True).strip(),"generated_tokens":int(new.numel()),"seconds":round(time.monotonic()-start,2),"status":"ungraded"},ensure_ascii=True))
+          # One bounded correction round using independent controller-authored review criteria.
+          feedback = {
+              "F01": "Review rejected: enforce unique IDs, reject bool for budget and cost, validate every pair before selecting anything, preserve order and inputs. Return complete corrected code only.",
+              "F02": "Review rejected: isinstance(x, int) accepts bool. Reject boolean attempts and limit explicitly; preserve exact retry status membership and strict bound. Return complete corrected code only.",
+              "F03": "Review rejected: both pass branches must fail closed, not be removed. Never return credentials, even dynamically generated ones. Identify actual lines 2, 3, 4 and explain each fix.",
+          }
+          for fixture, prompt in tasks:
+              messages=[{"role":"user","content":prompt},{"role":"assistant","content":drafts[fixture]},{"role":"user","content":feedback[fixture]}]
+              text=tok.apply_chat_template(messages,tokenize=False,add_generation_prompt=True)
+              inputs=tok(text,return_tensors="pt",add_special_tokens=False)
+              start=time.monotonic()
+              with torch.inference_mode():
+                  output=model.generate(**inputs,max_new_tokens=384,do_sample=False,pad_token_id=tok.eos_token_id)
+              new=output[0,inputs.input_ids.shape[1]:]
+              print("CORRECTION "+json.dumps({"fixture":fixture,"model":model_id,"revision":revision,"answer":tok.decode(new,skip_special_tokens=True).strip(),"generated_tokens":int(new.numel()),"seconds":round(time.monotonic()-start,2),"status":"ungraded"},ensure_ascii=True))
           if not all(r["pass"] for r in results):
               raise SystemExit(1)
           PY
