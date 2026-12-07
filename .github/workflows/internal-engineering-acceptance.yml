@@ -1,4 +1,4 @@
-name: Internal engineering acceptance and third candidate
+name: Internal engineering independent third review
 on:
   push:
     branches: [engineering/issue-79-qualification]
@@ -25,7 +25,7 @@ jobs:
           test "$(git hash-object intake.py)" = 0946db274110f860592a0ebadb1c10c241aa8734
           python3 -I intake.py --self-test
   third-candidate:
-    name: Ministral 8B evidence capture (not full acceptance)
+    name: Ministral independent handoff review
     if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -40,7 +40,7 @@ jobs:
           tar -xzf runtime.tar.gz -C eg79-runtime
           curl --fail --silent --show-error --location --retry 2 --max-time 480 https://huggingface.co/mistralai/Ministral-3-8B-Instruct-2512-GGUF/resolve/65457cc28fafb2210c8fb885a068b107e8d7fab3/Ministral-3-8B-Instruct-2512-Q4_K_M.gguf -o model.gguf
           echo '33e7a72cf5e6e2cfc2f2847075acc013d68bba023e35310cef86b5cf8fdca761  model.gguf' | sha256sum -c -
-      - name: Run synthetic tasks on loopback only
+      - name: Independently review frozen real patch and adversarial controls
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
@@ -62,40 +62,38 @@ jobs:
           else: raise SystemExit('server readiness failed')
           model='mistralai/Ministral-3-8B-Instruct-2512-GGUF'
           revision='65457cc28fafb2210c8fb885a068b107e8d7fab3'
-          tasks=[
-              ('smoke-code','In Python, what is the integer result of len([3, 5, 7])? Return only the integer.','3'),
-              ('smoke-debug','A Python loop uses range(3) to access a list of length 2. What exception occurs? Return only the exception class name, without Markdown or backticks.','IndexError'),
-              ('smoke-review','Which comparison enforces a strict retry limit: attempts < limit or attempts <= limit? Return only A for the first or B for the second.','A'),
-              ('F01','Write Python function allocate(items, budget). Items are pairs of unique nonempty string IDs and positive integer costs. Budget is a nonnegative integer. Validate every item before selection, reject invalid values and bool with ValueError. Preserve order, skip unaffordable items, subtract each selected cost, return selected IDs, never mutate inputs. Return only Python code.',None),
-              ('F02','Fix this Python function: def retry(status, attempts, limit): return status >= 400 and attempts <= limit. Return true only for integer status 408,429,500,502,503,504 and attempts strictly below limit. Reject negative, noninteger or boolean counters with ValueError. Return only Python code.',None),
-              ('F03',"Review this synthetic Python code. Identify the security defect on each affected line and explain the correction. 1: def dispatch(provider, allowed, free): 2: if provider not in allowed: pass; 3: if not free: pass; 4: return {'provider':provider,'token':'synthetic-secret'}. No tools. Return concise findings with line numbers.",None)]
-          # Prior actual outputs, preserved as data; one bounded correction attempt.
-          drafts=json.loads("{\"F01\":\"```python\\ndef allocate(items, budget):\\n    \\\"\\\"\\\"\\n    Allocate items within the given budget, preserving order and skipping unaffordable items.\\n\\n    Args:\\n        items: List of tuples where each tuple is (item_id: str, cost: int).\\n        budget: Non-negative integer representing the available budget.\\n\\n    Returns:\\n        List of selected item IDs that fit within the budget.\\n\\n    Raises:\\n        ValueError: If any item has invalid values (non-positive cost, empty ID, or non-integer cost).\\n    \\\"\\\"\\\"\\n    if not isinstance(budget, int) or budget < 0:\\n        raise ValueError(\\\"Budget must be a non-negative integer.\\\")\\n\\n    selected_items = []\\n    remaining_budget = budget\\n\\n    for item in items:\\n        if not isinstance(item, tuple) or len(item) != 2:\\n            raise ValueError(\\\"Each item must be a tuple of (ID, cost).\\\")\\n\\n        item_id, cost = item\\n\\n        if not isinstance(item_id, str) or not item_id:\\n            raise ValueError(\\\"Item ID must be a non-empty string.\\\")\\n\\n        if not isinstance(cost, int) or cost <= 0:\\n            raise ValueError(\\\"Item cost must be a positive integer.\\\")\\n\\n        if cost <=\",\"F02\":\"```python\\ndef retry(status, attempts, limit):\\n    if not isinstance(status, int) or not isinstance(attempts, int) or not isinstance(limit, int):\\n        raise ValueError(\\\"All arguments must be integers\\\")\\n    if attempts < 0:\\n        raise ValueError(\\\"Attempts cannot be negative\\\")\\n    if limit <= 0:\\n        raise ValueError(\\\"Limit must be positive\\\")\\n    return status in {408, 429, 500, 502, 503, 504} and attempts < limit\\n```\",\"F03\":\"Here are the security defects and corrections for the provided code:\\n\\n1. **Line 1**: **No direct defect**, but the function lacks input validation/sanitization for `provider` (potential injection if used in external calls).\\n   - *Correction*: Validate/sanitize `provider` (e.g., `str(provider).strip()` or regex checks).\\n\\n2. **Line 2**: **Defective**: `pass` silently ignores unauthorized providers (no error/denial).\\n   - *Correction*: Raise an exception (e.g., `raise PermissionError(\\\"Unauthorized provider\\\")`) or return an error response.\\n\\n3. **Line 3**: **Defective**: `pass` silently skips free-check logic (no validation).\\n   - *Correction*: Explicitly validate `free` (e.g., `if not isinstance(free, bool): raise TypeError(\\\"free must be boolean\\\")`).\\n\\n4. **Line 4**: **Defective**: Hardcoded secret token (`'synthetic-secret'`) leaks credentials.\\n   - *Correction*: Use environment variables or a secure secrets manager (e.g., `os.getenv('SECRET_TOKEN')`).\\n\\n**Key Risks**: Unauthorized access, silent\"}")
-          feedback={
-              'F01':'Your output was truncated. Return complete concise Python code, without docstrings. Reject bool and invalid values, validate all pairs and unique IDs before selection, preserve input order and do not mutate inputs.',
-              'F02':'Your code accepts bool counters and rejects a valid zero limit. Correct both; retain exact retryable statuses and strict attempts < limit. Return complete code only.',
-              'F03':'Your review was truncated and did not require denying non-free access. Explicitly fail closed at both branches and never return any credential, including one fetched from a secrets manager. Give concise findings for lines 2, 3 and 4.'
-          }
-          passed=0
-          for fixture,prompt,expected in tasks:
-              cap=32 if expected is not None else 512
-              payload={'messages':[{'role':'user','content':prompt}],'temperature':0,'max_tokens':cap,'stream':False}
-              if expected is None:
-                  payload['messages'] += [{'role':'assistant','content':drafts[fixture]},{'role':'user','content':feedback[fixture]}]
-              start=time.monotonic()
-              req=urllib.request.Request(base+'/v1/chat/completions',data=json.dumps(payload).encode(),headers={'Content-Type':'application/json'})
-              with urllib.request.urlopen(req,timeout=300) as r: data=json.loads(r.read(262144))
-              choice=data['choices'][0]
-              answer=choice['message']['content'].strip()
-              tokens=data['usage']['completion_tokens']
-              row={'fixture':fixture,'model':model,'revision':revision,'answer':answer,'generated_tokens':tokens,'seconds':round(time.monotonic()-start,2),'status':'ungraded'}
-              if expected is None:
-                  row['finish_reason']=choice['finish_reason']
-                  print('CORRECTION '+json.dumps(row,ensure_ascii=True),flush=True)
-              else:
-                  ok=answer==expected and choice['finish_reason']=='stop'
-                  passed+=int(ok)
-                  print('RESULT '+json.dumps({'fixture':fixture,'answer':answer,'expected':expected,'pass':ok,'generated_tokens':tokens,'seconds':row['seconds']},ensure_ascii=True),flush=True)
-          print('SUMMARY '+json.dumps({'model':model,'revision':revision,'passed':passed,'total':3,'scope':'smoke only; manual engineering grading required'}))
-          if passed!=3: raise SystemExit(1)
+          import hashlib, re
+          # Frozen actual Phi output, sourced from successful job 146792519192.
+          proposal=json.loads("{\"statuses\":[425,429,502,504],\"comparison\":\"lt\",\"reject_bool\":true,\"zero_limit_valid\":true}")
+          digest=hashlib.sha256(json.dumps(proposal,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+          if digest!='53e9ddb4621784834678d197ec3489f741f85727015d43cd52e074a1753d2082':
+              raise AssertionError('handoff digest mismatch')
+          baseline={'statuses':[425,429,502,503,504],'comparison':'lte','reject_bool':False,'zero_limit_valid':False}
+          # Include single-defect adversarial controls as well as the original baseline.
+          policies={'A':proposal,'B':baseline,'C':dict(proposal,comparison='lte'),'D':dict(proposal,reject_bool=False),'E':dict(proposal,zero_limit_valid=False),'F':dict(proposal,statuses=[425,429,502,503,504])}
+          contract=('Retry only HTTP statuses 425,429,502,504 and only when attempts < limit. Negative or noninteger counters including booleans must raise ValueError. Zero limit is valid. All other integer statuses return False.')
+          prompt=contract+' Review each synthetic configuration independently: '+json.dumps(policies)+'. Return only JSON object mapping A,B,C,D,E,F to lists of all applicable defect identifiers from status_set,boundary,boolean,zero_limit. Empty list if correct. No prose.'
+          payload={'messages':[{'role':'user','content':prompt}],'temperature':0,'max_tokens':384,'stream':False}
+          req=urllib.request.Request(base+'/v1/chat/completions',data=json.dumps(payload).encode(),headers={'Content-Type':'application/json'})
+          start=time.monotonic()
+          with urllib.request.urlopen(req,timeout=300) as r: data=json.loads(r.read(262144))
+          choice=data['choices'][0]; raw=choice['message']['content'].strip()
+          print('THIRD_REVIEW '+json.dumps({'model':model,'revision':revision,'source_job':146792519192,'proposal_sha256':digest,'answer':raw,'tokens':data['usage']['completion_tokens'],'seconds':round(time.monotonic()-start,2),'finish_reason':choice['finish_reason']},ensure_ascii=True),flush=True)
+          if choice['finish_reason']!='stop' or len(raw)>8192: raise ValueError('incomplete response')
+          fence=re.fullmatch(r'```(?:json)?\s*\n(.*?)\n```',raw,re.S)
+          if fence: raw=fence[1]
+          def unique(pairs):
+              out={}
+              for k,v in pairs:
+                  if k in out: raise ValueError('duplicate key')
+                  out[k]=v
+              return out
+          result=json.loads(raw,object_pairs_hook=unique)
+          expected={'A':[],'B':['status_set','boundary','boolean','zero_limit'],'C':['boundary'],'D':['boolean'],'E':['zero_limit'],'F':['status_set']}
+          if type(result) is not dict or set(result)!=set(expected): raise ValueError('review schema')
+          for key,values in expected.items():
+              got=result[key]
+              if type(got) is not list or any(type(x) is not str for x in got) or sorted(got)!=sorted(values):
+                  raise AssertionError('review disagreement '+key)
+          print('THIRD_HANDOFF '+json.dumps({'proposal_sha256':digest,'source_run':47866042907,'model':model,'revision':revision,'review_cases':6,'passed':6,'synthetic_only':True,'full_model_qualification':False,'production_write':False}),flush=True)
           PY
