@@ -42,9 +42,10 @@ globalThis.lab={
   if(Backend.GPU===undefined)throw Error('GPU backend unavailable');
   try{
    await loadLiteRtLm(new URL('/wasm/',location.origin).href);
-   engine=await Engine.create({model:verifiedModel,backend:Backend.GPU,benchmarkEnabled:true,mainExecutorSettings:{maxNumTokens:512}});
+   engine=await Engine.create({model:verifiedModel,backend:Backend.GPU,benchmarkEnabled:true,mainExecutorSettings:{maxNumTokens:1024}});
    if(engine.settings.backend!==Backend.GPU)throw Error('Unexpected resolved backend: '+engine.settings.backend);
-   return {backend:engine.settings.backend,backendName:'GPU',runtime:manifest.version,storage:'OPFS random-access File'};
+   if(engine.settings.mainExecutorSettings.maxNumTokens!==1024)throw Error('Unexpected resolved context capacity: '+engine.settings.mainExecutorSettings.maxNumTokens);
+   return {backend:engine.settings.backend,backendName:'GPU',contextCapacity:engine.settings.mainExecutorSettings.maxNumTokens,runtime:manifest.version,storage:'OPFS random-access File'};
   }catch(e){await engine?.delete();engine=null;throw e;}finally{verifiedModel=null;}
  },
  async run(prompt){

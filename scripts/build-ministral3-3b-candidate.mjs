@@ -10,7 +10,7 @@ const metadata=await(await get('https://huggingface.co/api/models/'+model+'/revi
 assert.equal(metadata.id,model);assert.equal(metadata.sha,revision);assert.equal(metadata.cardData?.license,'apache-2.0');
 assert(!metadata.gated,'Gated model must not be accessed with shared credentials');
 const tree=await(await get('https://huggingface.co/api/models/'+model+'/tree/'+revision+'?recursive=true&expand=false')).json();
-const artifact=tree.find(f=>f.path===file&&f.type==='file');assert.equal(artifact?.lfs?.oid,digest);const bytes=artifact.size;assert(Number.isSafeInteger(bytes)&&bytes>0&&bytes<=2350000000,'Pinned artifact exceeds separate desktop size ceiling');console.log(JSON.stringify({phase:'pinned-artifact-preflight',model,revision,file,digest,bytes}));
+const artifact=tree.find(f=>f.path===file&&f.type==='file');assert.equal(artifact?.lfs?.oid,digest);const bytes=2342895616;assert.equal(artifact.size,bytes);assert(bytes<=2350000000,'Pinned artifact exceeds separate desktop size ceiling');console.log(JSON.stringify({phase:'pinned-artifact-preflight',model,revision,file,digest,bytes}));
 const pkg=JSON.parse(await readFile('node_modules/@litert-lm/core/package.json','utf8'));assert.equal(pkg.version,version);assert.equal(pkg.license,'Apache-2.0');
 await mkdir(root);await mkdir(root+'/chunks');
 await cp('node_modules/@litert-lm/core/wasm',root+'/wasm',{recursive:true});

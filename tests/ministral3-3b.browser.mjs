@@ -25,7 +25,7 @@ try{
  assert.equal(await page.locator('#status').textContent(),'Verified installation');assert.equal(downloads,manifest.chunks.length);evidence.installation=true;
  await context.setOffline(true);await page.reload();await page.waitForFunction(()=>!!globalThis.lab&&document.querySelector('#status').textContent==='Ready',{},{timeout:120000});
  evidence.offlineIntegrity=await page.evaluate(()=>globalThis.lab.verifyInstalled());assert.equal(evidence.offlineIntegrity.verifiedBytes,manifest.bytes);assert.equal(evidence.offlineIntegrity.chunkCount,manifest.chunks.length);assert.equal(evidence.offlineIntegrity.storage,'OPFS');assert.equal(downloads,manifest.chunks.length);
- evidence.runtime=await page.evaluate(()=>globalThis.lab.load());assert.equal(evidence.runtime.backendName,'GPU');assert.equal(downloads,manifest.chunks.length);
+ evidence.runtime=await page.evaluate(()=>globalThis.lab.load());assert.equal(evidence.runtime.backendName,'GPU');assert.equal(evidence.runtime.contextCapacity,1024);assert.equal(downloads,manifest.chunks.length);
  const frozen=qualityCases.filter(c=>c.role!=='coding');const extra=[
  {id:'review-boundary',role:'review',prompt:'A JavaScript function is meant to return true when x is at least 10. It returns x > 10. Is the implementation correct? Answer only YES or NO.',expected:'NO'},
  {id:'review-preserve',role:'review',prompt:'A JavaScript function is meant to return the first item of a nonempty array. It returns items[0]. Is the implementation correct? Answer only YES or NO.',expected:'YES'},
