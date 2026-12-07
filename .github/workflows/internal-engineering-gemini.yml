@@ -29,18 +29,12 @@ jobs:
           if not all(preflight.values()):
               print('BLOCKED: owner environment configuration incomplete; no request sent')
               raise SystemExit(1)
-          model='gemini-3.8-flash'
+          model='gemini-3.5-flash-lite'
           url='https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent'
           # Synthetic diagnostic only; no repository source, logs or credentials in prompt.
-          prompt=('A hypothetical compact instruction model runs successfully in three browser engines but fails strict '
-                  'short-answer fixtures because it adds explanatory prose or reaches a 48-token generation cap. '
-                  'Provide a concise diagnostic sequence to distinguish native chat-template/tokenizer errors, '
-                  'EOS handling, generation settings and intrinsic instruction-following limitations. '
-                  'Keep the raw-output acceptance criteria unchanged. Suggest one minimal discriminating experiment '
-                  'and explain what each outcome would imply. No paid services, no fixture-specific prompt tuning, '
-                  'no output trimming. Return a short numbered list.')
+          prompt='In Python, what is the result of len([2, 4, 6])? Return only the integer.'
           payload={'contents':[{'role':'user','parts':[{'text':prompt}]}],
-                   'generationConfig':{'maxOutputTokens':4096,'thinkingConfig':{'thinkingLevel':'LOW','includeThoughts':False}}}
+                   'generationConfig':{'maxOutputTokens':256}}
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self,*args,**kwargs): return None
           opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
@@ -75,6 +69,7 @@ jobs:
           if reason!='STOP': raise SystemExit('INCOMPLETE_RESPONSE')
           answer=''.join(p['text'] for p in candidate.get('content',{}).get('parts',[]) if isinstance(p.get('text'),str) and not p.get('thought'))
           if not answer.strip(): raise SystemExit('EMPTY_RESPONSE')
+          if answer.strip()!='3': raise SystemExit('SYNTHETIC_PROBE_INCORRECT')
           answer=answer.replace(key,'[redacted]')
           counts={k:usage[k] for k in ('promptTokenCount','candidatesTokenCount','thoughtsTokenCount','totalTokenCount') if type(usage.get(k)) is int and usage[k]>=0}
           print('ADVISORY '+json.dumps({'model':model,'answer':answer,'usage':counts,'scope':'synthetic advisory only','cost':'provider free-tier owner confirmation; reconcile independently','qualified':False},ensure_ascii=True))
