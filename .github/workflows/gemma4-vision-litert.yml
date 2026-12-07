@@ -1,0 +1,50 @@
+name: P0 Gemma 4 E2B native vision qualification
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/gemma4-vision-litert.yml'
+      - 'scripts/build-gemma4-vision-candidate.mjs'
+      - 'tests/gemma4-vision.browser.mjs'
+      - 'tests/gemma4-vision-lab/**'
+permissions:
+  contents: read
+concurrency:
+  group: gemma4-vision-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install pinned tools
+        run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0 @litert-lm/core@0.20.1 esbuild@0.28.2
+      - name: Stage verified model chunks and local runtime
+        run: |
+          node --check scripts/build-gemma4-vision-candidate.mjs
+          node --check tests/gemma4-vision.browser.mjs
+          node --check tests/gemma4-vision-lab/app.mjs
+          node --check tests/gemma4-vision-lab/sw.js
+          node scripts/build-gemma4-vision-candidate.mjs
+      - name: Actual offline desktop WebGPU image understanding
+        env:
+          HOME: /root
+          GATEWAY_TEST_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node tests/gemma4-vision.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gemma4-vision-evidence
+          path: gemma4-vision-evidence/
+          if-no-files-found: warn
+          retention-days: 7
