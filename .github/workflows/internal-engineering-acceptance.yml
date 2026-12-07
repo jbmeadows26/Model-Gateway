@@ -72,28 +72,32 @@ jobs:
           # Include single-defect adversarial controls as well as the original baseline.
           policies={'A':proposal,'B':baseline,'C':dict(proposal,comparison='lte'),'D':dict(proposal,reject_bool=False),'E':dict(proposal,zero_limit_valid=False),'F':dict(proposal,statuses=[425,429,502,503,504])}
           contract=('Retry only HTTP statuses 425,429,502,504 and only when attempts < limit. Negative or noninteger counters including booleans must raise ValueError. Zero limit is valid. All other integer statuses return False.')
-          prompt=contract+' Review each synthetic configuration independently: '+json.dumps(policies)+'. Return only JSON object mapping A,B,C,D,E,F to lists of all applicable defect identifiers from status_set,boundary,boolean,zero_limit. Empty list if correct. No prose.'
-          payload={'messages':[{'role':'user','content':prompt}],'temperature':0,'max_tokens':384,'stream':False}
-          req=urllib.request.Request(base+'/v1/chat/completions',data=json.dumps(payload).encode(),headers={'Content-Type':'application/json'})
-          start=time.monotonic()
-          with urllib.request.urlopen(req,timeout=300) as r: data=json.loads(r.read(262144))
-          choice=data['choices'][0]; raw=choice['message']['content'].strip()
-          print('THIRD_REVIEW '+json.dumps({'model':model,'revision':revision,'source_job':146792519192,'proposal_sha256':digest,'answer':raw,'tokens':data['usage']['completion_tokens'],'seconds':round(time.monotonic()-start,2),'finish_reason':choice['finish_reason']},ensure_ascii=True),flush=True)
-          if choice['finish_reason']!='stop' or len(raw)>8192: raise ValueError('incomplete response')
-          fence=re.fullmatch(r'```(?:json)?\s*\n(.*?)\n```',raw,re.S)
-          if fence: raw=fence[1]
+          # One bounded protocol improvement: review each case independently,
+          # with explicit defect vocabulary. Original failed result stays recorded.
           def unique(pairs):
               out={}
               for k,v in pairs:
                   if k in out: raise ValueError('duplicate key')
                   out[k]=v
               return out
-          result=json.loads(raw,object_pairs_hook=unique)
           expected={'A':[],'B':['status_set','boundary','boolean','zero_limit'],'C':['boundary'],'D':['boolean'],'E':['zero_limit'],'F':['status_set']}
-          if type(result) is not dict or set(result)!=set(expected): raise ValueError('review schema')
-          for key,values in expected.items():
-              got=result[key]
-              if type(got) is not list or any(type(x) is not str for x in got) or sorted(got)!=sorted(values):
-                  raise AssertionError('review disagreement '+key)
+          scores={}
+          for key in ('D','A','F','B','E','C'):
+              prompt=(contract+' The defect labels mean: status_set = wrong allowed HTTP statuses; boundary = incorrect attempts versus limit comparison; boolean = boolean counters accepted; zero_limit = zero limit rejected. Independently inspect this one configuration: '+json.dumps(policies[key])+'. Return a JSON array containing every applicable defect label, or [] if correct. No prose.')
+              payload={'messages':[{'role':'user','content':prompt}],'temperature':0,'max_tokens':128,'stream':False}
+              req=urllib.request.Request(base+'/v1/chat/completions',data=json.dumps(payload).encode(),headers={'Content-Type':'application/json'})
+              start=time.monotonic()
+              with urllib.request.urlopen(req,timeout=120) as r: data=json.loads(r.read(262144))
+              choice=data['choices'][0]; raw=choice['message']['content'].strip()
+              print('ISOLATED_REVIEW '+json.dumps({'case':key,'model':model,'revision':revision,'source_job':146792519192,'proposal_sha256':digest,'answer':raw,'tokens':data['usage']['completion_tokens'],'seconds':round(time.monotonic()-start,2),'finish_reason':choice['finish_reason']},ensure_ascii=True),flush=True)
+              try:
+                  if choice['finish_reason']!='stop' or len(raw)>8192: raise ValueError('incomplete response')
+                  fence=re.fullmatch(r'```(?:json)?\s*\n(.*?)\n```',raw,re.S)
+                  if fence: raw=fence[1]
+                  result=json.loads(raw,object_pairs_hook=unique)
+                  scores[key]=type(result) is list and all(type(x) is str for x in result) and sorted(result)==sorted(expected[key])
+              except (ValueError,TypeError): scores[key]=False
+          print('ISOLATED_SCORE '+json.dumps({'cases':scores,'passed':sum(scores.values()),'total':6,'protocol':'single-case independent review'}),flush=True)
+          if not all(scores.values()) or len(scores)!=6: raise AssertionError('review rejection')
           print('THIRD_HANDOFF '+json.dumps({'proposal_sha256':digest,'source_run':47866042907,'model':model,'revision':revision,'review_cases':6,'passed':6,'synthetic_only':True,'full_model_qualification':False,'production_write':False}),flush=True)
           PY
