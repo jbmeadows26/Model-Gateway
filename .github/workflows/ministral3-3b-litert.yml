@@ -1,6 +1,11 @@
 name: Ministral 3 3B isolated LiteRT-LM candidate
 on:
   workflow_dispatch:
+    inputs:
+      requalify:
+        description: 'Explicitly rerun blocked desktop performance configuration'
+        type: boolean
+        default: false
   pull_request:
     paths:
       - '.github/workflows/ministral3-3b-litert.yml'
@@ -8,13 +13,34 @@ on:
       - 'tests/ministral3-3b.browser.mjs'
       - 'tests/ministral3-lab/**'
       - 'tests/private-quality-fixtures.mjs'
+      - 'tests/ministral3-performance-isolation.test.mjs'
+      - 'docs/qa/new-model-commercial-use-preflight.md'
+      - 'scripts/build-vercel-public.mjs'
+      - 'scripts/stage-private-dual-preview.mjs'
+      - 'scripts/build-local-lab.mjs'
+      - 'local-lab/lab.mjs'
+      - 'local-lab/worker.mjs'
+      - 'site/fact-check/app.mjs'
 permissions:
   contents: read
 concurrency:
   group: ministral3-3b-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  isolation-contract:
+    name: Blocked Ministral isolation (not model acceptance)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/ministral3-performance-isolation.test.mjs
   candidate:
+    if: github.event_name == 'workflow_dispatch' && inputs.requalify == true
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     container:
