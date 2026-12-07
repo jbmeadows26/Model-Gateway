@@ -213,6 +213,19 @@
         "candidate (webkit)",
         "candidate (firefox)"
       ]
+    },
+    "qwen35-08b-litert": {
+      "paths": [
+        ".github/workflows/qwen35-08b-litert.yml",
+        "scripts/build-qwen35-08b-candidate.mjs",
+        "tests/qwen35-08b.browser.mjs",
+        "tests/qwen35-lab/**",
+        "tests/private-quality-fixtures.mjs"
+      ],
+      "step": "Actual offline desktop WebGPU general conformance",
+      "jobs": [
+        "candidate"
+      ]
     }
   }
 }
