@@ -1,0 +1,75 @@
+name: Internal Gemini engineering advisory
+on:
+  push:
+    branches: [engineering/issue-79-qualification]
+    paths: ['.github/workflows/internal-engineering-gemini.yml']
+permissions: {}
+concurrency:
+  group: issue-79-gemini-advisory
+  cancel-in-progress: false
+jobs:
+  advisory:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    environment:
+      name: internal-engineering
+      deployment: false
+    steps:
+      - name: One bounded synthetic engineering request
+        env:
+          EG79_GEMINI_API_KEY: ${{ secrets.EG79_GEMINI_API_KEY }}
+          EG79_FREE_PROJECT_CONFIRMED: ${{ vars.EG79_FREE_PROJECT_CONFIRMED }}
+        run: |
+          python3 -I - <<'PY'
+          import json, os, sys, urllib.request, urllib.error
+          key=os.environ.get('EG79_GEMINI_API_KEY','')
+          if os.environ.get('EG79_FREE_PROJECT_CONFIRMED')!='true' or not key or any(c.isspace() for c in key):
+              print('BLOCKED: owner environment configuration incomplete; no request sent')
+              raise SystemExit(1)
+          model='gemini-4-hydrogen'
+          url='https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent'
+          # Synthetic diagnostic only; no repository source, logs or credentials in prompt.
+          prompt=('A hypothetical compact instruction model runs successfully in three browser engines but fails strict '
+                  'short-answer fixtures because it adds explanatory prose or reaches a 48-token generation cap. '
+                  'Provide a concise diagnostic sequence to distinguish native chat-template/tokenizer errors, '
+                  'EOS handling, generation settings and intrinsic instruction-following limitations. '
+                  'Keep the raw-output acceptance criteria unchanged. Suggest one minimal discriminating experiment '
+                  'and explain what each outcome would imply. No paid services, no fixture-specific prompt tuning, '
+                  'no output trimming. Return a short numbered list.')
+          payload={'contents':[{'role':'user','parts':[{'text':prompt}]}],
+                   'generationConfig':{'maxOutputTokens':1024}}
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): return None
+          opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+          req=urllib.request.Request(url,data=json.dumps(payload).encode(),
+              headers={'Content-Type':'application/json','Accept':'application/json','x-goog-api-key':key},method='POST')
+          try:
+              with opener.open(req,timeout=60) as response:
+                  raw=response.read(65537)
+              if len(raw)>65536: raise ValueError('response limit')
+              data=json.loads(raw)
+          except urllib.error.HTTPError as e:
+              print('REQUEST_REJECTED HTTP '+str(e.code)+'; no retry or fallback')
+              raise SystemExit(1)
+          except Exception:
+              print('REQUEST_UNCERTAIN; no retry or fallback')
+              raise SystemExit(1)
+          if data.get('modelVersion')!=model:
+              print('MODEL_IDENTITY_UNVERIFIED; no acceptance')
+              raise SystemExit(1)
+          usage=data.get('usageMetadata',{})
+          if not isinstance(usage,dict): raise SystemExit('INVALID_USAGE')
+          for cost in (data.get('cost'),usage.get('cost'),usage.get('total_cost'),usage.get('estimated_cost')):
+              if cost is not None and (type(cost) not in (int,float,str) or str(cost).strip() not in ('0','0.0','0.00')):
+                  raise SystemExit('COST_POLICY_REJECTED')
+          candidates=data.get('candidates',[])
+          if len(candidates)!=1: raise SystemExit('NO_SINGLE_CANDIDATE')
+          candidate=candidates[0]
+          if candidate.get('finishReason')!='STOP': raise SystemExit('INCOMPLETE_RESPONSE')
+          answer=''.join(p['text'] for p in candidate.get('content',{}).get('parts',[]) if isinstance(p.get('text'),str) and not p.get('thought'))
+          if not answer.strip(): raise SystemExit('EMPTY_RESPONSE')
+          answer=answer.replace(key,'[redacted]')
+          counts={k:usage[k] for k in ('promptTokenCount','candidatesTokenCount','thoughtsTokenCount','totalTokenCount') if type(usage.get(k)) is int and usage[k]>=0}
+          print('ADVISORY '+json.dumps({'model':model,'answer':answer,'usage':counts,'scope':'synthetic advisory only','cost':'provider free-tier owner confirmation; reconcile independently','qualified':False},ensure_ascii=True))
+          PY
