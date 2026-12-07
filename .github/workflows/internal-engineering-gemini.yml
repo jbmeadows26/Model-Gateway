@@ -29,7 +29,7 @@ jobs:
           if not all(preflight.values()):
               print('BLOCKED: owner environment configuration incomplete; no request sent')
               raise SystemExit(1)
-          model='gemini-4-hydrogen'
+          model='gemini-3.8-flash'
           url='https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent'
           # Synthetic diagnostic only; no repository source, logs or credentials in prompt.
           prompt=('A hypothetical compact instruction model runs successfully in three browser engines but fails strict '
