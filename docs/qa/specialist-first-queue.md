@@ -9,3 +9,27 @@ Consolidated owner candidate lists. Mandatory gates: exact Apache-2.0/MIT upstre
 P0 capability gaps: MiniLM MS MARCO cross-encoder and Qwen3 reranker (exact conversion license and supported architecture); PaddleOCR mobile detection+recognition, docTR, TrOCR printed, TinyDoc-VLM, H2O Mississippi (document controls, exact exports, lineage and licenses); SpeechT5 plus vocoder, Kitten TTS Nano, Piper (voice-specific license and native browser interface; do not infer weight license from runtime), Supertonic; NER, object detection and image classification candidates if useful to workspace.
 P1 existing capability extension: Whisper Base/Small, language-specific Whisper fine-tunes, Moonshine streaming (new architecture compatibility), BGE Base, E5 Base, multilingual E5 Small, MiniLM, Arctic XS, GTE Small, mixedbread small, Jina v2 small, BGE-M3, Qwen3 Embedding, pplx embed, Granite R2 (external data), EmbeddingGemma 2 text-only (verify license and architecture), Nomic distilled candidate only if distinct published checkpoint exists. Already-qualified BGE Small, Nomic v1.5, SmolVLM 256M Instruct and Qwen3 0.6B cannot be counted again. Voice packs alone are not distinct models. Florence large and Cohere Transcribe higher-memory.
 Tier 2/3 separately gated: Gemma 4 E4B prepared commit b36d3256d91990027aa310f7d2b24c786bfd7793 held outside active branch for specialist priority; Qwen2.5 Coder 1.5B/7B, Qwen3 1.7B+, Maincoder 1B, SmolLM3, Phi-4-mini-instruct, independent OLMo 2, Mistral 7B. Larger Qwen cannot independently review another Qwen. Do not assume new checkpoint inherits passed quality. Preserve higher-memory isolation. No custom-license Gemma 3, StarCoder2 OpenRAIL, DeepSeek Coder custom license, Llama, LFM2, CC-BY/NC translation or TTS unless explicitly authorized; no license relaxation. Gemma 4 exact checkpoint terms are distinct from Gemma 3. No unchanged retries of FLAN-T5, Qwen3.5 LiteRT, Ministral software GPU or prior rejected models. Model count remains 12/20, not all roles covered. Prioritize missing critical capability and diversity rather than padding count.
+
+## Owner exclusion rule — no recycling failed candidates
+
+Remove previously failed checkpoints/configurations from the forward queue, regardless of promising publisher benchmarks. Keep original failed evidence and strict isolation gates. No corrective reruns or substitutions under a different repository name unless explicitly reopened by the owner. Do not count a previously passed checkpoint again. Previously passed roles remain intact, while failed roles stay excluded.
+
+| Excluded candidate or scope | Reason |
+| --- | --- |
+| FLAN-T5 Small general | 0/18 actual strict fixtures |
+| Qwen2.5 0.5B Instruct general | 0/18 actual strict fixtures |
+| Qwen3 0.6B general | Failed general conformance; existing coding-only pass retained |
+| Qwen3.5 0.8B LiteRT-LM | Unsupported streaming LlmExecutorMetadata; no inference reached |
+| SmolLM2 135M independent reviewer | Failed review; existing narrow general pass retained |
+| SmolLM2 360M general/reviewer | 0/3 general, 0/6 review |
+| TinyLlama tested configuration | Installation and strict quality failures |
+| Granite 4.0 350M reviewer | Failed strict general/review fixtures |
+| Granite 4.0 1B reviewer | 4/6 strict reviewer; no portfolio credit |
+| AMD OLMo 1B SFT reviewer/general | 0/3 general, 0/6 review |
+| Phi-3 Mini 4K Instruct reviewer | 4/6 review |
+| Bonsai 2 2B tested configuration | 5/6 strict general; slow software GPU |
+| Ministral 3 3B software GPU | First response ~75 minutes; remaining cases not completed |
+| DeepSeek R1 Distill Qwen 1.5B tested strict configuration | Strict qualification unresolved; no pass or automatic retry |
+| Gemma 4 E2B sound classification and arithmetic independent review | Failed role-specific gates; preserve existing qualified text/vision/ASR scopes |
+
+Sources: docs/qa/private-reviewer-disposition.md; docs/qa/new-model-commercial-use-preflight.md; docs/qa/flan-t5-small-preflight.md; corrective queue #78 and exact run evidence. Distinct untested specialist checkpoints are eligible for preflight only, not automatic qualification; do not interpret this as authorizing re-tests of failed checkpoints or their re-exports. Defer even untested generalist successors until specialist gaps are addressed. Existing prior corrective assignments are not reopened.
