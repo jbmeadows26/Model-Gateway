@@ -11,16 +11,16 @@ jobs:
   synthetic-inference:
     if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       max-parallel: 2
       matrix:
         include:
-          - model: Qwen/Qwen2.5-Coder-1.5B-Instruct
-            revision: 83c0546c452cd88e9908dcfa0968418d5e3da467
-          - model: HuggingFaceTB/SmolLM2-1.7B-Instruct
-            revision: dcb322b07cfda4d548a526b6a5a0e70cac4046fe
+          - model: Qwen/Qwen3-4B-Instruct-2507
+            revision: 0c396dc021fde326c257328889b5c7e2e2d20c0a
+          - model: microsoft/Phi-4-mini-instruct
+            revision: cfbefacb99257ffa30c83adab238a50856ac3083
     env:
       MODEL_ID: ${{ matrix.model }}
       MODEL_REVISION: ${{ matrix.revision }}
@@ -28,7 +28,7 @@ jobs:
       HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
       HF_HUB_DISABLE_XET: '1'
       PYTHONUNBUFFERED: '1'
-      OMP_NUM_THREADS: '2'
+      OMP_NUM_THREADS: '4'
       PIP_NO_CACHE_DIR: '1'
     steps:
       - name: Install CPU-only runtime
@@ -43,9 +43,10 @@ jobs:
           from transformers import AutoTokenizer, AutoModelForCausalLM
           model_id = os.environ["MODEL_ID"]
           revision = os.environ["MODEL_REVISION"]
-          torch.set_num_threads(2)
+          torch.set_num_threads(4)
+          print('RUNTIME '+json.dumps({'threads':torch.get_num_threads(),'dtype':'bfloat16'}))
           tok = AutoTokenizer.from_pretrained(model_id, revision=revision, trust_remote_code=False, token=False)
-          model = AutoModelForCausalLM.from_pretrained(model_id, revision=revision, trust_remote_code=False, token=False, use_safetensors=True, torch_dtype=torch.float32).eval()
+          model = AutoModelForCausalLM.from_pretrained(model_id, revision=revision, trust_remote_code=False, token=False, use_safetensors=True, dtype=torch.bfloat16, low_cpu_mem_usage=True, attn_implementation='eager').eval()
           fixtures = [
               ("smoke-code", "In Python, what is the integer result of len([3, 5, 7])? Return only the integer.", "3"),
               ("smoke-debug", "A Python loop uses range(3) to access a list of length 2. What exception occurs? Return only the exception class name.", "IndexError"),
@@ -54,7 +55,7 @@ jobs:
           results=[]
           for fixture, prompt, expected in fixtures:
               text=tok.apply_chat_template([{"role":"user","content":prompt}],tokenize=False,add_generation_prompt=True)
-              inputs=tok(text,return_tensors="pt")
+              inputs=tok(text,return_tensors="pt",add_special_tokens=False)
               start=time.monotonic()
               with torch.inference_mode():
                   output=model.generate(**inputs,max_new_tokens=32,do_sample=False,pad_token_id=tok.eos_token_id)
@@ -74,7 +75,7 @@ jobs:
           ]
           for fixture, prompt in tasks:
               text=tok.apply_chat_template([{"role":"user","content":prompt}],tokenize=False,add_generation_prompt=True)
-              inputs=tok(text,return_tensors="pt")
+              inputs=tok(text,return_tensors="pt",add_special_tokens=False)
               start=time.monotonic()
               with torch.inference_mode():
                   output=model.generate(**inputs,max_new_tokens=256,do_sample=False,pad_token_id=tok.eos_token_id)
