@@ -8,7 +8,7 @@ import {qualityCases,assessQualityCase} from './private-quality-fixtures.mjs';
 const root=resolve('acceptance-flan-t5-small'),engine=process.env.LOCAL_QA_ENGINE;
 assert(Object.hasOwn({chromium,webkit,firefox},engine),'Unknown browser engine');
 const manifest=JSON.parse(await readFile(resolve(root,'manifest.json'),'utf8'));
-assert.equal(manifest.model,'Xenova/flan-t5-small');assert.equal(manifest.revision,'ec15bc2d425022b2de62f639b15cfea4bd9b8b3b');assert.equal(manifest.productionApproved,false);
+assert.equal(manifest.model,'Xenova/flan-t5-small');assert.equal(manifest.revision,'311454e83bc784267fd7eef5940ee854144abbec');assert.equal(manifest.productionApproved,false);
 const evidence={scope:'isolated-flan-t5-small-general',engine,sha:process.env.GATEWAY_TEST_SHA,model:manifest.model,revision:manifest.revision,physicalDevice:false,productionApproved:false,redistributionApproved:false,qualityCertified:false,outbound:[],cases:[]};
 const baseline=qualityCases.filter(c=>c.role==='general');
 assert.equal(baseline.length,3);

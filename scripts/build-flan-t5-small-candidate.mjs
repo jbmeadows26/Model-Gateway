@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {cpSync,readFileSync,writeFileSync,existsSync} from 'node:fs';
 import {join} from 'node:path';
-const model="Xenova/flan-t5-small",revision="ec15bc2d425022b2de62f639b15cfea4bd9b8b3b",upstream="google/flan-t5-small",upstreamRevision="0fc9ddf78a1e988dac52e2dac162b0ede4fd74ab";
+const model="Xenova/flan-t5-small",revision="311454e83bc784267fd7eef5940ee854144abbec",upstream="google/flan-t5-small",upstreamRevision="0fc9ddf78a1e988dac52e2dac162b0ede4fd74ab";
 const weights={"onnx/encoder_model_quantized.onnx":"968ce399b8dcdfd4c36833db51e9f78f327f7272ee9e2777fc2b3c8693208e90","onnx/decoder_model_merged_quantized.onnx":"73e2e942503221d7844715a8d824f68d8a2e878483f1c923849c177f0c441df1"};
 const source='acceptance-smollm2',out='acceptance-flan-t5-small';
 assert(!existsSync(out));
@@ -17,6 +17,7 @@ assert(files.reduce((n,f)=>n+f.size,0)<110000000);
 const card=await(await get('https://huggingface.co/'+model+'/resolve/'+revision+'/README.md')).text();
 const upstreamCard=await(await get('https://huggingface.co/'+upstream+'/resolve/'+upstreamRevision+'/README.md')).text();
 assert(/^license:\s*apache-2\.0\s*$/m.test(upstreamCard));
+assert(/^license:\s*apache-2\.0\s*$/m.test(card),'Pinned conversion license declaration missing');
 assert(card.includes(upstream));
 const config=await(await get('https://huggingface.co/'+model+'/resolve/'+revision+'/config.json')).json();assert.equal(config.model_type,'t5');assert.equal(config.is_encoder_decoder,true);
 cpSync(source,out,{recursive:true,errorOnExist:true,force:false});
