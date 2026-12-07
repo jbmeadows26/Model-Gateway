@@ -1,0 +1,128 @@
+name: Internal engineering specialist handoff
+on:
+  push:
+    branches: [engineering/issue-79-qualification]
+    paths: ['.github/workflows/internal-engineering-handoff.yml']
+permissions: {}
+concurrency:
+  group: issue-79-specialist-handoff
+  cancel-in-progress: true
+jobs:
+  synthetic-handoff:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+      HF_HUB_DISABLE_XET: '1'
+      PYTHONUNBUFFERED: '1'
+      OMP_NUM_THREADS: '4'
+      PIP_NO_CACHE_DIR: '1'
+    steps:
+      - name: Install CPU-only runtime
+        run: |
+          python3 -m venv "$RUNNER_TEMP/eg79"
+          "$RUNNER_TEMP/eg79/bin/python" -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.8.0
+          "$RUNNER_TEMP/eg79/bin/python" -m pip install transformers==4.56.2
+      - name: Actual cross-model patch and review with deterministic gate
+        run: |
+          "$RUNNER_TEMP/eg79/bin/python" -I - <<'PY'
+          import gc, hashlib, json, re, time, torch
+          from transformers import AutoTokenizer, AutoModelForCausalLM
+          torch.set_num_threads(4)
+          identities={
+              'developer':('microsoft/Phi-4-mini-instruct','cfbefacb99257ffa30c83adab238a50856ac3083'),
+              'reviewer':('Qwen/Qwen3-4B-Instruct-2507','0c396dc021fde326c257328889b5c7e2e2d20c0a')}
+          # New synthetic contract, not production configuration.
+          contract=('A synthetic queue retries only statuses 425, 429, 502, 504. '
+                    'Retry only when attempts is strictly less than limit. '
+                    'Negative or noninteger counters, including booleans, must raise ValueError. '
+                    'Zero limit is valid. All other integer statuses return False.')
+          fields={'statuses','comparison','reject_bool','zero_limit_valid'}
+          baseline={'statuses':[425,429,502,503,504],'comparison':'lte','reject_bool':False,'zero_limit_valid':False}
+          def unique(pairs):
+              obj={}
+              for k,v in pairs:
+                  if k in obj: raise ValueError('duplicate key')
+                  obj[k]=v
+              return obj
+          def parse(raw):
+              raw=raw.strip()
+              fence=re.fullmatch(r'```(?:json)?\s*\n(.*?)\n```',raw,re.S)
+              if fence: raw=fence[1]
+              if len(raw)>8192: raise ValueError('oversize')
+              return json.loads(raw,object_pairs_hook=unique)
+          def patch_schema(p):
+              if type(p) is not dict or set(p)!=fields: raise ValueError('schema')
+              a=p['statuses']
+              if type(a) is not list or len(a)>20 or any(type(x) is not int or not 100<=x<=599 for x in a) or len(set(a))!=len(a):
+                  raise ValueError('statuses')
+              if p['comparison'] not in ('lt','lte') or any(type(p[k]) is not bool for k in ('reject_bool','zero_limit_valid')):
+                  raise ValueError('options')
+          def evaluate(p,status,attempts,limit):
+              # Trusted interpreter of four data fields; no eval, exec or generated source.
+              patch_schema(p)
+              for v in (attempts,limit):
+                  if not isinstance(v,int) or v<0 or (p['reject_bool'] and type(v) is bool): raise ValueError('counter')
+              if limit==0 and not p['zero_limit_valid']: raise ValueError('zero')
+              return status in p['statuses'] and (attempts<limit if p['comparison']=='lt' else attempts<=limit)
+          def defects(p):
+              patch_schema(p)
+              d=[]
+              if set(p['statuses'])!={425,429,502,504}: d.append('status_set')
+              if p['comparison']!='lt': d.append('boundary')
+              if not p['reject_bool']: d.append('boolean')
+              if not p['zero_limit_valid']: d.append('zero_limit')
+              return sorted(d)
+          def qa(p):
+              patch_schema(p)
+              n=0
+              for status in range(100,600):
+                  for attempts,limit in ((0,1),(1,1),(2,1),(0,0),(1,2)):
+                      want=status in {425,429,502,504} and attempts<limit
+                      if evaluate(p,status,attempts,limit) is not want: raise AssertionError((status,attempts,limit))
+                      n+=1
+              for bad in (True,False,-1,1.5,'1',None):
+                  for attempts,limit in ((bad,2),(0,bad)):
+                      try: evaluate(p,429,attempts,limit)
+                      except ValueError: n+=1
+                      else: raise AssertionError('invalid counter accepted')
+              return n
+          def call(role,prompt):
+              mid,rev=identities[role]
+              tok=AutoTokenizer.from_pretrained(mid,revision=rev,trust_remote_code=False,token=False)
+              model=AutoModelForCausalLM.from_pretrained(mid,revision=rev,trust_remote_code=False,token=False,use_safetensors=True,dtype=torch.bfloat16,low_cpu_mem_usage=True,attn_implementation='eager').eval()
+              text=tok.apply_chat_template([{'role':'user','content':prompt}],tokenize=False,add_generation_prompt=True)
+              inp=tok(text,return_tensors='pt',add_special_tokens=False)
+              start=time.monotonic()
+              with torch.inference_mode(): out=model.generate(**inp,max_new_tokens=384,do_sample=False,pad_token_id=tok.eos_token_id)
+              generated=out[0,inp.input_ids.shape[1]:]
+              raw=tok.decode(generated,skip_special_tokens=True).strip()
+              n=int(generated.numel())
+              print('MODEL_OUTPUT '+json.dumps({'role':role,'model':mid,'revision':rev,'answer':raw,'tokens':n,'seconds':round(time.monotonic()-start,2)},ensure_ascii=True),flush=True)
+              del out,generated,inp,model,tok
+              gc.collect()
+              if n>=384: raise ValueError('token cap')
+              return parse(raw)
+          # Negative control: a known defective policy may never pass the gate.
+          try: qa(baseline)
+          except (AssertionError,ValueError): print('NEGATIVE_CONTROL rejected',flush=True)
+          else: raise AssertionError('negative control escaped')
+          prompt=contract+' Correct this defective data-only patch: '+json.dumps(baseline)+'. Return ONLY a JSON object with exactly these keys: statuses (list of integers), comparison ("lt" or "lte"), reject_bool (boolean), zero_limit_valid (boolean). No code or prose.'
+          proposal=call('developer',prompt)
+          patch_schema(proposal)
+          # Reviewer sees the actual proposed patch, plus a known defective policy.
+          review_prompt=contract+' Review two proposed patches. A='+json.dumps(proposal)+' B='+json.dumps(baseline)+'. Return ONLY JSON with keys A and B, each a list of defect identifiers from status_set, boundary, boolean, zero_limit. Use an empty list for a correct patch. No prose.'
+          review=call('reviewer',review_prompt)
+          if type(review) is not dict or set(review)!={'A','B'}: raise ValueError('review schema')
+          for key,policy in (('A',proposal),('B',baseline)):
+              value=review[key]
+              if type(value) is not list or any(type(x) is not str for x in value) or len(value)!=len(set(value)) or sorted(value)!=defects(policy):
+                  raise AssertionError('review disagreement '+key)
+          if review['A']: raise AssertionError('proposal rejected; no handoff')
+          count=qa(proposal)
+          # Handoff is an immutable digest and synthetic result, never a production write.
+          digest=hashlib.sha256(json.dumps(proposal,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+          print('HANDOFF '+json.dumps({'scope':'synthetic data-only patch','developer':identities['developer'],'reviewer':identities['reviewer'],'sha256':digest,'qa_cases':count,'negative_control_rejected':True,'review_agreement':True,'full_model_qualification':False,'production_write':False},ensure_ascii=True))
+          PY
