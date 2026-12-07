@@ -1,6 +1,11 @@
-name: Qwen2.5 0.5B general qualification
+name: Qwen2.5 0.5B general (blocked; isolation only)
 on:
   workflow_dispatch:
+    inputs:
+      requalify:
+        description: 'Explicit strict requalification after substantive correction'
+        type: boolean
+        default: false
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 permissions:
@@ -11,7 +16,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   qualification-plan:
-    name: Decide isolated qualification (not release approval)
+    name: Blocked general candidate isolation (not model acceptance)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -26,14 +31,31 @@ jobs:
         with:
           node-version: '24'
       - run: node --test tests/qualification-plan.test.mjs
+      # Audit: de14eeb, run 47776552552, jobs 146485522624/146485522629/146485522641.
+      # All 18 strict responses failed across three browsers; installation and offline inference passed.
+      # Nomic run 47776551964 passed independently; portfolio 12/20 preliminary.
+      - name: Verify frozen rejected candidate remains isolated
+        if: github.event_name != 'workflow_dispatch' || inputs.requalify != true
+        run: |
+          git diff --exit-code de14eeb6ff492adb06ebba5c0adb6d08232f8ac9 -- scripts/build-qwen25-general-candidate.mjs tests/qwen25-private-general.browser.mjs tests/private-quality-fixtures.mjs
+          if git grep -n -E 'qwen25-general|qwen25-private-general|Qwen2\.5-0\.5B-Instruct' -- scripts/build-vercel-public.mjs scripts/stage-private-dual-preview.mjs scripts/build-local-lab.mjs local-lab/lab.mjs local-lab/worker.mjs site/fact-check/app.mjs; then
+            echo 'Blocked configuration exposed in a runtime entry point'
+            exit 1
+          fi
       - id: plan
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-          QA_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: node scripts/qa/qualification-plan.mjs qwen25-private-general
+          REQUALIFY: ${{ github.event_name == 'workflow_dispatch' && inputs.requalify == true }}
+        run: |
+          if [ "$REQUALIFY" = "true" ]; then
+            echo 'execute=true' >> "$GITHUB_OUTPUT"
+            echo 'Explicit strict native requalification; blocked status remains until reviewed evidence.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'execute=false' >> "$GITHUB_OUTPUT"
+            echo 'Qwen2.5 general blocked: isolation only, no inference acceptance. Original run: 47776552552 (0/18). Nomic independent qualification: 47776551964.' >> "$GITHUB_STEP_SUMMARY"
+          fi
   candidate:
     needs: qualification-plan
-    if: needs.qualification-plan.outputs.execute == 'true'
+    if: github.event_name == 'workflow_dispatch' && inputs.requalify == true && needs.qualification-plan.outputs.execute == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     container:
