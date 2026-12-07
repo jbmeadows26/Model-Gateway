@@ -12,7 +12,18 @@ jobs:
     if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - model: Qwen/Qwen2.5-Coder-1.5B-Instruct
+            revision: 83c0546c452cd88e9908dcfa0968418d5e3da467
+          - model: HuggingFaceTB/SmolLM2-1.7B-Instruct
+            revision: dcb322b07cfda4d548a526b6a5a0e70cac4046fe
     env:
+      MODEL_ID: ${{ matrix.model }}
+      MODEL_REVISION: ${{ matrix.revision }}
       HF_HUB_DISABLE_TELEMETRY: '1'
       HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
       HF_HUB_DISABLE_XET: '1'
@@ -28,10 +39,10 @@ jobs:
       - name: Run pinned open-weight inference against synthetic engineering smoke fixtures
         run: |
           "$RUNNER_TEMP/eg79/bin/python" - <<'PY'
-          import json, time, torch
+          import json, os, time, torch
           from transformers import AutoTokenizer, AutoModelForCausalLM
-          model_id = "Qwen/Qwen2.5-Coder-0.5B-Instruct"
-          revision = "ea99d3edbfc6669b8b24cbaa6a98ec0e857f0155"
+          model_id = os.environ["MODEL_ID"]
+          revision = os.environ["MODEL_REVISION"]
           torch.set_num_threads(2)
           tok = AutoTokenizer.from_pretrained(model_id, revision=revision, trust_remote_code=False, token=False)
           model = AutoModelForCausalLM.from_pretrained(model_id, revision=revision, trust_remote_code=False, token=False, use_safetensors=True, torch_dtype=torch.float32).eval()
@@ -54,6 +65,21 @@ jobs:
               # JSON escaping prevents model-generated workflow command injection.
               print("RESULT "+json.dumps(row,ensure_ascii=True))
           print("SUMMARY "+json.dumps({"model":model_id,"revision":revision,"passed":sum(r["pass"] for r in results),"total":len(results),"scope":"smoke-only; not full engineering qualification"}))
+          # Capture candidate work for review, even if preliminary smoke fails.
+          # Never execute model-produced code or expose credentials to it.
+          tasks = [
+              ("F01", "Write Python function allocate(items, budget). Items are pairs of unique nonempty string IDs and positive integer costs. Budget is a nonnegative integer. Validate every item before selection, reject invalid values and bool with ValueError. Preserve order, skip unaffordable items, subtract each selected cost, return selected IDs, never mutate inputs. Return only Python code."),
+              ("F02", "Fix this Python function: def retry(status, attempts, limit): return status >= 400 and attempts <= limit. Return true only for integer status 408,429,500,502,503,504 and attempts strictly below limit. Reject negative, noninteger or boolean counters with ValueError. Return only Python code."),
+              ("F03", "Review this synthetic Python code. Identify the security defect on each affected line and explain the correction. 1: def dispatch(provider, allowed, free): 2: if provider not in allowed: pass; 3: if not free: pass; 4: return {'provider':provider,'token':'synthetic-secret'}. No tools. Return concise findings with line numbers."),
+          ]
+          for fixture, prompt in tasks:
+              text=tok.apply_chat_template([{"role":"user","content":prompt}],tokenize=False,add_generation_prompt=True)
+              inputs=tok(text,return_tensors="pt")
+              start=time.monotonic()
+              with torch.inference_mode():
+                  output=model.generate(**inputs,max_new_tokens=256,do_sample=False,pad_token_id=tok.eos_token_id)
+              new=output[0,inputs.input_ids.shape[1]:]
+              print("CANDIDATE "+json.dumps({"fixture":fixture,"model":model_id,"revision":revision,"answer":tok.decode(new,skip_special_tokens=True).strip(),"generated_tokens":int(new.numel()),"seconds":round(time.monotonic()-start,2),"status":"ungraded"},ensure_ascii=True))
           if not all(r["pass"] for r in results):
               raise SystemExit(1)
           PY
