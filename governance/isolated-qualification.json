@@ -1,0 +1,167 @@
+{
+  "schema": "gateway.isolated-qualification.v1",
+  "maxEvidenceAgeHours": 72,
+  "candidates": {
+    "bge-private-retrieval": {
+      "paths": [
+        ".github/workflows/bge-private-retrieval.yml",
+        "scripts/build-bge-retrieval-candidate.mjs",
+        "tests/bge-private-retrieval.browser.mjs"
+      ],
+      "step": "Stage pinned model and run actual offline retrieval",
+      "jobs": [
+        "candidate (chromium)",
+        "candidate (webkit)",
+        "candidate (firefox)"
+      ]
+    },
+    "e5-private-retrieval": {
+      "paths": [
+        ".github/workflows/e5-private-retrieval.yml",
+        "scripts/build-e5-retrieval-candidate.mjs",
+        "tests/e5-private-retrieval.browser.mjs"
+      ],
+      "step": "Stage pinned model and run actual offline retrieval",
+      "jobs": [
+        "candidate (chromium)",
+        "candidate (webkit)",
+        "candidate (firefox)"
+      ]
+    },
+    "florence-private-ocr": {
+      "paths": [
+        ".github/workflows/florence-private-ocr.yml",
+        "scripts/build-florence-ocr-candidate.mjs",
+        "tests/florence-private-ocr.browser.mjs"
+      ],
+      "step": "Stage pinned model and run actual offline OCR",
+      "jobs": [
+        "candidate (chromium)",
+        "candidate (webkit)",
+        "candidate (firefox)"
+      ]
+    },
+    "kokoro-private-synthesis": {
+      "paths": [
+        ".github/workflows/kokoro-private-synthesis.yml",
+        "scripts/build-kokoro-synthesis-candidate.mjs",
+        "tests/kokoro-private-synthesis.browser.mjs"
+      ],
+      "step": "Stage pinned model and run actual offline acoustic synthesis",
+      "jobs": [
+        "candidate (chromium)",
+        "candidate (webkit)",
+        "candidate (firefox)"
+      ]
+    },
+    "kokoro-private-tts": {
+      "paths": [
+        ".github/workflows/kokoro-private-tts.yml",
+        "scripts/build-kokoro-tts-candidate.mjs",
+        "tests/kokoro-private-tts.browser.mjs",
+        "scripts/kokoro-english-phonemes.mjs",
+        "tests/kokoro-english-phonemes.test.mjs",
+        "tests/kokoro-tts-fixtures.mjs",
+        "tests/kokoro-tts-transcription.browser.mjs",
+        "scripts/build-whisper-transcription-candidate.mjs"
+      ],
+      "step": "Stage pinned model and run actual offline text-to-speech and independent transcription",
+      "jobs": [
+        "candidate (chromium)",
+        "candidate (webkit)",
+        "candidate (firefox)"
+      ]
+    },
+    "moonshine-private-transcription": {
+      "paths": [
+        ".github/workflows/moonshine-private-transcription.yml",
+        "scripts/build-moonshine-transcription-candidate.mjs",
+        "tests/moonshine-private-transcription.browser.mjs"
+      ],
+      "step": "Stage pinned model and run actual offline transcription",
+      "jobs": [
+        "candidate (chromium)",
+        "candidate (webkit)",
+        "candidate (firefox)"
+      ]
+    },
+    "qwen3-private-coding": {
+      "paths": [
+        ".github/workflows/qwen3-private-coding.yml",
+        "scripts/build-qwen3-coding-candidate.mjs",
+        "tests/qwen3-private-coding.browser.mjs",
+        "tests/qwen3-coding-fixtures.mjs",
+        "tests/qwen3-coding-fixtures.test.mjs"
+      ],
+      "step": "Stage pinned model and run actual offline coding conformance",
+      "jobs": [
+        "candidate (chromium)",
+        "candidate (webkit)",
+        "candidate (firefox)"
+      ]
+    },
+    "smolvlm-private-vision": {
+      "paths": [
+        ".github/workflows/smolvlm-private-vision.yml",
+        "scripts/build-smolvlm-vision-candidate.mjs",
+        "tests/smolvlm-private-vision.browser.mjs"
+      ],
+      "step": "Stage pinned model and run actual offline image understanding",
+      "jobs": [
+        "candidate (chromium)",
+        "candidate (webkit)",
+        "candidate (firefox)"
+      ]
+    },
+    "whisper-private-transcription": {
+      "paths": [
+        ".github/workflows/whisper-private-transcription.yml",
+        "scripts/build-whisper-transcription-candidate.mjs",
+        "tests/whisper-private-transcription.browser.mjs"
+      ],
+      "step": "Stage pinned model and run actual offline transcription",
+      "jobs": [
+        "candidate (chromium)",
+        "candidate (webkit)",
+        "candidate (firefox)"
+      ]
+    },
+    "gemma4-e2b-litert": {
+      "paths": [
+        ".github/workflows/gemma4-e2b-litert.yml",
+        "scripts/build-gemma4-e2b-candidate.mjs",
+        "tests/gemma4-e2b.browser.mjs",
+        "tests/gemma4-lab/**",
+        "tests/private-quality-fixtures.mjs"
+      ],
+      "step": "Actual offline desktop WebGPU review",
+      "jobs": [
+        "candidate"
+      ]
+    },
+    "gemma4-vision-litert": {
+      "paths": [
+        ".github/workflows/gemma4-vision-litert.yml",
+        "scripts/build-gemma4-vision-candidate.mjs",
+        "tests/gemma4-vision.browser.mjs",
+        "tests/gemma4-vision-lab/**"
+      ],
+      "step": "Actual offline desktop WebGPU image understanding",
+      "jobs": [
+        "candidate"
+      ]
+    },
+    "gemma4-audio-litert": {
+      "paths": [
+        ".github/workflows/gemma4-audio-litert.yml",
+        "scripts/build-gemma4-audio-candidate.mjs",
+        "tests/gemma4-audio.browser.mjs",
+        "tests/gemma4-audio-lab/**"
+      ],
+      "step": "Actual offline desktop native audio understanding",
+      "jobs": [
+        "candidate"
+      ]
+    }
+  }
+}

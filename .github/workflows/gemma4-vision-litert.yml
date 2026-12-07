@@ -2,18 +2,38 @@ name: P0 Gemma 4 E2B native vision qualification
 on:
   workflow_dispatch:
   pull_request:
-    paths:
-      - '.github/workflows/gemma4-vision-litert.yml'
-      - 'scripts/build-gemma4-vision-candidate.mjs'
-      - 'tests/gemma4-vision.browser.mjs'
-      - 'tests/gemma4-vision-lab/**'
+    types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: gemma4-vision-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  qualification-plan:
+    name: Decide isolated qualification (not release approval)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      execute: ${{ steps.plan.outputs.execute }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/qualification-plan.test.mjs
+      - id: plan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          QA_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node scripts/qa/qualification-plan.mjs gemma4-vision-litert
   candidate:
+    needs: qualification-plan
+    if: needs.qualification-plan.outputs.execute == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     container:
