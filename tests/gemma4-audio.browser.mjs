@@ -53,6 +53,7 @@ try{
   const audioSha256=createHash('sha256').update(c.bytes).digest('hex');assert(!hashes.has(audioSha256));hashes.add(audioSha256);
   evidence.activeFixture={id:c.id,audioSha256,audioBytes:c.bytes.length,startedAt:new Date().toISOString()};console.log(JSON.stringify({phase:'native-audio-start',...evidence.activeFixture}));
   const result=await page.evaluate(({prompt,bytes})=>globalThis.lab.run(prompt,{mime:'audio/wav',bytes}),{prompt:c.prompt,bytes:Array.from(c.bytes)});
+  assert.deepEqual(result.contentOrder,['text','audio']);
   const verdict={status:result.answer.trim()===c.expected?'conforms':'nonconforming'};
   const row={id:c.id,prompt:c.prompt,expected:c.expected,audioSha256,audioBytes:c.bytes.length,...result,verdict};evidence.cases.push(row);delete evidence.activeFixture;console.log(JSON.stringify(row));
  }
