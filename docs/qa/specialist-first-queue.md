@@ -33,3 +33,10 @@ Remove previously failed checkpoints/configurations from the forward queue, rega
 | Gemma 4 E2B sound classification and arithmetic independent review | Failed role-specific gates; preserve existing qualified text/vision/ASR scopes |
 
 Sources: docs/qa/private-reviewer-disposition.md; docs/qa/new-model-commercial-use-preflight.md; docs/qa/flan-t5-small-preflight.md; corrective queue #78 and exact run evidence. Distinct untested specialist checkpoints are eligible for preflight only, not automatic qualification; do not interpret this as authorizing re-tests of failed checkpoints or their re-exports. Defer even untested generalist successors until specialist gaps are addressed. Existing prior corrective assignments are not reopened.
+
+
+## Qualification disposition update
+- Moonshine Base passed 9/9 native fixtures (run 47888892355); distinct checkpoint, same family as Tiny.
+- Whisper Base exact q8 configuration rejected: 3/9 native cases (run 47925970230, commit 044d0ad113808915bd3675c5ef41bcba246a2fa7). Speech WER 0%, but silence returned `you` and tone returned `(chiming)` on all browsers. Exclude from forward queue; no automatic retest or VAD substitution.
+- All-MiniLM-L6-v2 passed 12/12 native retrieval cases (run 47926910843); distinct checkpoint, preliminary 14/20. Do not count again. Separate from untested MS MARCO reranker, whose engineering draft was rejected.
+- SpeechT5 and KittenTTS Nano remain preflight holds, not native failures. Continue with untested specialist candidates after exact metadata/architecture preflight. Prioritize capability gaps over redundant embedding variants where feasible.
