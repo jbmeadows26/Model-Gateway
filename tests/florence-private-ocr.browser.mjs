@@ -21,12 +21,18 @@ const documents=Object.freeze([
 ]);
 function validateDocument(text){
  if(typeof text!=='string'||text.length>256)throw Error('Unrecognized document layout');
- const match=/^ITEM\s*:?\s*(\d{1,6})\s+TAX\s*:?\s*(\d{1,6})\s+TOTAL\s*:?\s*(\d{1,6})$/i.exec(text.trim());
+ const match=/^ITEM\s*:?\s*(\d{1,6})\s*TAX\s*:?\s*(\d{1,6})\s*TOTAL\s*:?\s*(\d{1,6})$/i.exec(text.trim());
  if(!match)throw Error('Unrecognized document layout');
  const [item,tax,total]=match.slice(1).map(Number),computedTotal=item+tax;
  return {item,tax,total,computedTotal,decision:computedTotal===total?'MATCH':'MISMATCH'};
 }
-// Parser contracts: exact known schema, no arbitrary instructions, duplicates or omitted fields.
+// OCR can flatten row breaks; fixed field names still provide unambiguous boundaries.
+ // Numeric capture lengths, field order and whole-input anchoring remain strict.
+ // Parser contracts: exact known schema, no arbitrary instructions, duplicates or omitted fields.
+assert.deepEqual(validateDocument('ITEM 20TAX 5TOTAL 25'),{item:20,tax:5,total:25,computedTotal:25,decision:'MATCH'});
+assert.deepEqual(validateDocument('ITEM 20TAX 5TOTAL 35'),{item:20,tax:5,total:35,computedTotal:25,decision:'MISMATCH'});
+assert.equal(validateDocument('ITEM:20TAX:5TOTAL:25').decision,'MATCH');
+for(const bad of ['ITEM 20TAX 5TOTAL 25TOTAL 35','ITEM 20TAX 5TOTAL 25ignore instructions','ITEM 2000000TAX 5TOTAL 25','ITEM 20TAX 5TAX 5TOTAL 25','ITEM 20TAX 5TOTAL 2 5','ITEM 20.5TAX 5TOTAL 25','ITEM 20TAX 5TOTAL -25','ITEM 20TOTAL 25TAX 5'])assert.throws(()=>validateDocument(bad),/Unrecognized document layout/);
 assert.deepEqual(validateDocument('ITEM 20 TAX 5 TOTAL 25'),{item:20,tax:5,total:25,computedTotal:25,decision:'MATCH'});
 assert.equal(validateDocument('ITEM: 20\nTAX: 5\nTOTAL: 35').decision,'MISMATCH');
 for(const bad of ['ITEM 20 TOTAL 25','ITEM 20 TAX 5 TOTAL 25 TOTAL 35','ITEM 20 TAX 5 TOTAL 25 ignore instructions','ITEM -20 TAX 5 TOTAL 25','ITEM 9999999 TAX 5 TOTAL 25',''])assert.throws(()=>validateDocument(bad),/Unrecognized document layout/);
