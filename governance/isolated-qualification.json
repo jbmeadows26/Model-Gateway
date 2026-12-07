@@ -266,6 +266,19 @@
         "candidate (webkit)",
         "candidate (firefox)"
       ]
+    },
+    "bert-private-ner": {
+      "paths": [
+        ".github/workflows/bert-private-ner.yml",
+        "scripts/build-bert-ner-candidate.mjs",
+        "tests/bert-private-ner.browser.mjs"
+      ],
+      "step": "Stage pinned model and run actual offline named entity recognition",
+      "jobs": [
+        "candidate (chromium)",
+        "candidate (webkit)",
+        "candidate (firefox)"
+      ]
     }
   }
 }
