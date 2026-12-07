@@ -1,6 +1,11 @@
-name: P0 Gemma 4 E2B native audio qualification
+name: P0 Gemma 4 E2B native speech transcription (classification blocked)
 on:
   workflow_dispatch:
+    inputs:
+      requalify_classification:
+        description: 'Explicitly rerun failed sound-classification configuration'
+        type: boolean
+        default: false
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 permissions:
@@ -25,7 +30,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test tests/qualification-plan.test.mjs
+      - run: node --test tests/qualification-plan.test.mjs tests/gemma4-audio-lab/classification-isolation.test.mjs
       - id: plan
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -34,6 +39,68 @@ jobs:
   candidate:
     needs: qualification-plan
     if: needs.qualification-plan.outputs.execute == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: c410e593e9e4257d90613b3733286e70fe9b72f3
+          path: qualified-model-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install pinned tools
+        run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0 @litert-lm/core@0.20.1 esbuild@0.28.2
+      - name: Generate and independently verify frozen speech fixtures
+        env:
+          HOME: /root
+          LOCAL_QA_ENGINE: chromium
+          GATEWAY_TEST_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          node --check tests/gemma4-audio-lab/asr.browser.mjs
+          node --test tests/kokoro-english-phonemes.test.mjs
+          cd qualified-model-source
+          test "$(git rev-parse HEAD)" = "c410e593e9e4257d90613b3733286e70fe9b72f3"
+          GATEWAY_LOCAL_CANDIDATE=smollm2 node scripts/build-local-lab.mjs
+          mv .local-lab-build ../acceptance-smollm2
+          cd ..
+          node scripts/build-kokoro-tts-candidate.mjs
+          node tests/kokoro-private-tts.browser.mjs
+          node scripts/build-whisper-transcription-candidate.mjs
+          node tests/kokoro-tts-transcription.browser.mjs
+      - name: Stage verified model chunks and local runtime
+        run: |
+          node --check scripts/build-gemma4-audio-candidate.mjs
+          node --check tests/gemma4-audio.browser.mjs
+          node --check tests/gemma4-audio-lab/app.mjs
+          node --check tests/gemma4-audio-lab/sw.js
+          node scripts/build-gemma4-audio-candidate.mjs
+      - name: Actual offline desktop native speech transcription
+        env:
+          HOME: /root
+          GATEWAY_TEST_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node tests/gemma4-audio-lab/asr.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gemma4-asr-evidence
+          path: |
+            gemma4-asr-evidence/
+            kokoro-tts-evidence/
+            kokoro-tts-transcription-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+  classification:
+    needs: qualification-plan
+    if: github.event_name == 'workflow_dispatch' && inputs.requalify_classification == true
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     container:

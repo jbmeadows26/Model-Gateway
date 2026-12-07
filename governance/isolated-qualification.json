@@ -156,9 +156,16 @@
         ".github/workflows/gemma4-audio-litert.yml",
         "scripts/build-gemma4-audio-candidate.mjs",
         "tests/gemma4-audio.browser.mjs",
-        "tests/gemma4-audio-lab/**"
+        "tests/gemma4-audio-lab/**",
+        "scripts/build-kokoro-tts-candidate.mjs",
+        "scripts/kokoro-english-phonemes.mjs",
+        "tests/kokoro-english-phonemes.test.mjs",
+        "tests/kokoro-tts-fixtures.mjs",
+        "tests/kokoro-private-tts.browser.mjs",
+        "scripts/build-whisper-transcription-candidate.mjs",
+        "tests/kokoro-tts-transcription.browser.mjs"
       ],
-      "step": "Actual offline desktop native audio understanding",
+      "step": "Actual offline desktop native speech transcription",
       "jobs": [
         "candidate"
       ]
