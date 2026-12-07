@@ -40,7 +40,7 @@ jobs:
                   'and explain what each outcome would imply. No paid services, no fixture-specific prompt tuning, '
                   'no output trimming. Return a short numbered list.')
           payload={'contents':[{'role':'user','parts':[{'text':prompt}]}],
-                   'generationConfig':{'maxOutputTokens':1024}}
+                   'generationConfig':{'maxOutputTokens':4096,'thinkingConfig':{'thinkingLevel':'LOW','includeThoughts':False}}}
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self,*args,**kwargs): return None
           opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
@@ -68,7 +68,11 @@ jobs:
           candidates=data.get('candidates',[])
           if len(candidates)!=1: raise SystemExit('NO_SINGLE_CANDIDATE')
           candidate=candidates[0]
-          if candidate.get('finishReason')!='STOP': raise SystemExit('INCOMPLETE_RESPONSE')
+          counts={k:usage[k] for k in ('promptTokenCount','candidatesTokenCount','thoughtsTokenCount','totalTokenCount') if type(usage.get(k)) is int and usage[k]>=0}
+          reason=candidate.get('finishReason')
+          known={'STOP','MAX_TOKENS','SAFETY','RECITATION','OTHER','CONTINUATION','BLOCKLIST','PROHIBITED_CONTENT','SPII','MALFORMED_FUNCTION_CALL','FINISH_REASON_UNSPECIFIED'}
+          print('RESPONSE_STATUS '+json.dumps({'finish_reason':reason if isinstance(reason,str) and reason in known else 'UNKNOWN','usage':counts},ensure_ascii=True),flush=True)
+          if reason!='STOP': raise SystemExit('INCOMPLETE_RESPONSE')
           answer=''.join(p['text'] for p in candidate.get('content',{}).get('parts',[]) if isinstance(p.get('text'),str) and not p.get('thought'))
           if not answer.strip(): raise SystemExit('EMPTY_RESPONSE')
           answer=answer.replace(key,'[redacted]')
