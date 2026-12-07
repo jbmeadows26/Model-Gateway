@@ -279,6 +279,19 @@
         "candidate (webkit)",
         "candidate (firefox)"
       ]
+    },
+    "msmarco-private-reranking": {
+      "paths": [
+        ".github/workflows/msmarco-private-reranking.yml",
+        "scripts/build-msmarco-reranking-candidate.mjs",
+        "tests/msmarco-private-reranking.browser.mjs"
+      ],
+      "step": "Stage pinned model and run actual offline reranking",
+      "jobs": [
+        "candidate (chromium)",
+        "candidate (webkit)",
+        "candidate (firefox)"
+      ]
     }
   }
 }
