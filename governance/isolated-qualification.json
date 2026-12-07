@@ -226,6 +226,20 @@
       "jobs": [
         "candidate"
       ]
+    },
+    "flan-t5-small-general": {
+      "paths": [
+        ".github/workflows/flan-t5-small-general.yml",
+        "scripts/build-flan-t5-small-candidate.mjs",
+        "tests/flan-t5-small-general.browser.mjs",
+        "tests/private-quality-fixtures.mjs"
+      ],
+      "step": "Stage pinned model and run actual offline general conformance",
+      "jobs": [
+        "candidate (chromium)",
+        "candidate (webkit)",
+        "candidate (firefox)"
+      ]
     }
   }
 }
