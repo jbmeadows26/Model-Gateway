@@ -1,6 +1,11 @@
-name: FLAN-T5 Small isolated general conformance
+name: FLAN-T5 Small (rejected; isolation only)
 on:
   workflow_dispatch:
+    inputs:
+      requalify:
+        description: Explicit strict requalification only after substantive approved correction
+        type: boolean
+        default: false
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 permissions:
@@ -11,7 +16,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   qualification-plan:
-    name: Decide isolated qualification (not release approval)
+    name: Rejected candidate isolation (not model acceptance)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -26,14 +31,27 @@ jobs:
         with:
           node-version: '24'
       - run: node --test tests/qualification-plan.test.mjs
+      - name: Verify rejected candidate stays isolated
+        if: github.event_name != 'workflow_dispatch' || inputs.requalify != true
+        run: |
+          git diff --exit-code 81bbf6bfae1a83561a70e1309bcadd728583eda4 -- scripts/build-flan-t5-small-candidate.mjs tests/flan-t5-small-general.browser.mjs tests/private-quality-fixtures.mjs
+          if git grep -n -E 'flan-t5-small|Xenova/flan-t5-small' -- scripts/build-vercel-public.mjs scripts/stage-private-dual-preview.mjs scripts/build-local-lab.mjs local-lab site/fact-check; then
+            echo 'Blocked configuration exposed in runtime entry points'
+            exit 1
+          fi
       - id: plan
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-          QA_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: node scripts/qa/qualification-plan.mjs flan-t5-small-general
+          REQUALIFY: ${{ github.event_name == 'workflow_dispatch' && inputs.requalify == true }}
+        run: |
+          if [ "$REQUALIFY" = "true" ]; then
+            echo 'execute=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'execute=false' >> "$GITHUB_OUTPUT"
+            echo 'Rejected model quality; isolation only, no native acceptance. Original failure: run 47883780202. Corrective queue #78.' >> "$GITHUB_STEP_SUMMARY"
+          fi
   candidate:
     needs: qualification-plan
-    if: needs.qualification-plan.outputs.execute == 'true'
+    if: github.event_name == 'workflow_dispatch' && inputs.requalify == true && needs.qualification-plan.outputs.execute == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     container:
