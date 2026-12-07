@@ -40,3 +40,5 @@ Sources: docs/qa/private-reviewer-disposition.md; docs/qa/new-model-commercial-u
 - Whisper Base exact q8 configuration rejected: 3/9 native cases (run 47925970230, commit 044d0ad113808915bd3675c5ef41bcba246a2fa7). Speech WER 0%, but silence returned `you` and tone returned `(chiming)` on all browsers. Exclude from forward queue; no automatic retest or VAD substitution.
 - All-MiniLM-L6-v2 passed 12/12 native retrieval cases (run 47926910843); distinct checkpoint, preliminary 14/20. Do not count again. Separate from untested MS MARCO reranker, whose engineering draft was rejected.
 - SpeechT5 and KittenTTS Nano remain preflight holds, not native failures. Continue with untested specialist candidates after exact metadata/architecture preflight. Prioritize capability gaps over redundant embedding variants where feasible.
+
+- BERT Base NER passed 12/12 native entity fixtures (run 47928047317), 3/3 browsers. Preliminary distinct portfolio 15/20. Narrow single-token English scope; no duplicate count. MiniLM integrated head 31/31 passed.
