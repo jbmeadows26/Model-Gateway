@@ -39,15 +39,16 @@ try{
  await context.setOffline(true);await page.reload();await page.waitForFunction(()=>!!globalThis.lab&&document.querySelector('#status').textContent==='Ready',{},{timeout:120000});
  evidence.offlineIntegrity=await page.evaluate(()=>globalThis.lab.verifyInstalled());assert.equal(evidence.offlineIntegrity.verifiedBytes,manifest.bytes);assert.equal(evidence.offlineIntegrity.chunkCount,manifest.chunks.length);assert.equal(evidence.offlineIntegrity.storage,'OPFS');assert.equal(downloads,manifest.chunks.length);
  evidence.runtime=await page.evaluate(()=>globalThis.lab.load());assert.equal(evidence.runtime.backendName,'GPU_ARTISAN');assert.equal(downloads,manifest.chunks.length);
- assert.equal(evidence.runtime.visionBackendName,'GPU');assert(evidence.runtime.maxNumImages>=1);assert.equal(evidence.runtime.maxVisionTokensPerImage,280);
+ assert.equal(evidence.runtime.visionBackendName,'GPU');assert(evidence.runtime.maxNumImages>=1);assert.equal(evidence.runtime.maxVisionTokensPerImage,70);
  await assert.rejects(page.evaluate(()=>globalThis.lab.run('Describe this image',{mime:'application/octet-stream',bytes:[1,2,3]})),/Invalid PNG attachment/);
  await assert.rejects(page.evaluate(()=>globalThis.lab.run('Describe this image',{mime:'image/png',bytes:[1,2,3,4,5,6,7,8]})),/Invalid PNG signature/);
  const hashes=new Set();
  for(const c of fixtures){
   const imageSha256=createHash('sha256').update(c.bytes).digest('hex');assert(!hashes.has(imageSha256));hashes.add(imageSha256);
+  evidence.activeFixture={id:c.id,imageSha256,imageBytes:c.bytes.length,startedAt:new Date().toISOString()};console.log(JSON.stringify({phase:'native-image-start',...evidence.activeFixture}));
   const result=await page.evaluate(({prompt,bytes})=>globalThis.lab.run(prompt,{mime:'image/png',bytes}),{prompt:c.prompt,bytes:Array.from(c.bytes)});
   const verdict={status:result.answer.trim()===c.expected?'conforms':'nonconforming'};
-  const row={id:c.id,prompt:c.prompt,expected:c.expected,imageSha256,imageBytes:c.bytes.length,...result,verdict};evidence.cases.push(row);console.log(JSON.stringify(row));
+  const row={id:c.id,prompt:c.prompt,expected:c.expected,imageSha256,imageBytes:c.bytes.length,...result,verdict};evidence.cases.push(row);delete evidence.activeFixture;console.log(JSON.stringify(row));
  }
  assert.equal(evidence.cases.length,4);
  evidence.pairedControlsPassed=evidence.cases[0].prompt===evidence.cases[1].prompt&&evidence.cases[2].prompt===evidence.cases[3].prompt&&evidence.cases[0].answer.trim()!==evidence.cases[1].answer.trim()&&evidence.cases[2].answer.trim()!==evidence.cases[3].answer.trim();

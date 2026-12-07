@@ -42,9 +42,10 @@ globalThis.lab={
   if(Backend.GPU_ARTISAN===undefined)throw Error('GPU_ARTISAN backend unavailable');
   try{
    await loadLiteRtLm(new URL('/wasm/',location.origin).href);
-   engine=await Engine.create({model:verifiedModel,backend:Backend.GPU_ARTISAN,benchmarkEnabled:true,visionBackend:Backend.GPU,minVisionTokensPerImage:280,maxVisionTokensPerImage:280,mainExecutorSettings:{maxNumTokens:1024,maxNumImages:1}});
+   engine=await Engine.create({model:verifiedModel,backend:Backend.GPU_ARTISAN,benchmarkEnabled:true,visionBackend:Backend.GPU,minVisionTokensPerImage:70,maxVisionTokensPerImage:70,mainExecutorSettings:{maxNumTokens:1024,maxNumImages:1}});
    if(engine.settings.backend!==Backend.GPU_ARTISAN)throw Error('Unexpected resolved backend: '+engine.settings.backend);
    if(engine.settings.visionBackend!==Backend.GPU||engine.settings.mainExecutorSettings.maxNumImages<1)throw Error('Native vision encoder not enabled');
+   if(engine.settings.maxVisionTokensPerImage!==70)throw Error('Unexpected resolved vision token budget: '+engine.settings.maxVisionTokensPerImage);
    return {backend:engine.settings.backend,backendName:'GPU_ARTISAN',visionBackend:engine.settings.visionBackend,visionBackendName:'GPU',maxNumImages:engine.settings.mainExecutorSettings.maxNumImages,maxVisionTokensPerImage:engine.settings.maxVisionTokensPerImage,runtime:manifest.version,storage:'OPFS random-access File'};
   }catch(e){await engine?.delete();engine=null;throw e;}finally{verifiedModel=null;}
  },
