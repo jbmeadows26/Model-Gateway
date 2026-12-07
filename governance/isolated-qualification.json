@@ -186,6 +186,33 @@
       "jobs": [
         "candidate"
       ]
+    },
+    "qwen25-private-general": {
+      "paths": [
+        ".github/workflows/qwen25-private-general.yml",
+        "scripts/build-qwen25-general-candidate.mjs",
+        "tests/qwen25-private-general.browser.mjs",
+        "tests/private-quality-fixtures.mjs"
+      ],
+      "step": "Stage pinned model and run actual offline general conformance",
+      "jobs": [
+        "candidate (chromium)",
+        "candidate (webkit)",
+        "candidate (firefox)"
+      ]
+    },
+    "nomic-private-retrieval": {
+      "paths": [
+        ".github/workflows/nomic-private-retrieval.yml",
+        "scripts/build-nomic-retrieval-candidate.mjs",
+        "tests/nomic-private-retrieval.browser.mjs"
+      ],
+      "step": "Stage pinned model and run actual offline retrieval",
+      "jobs": [
+        "candidate (chromium)",
+        "candidate (webkit)",
+        "candidate (firefox)"
+      ]
     }
   }
 }
