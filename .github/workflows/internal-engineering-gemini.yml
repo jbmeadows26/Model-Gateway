@@ -24,7 +24,7 @@ jobs:
           python3 -I - <<'PY'
           import json, os, sys, urllib.request, urllib.error
           key=os.environ.get('EG79_GEMINI_API_KEY','')
-          preflight={'branch_matches':os.environ.get('GITHUB_REF')=='refs/heads/engineering/issue-79-qualification', 'secret_present':bool(key), 'secret_format_valid':bool(key) and not any(c.isspace() for c in key), 'free_project_confirmed':os.environ.get('EG79_FREE_PROJECT_CONFIRMED')=='true'}
+          preflight={'branch_matches':os.environ.get('GITHUB_REF')=='refs/heads/engineering/issue-79-qualification', 'secret_present':bool(key), 'secret_format_valid':bool(key) and not any(c.isspace() for c in key), 'free_project_confirmed':os.environ.get('EG79_FREE_PROJECT_CONFIRMED','').strip().lower()=='true'}
           print('PREFLIGHT '+json.dumps(preflight),flush=True)
           if not all(preflight.values()):
               print('BLOCKED: owner environment configuration incomplete; no request sent')
