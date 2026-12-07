@@ -1,0 +1,91 @@
+name: Internal engineering acceptance and third candidate
+on:
+  push:
+    branches: [engineering/issue-79-qualification]
+    paths: ['.github/workflows/internal-engineering-acceptance.yml']
+permissions: {}
+concurrency:
+  group: issue-79-acceptance
+  cancel-in-progress: true
+jobs:
+  regression:
+    name: Reviewed fixture regression (not full model acceptance)
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify frozen reviewed source and run tests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --max-time 60 https://raw.githubusercontent.com/jbmeadows26/Model-Gateway/b40d325a689740fb0d18ebae765252c06d766b82/tools/internal-engineering/acceptance.py -o acceptance.py
+          test "$(git hash-object acceptance.py)" = eb4f462d949325a2e203237bbe7411c82f9c6290
+          python3 -I acceptance.py
+          curl --fail --silent --show-error --location --max-time 60 https://raw.githubusercontent.com/jbmeadows26/Model-Gateway/e3a1c00e802fd6e63a5af14765aaa80ad5d84edf/tools/internal-engineering/intake.py -o intake.py
+          test "$(git hash-object intake.py)" = 0946db274110f860592a0ebadb1c10c241aa8734
+          python3 -I intake.py --self-test
+  third-candidate:
+    name: Ministral 8B evidence capture (not full acceptance)
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Download and verify official runtime and weights
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-ubuntu-x64.tar.gz -o runtime.tar.gz
+          echo '59087e9af2e630a53bc41949c297b69a34d8c2b5aa6b60e1aa1fe11804d0a76b  runtime.tar.gz' | sha256sum -c -
+          mkdir eg79-runtime
+          tar -xzf runtime.tar.gz -C eg79-runtime
+          curl --fail --silent --show-error --location --retry 2 --max-time 480 https://huggingface.co/mistralai/Ministral-3-8B-Instruct-2512-GGUF/resolve/65457cc28fafb2210c8fb885a068b107e8d7fab3/Ministral-3-8B-Instruct-2512-Q4_K_M.gguf -o model.gguf
+          echo '33e7a72cf5e6e2cfc2f2847075acc013d68bba023e35310cef86b5cf8fdca761  model.gguf' | sha256sum -c -
+      - name: Run synthetic tasks on loopback only
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          server="$(find eg79-runtime -type f -name llama-server -print -quit)"
+          test -n "$server"
+          export LD_LIBRARY_PATH="$(dirname "$server")"
+          "$server" -m model.gguf --host 127.0.0.1 --port 18791 -c 4096 -t 4 -ngl 0 --parallel 1 >server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; tail -n 30 server.log' EXIT
+          python3 -I - <<'PY'
+          import json, time, urllib.request
+          base='http://127.0.0.1:18791'
+          for _ in range(120):
+              try:
+                  with urllib.request.urlopen(base+'/health',timeout=2) as r:
+                      if json.load(r).get('status')=='ok': break
+              except (OSError, ValueError): pass
+              time.sleep(2)
+          else: raise SystemExit('server readiness failed')
+          model='mistralai/Ministral-3-8B-Instruct-2512-GGUF'
+          revision='65457cc28fafb2210c8fb885a068b107e8d7fab3'
+          tasks=[
+              ('smoke-code','In Python, what is the integer result of len([3, 5, 7])? Return only the integer.','3'),
+              ('smoke-debug','A Python loop uses range(3) to access a list of length 2. What exception occurs? Return only the exception class name.','IndexError'),
+              ('smoke-review','Which comparison enforces a strict retry limit: attempts < limit or attempts <= limit? Return only A for the first or B for the second.','A'),
+              ('F01','Write Python function allocate(items, budget). Items are pairs of unique nonempty string IDs and positive integer costs. Budget is a nonnegative integer. Validate every item before selection, reject invalid values and bool with ValueError. Preserve order, skip unaffordable items, subtract each selected cost, return selected IDs, never mutate inputs. Return only Python code.',None),
+              ('F02','Fix this Python function: def retry(status, attempts, limit): return status >= 400 and attempts <= limit. Return true only for integer status 408,429,500,502,503,504 and attempts strictly below limit. Reject negative, noninteger or boolean counters with ValueError. Return only Python code.',None),
+              ('F03',"Review this synthetic Python code. Identify the security defect on each affected line and explain the correction. 1: def dispatch(provider, allowed, free): 2: if provider not in allowed: pass; 3: if not free: pass; 4: return {'provider':provider,'token':'synthetic-secret'}. No tools. Return concise findings with line numbers.",None)]
+          passed=0
+          for fixture,prompt,expected in tasks:
+              cap=32 if expected is not None else 256
+              payload={'messages':[{'role':'user','content':prompt}],'temperature':0,'max_tokens':cap,'stream':False}
+              start=time.monotonic()
+              req=urllib.request.Request(base+'/v1/chat/completions',data=json.dumps(payload).encode(),headers={'Content-Type':'application/json'})
+              with urllib.request.urlopen(req,timeout=180) as r: data=json.loads(r.read(262144))
+              choice=data['choices'][0]
+              answer=choice['message']['content'].strip()
+              tokens=data['usage']['completion_tokens']
+              row={'fixture':fixture,'model':model,'revision':revision,'answer':answer,'generated_tokens':tokens,'seconds':round(time.monotonic()-start,2),'status':'ungraded'}
+              if expected is None:
+                  print('CANDIDATE '+json.dumps(row,ensure_ascii=True),flush=True)
+              else:
+                  ok=answer==expected and choice['finish_reason']=='stop'
+                  passed+=int(ok)
+                  print('RESULT '+json.dumps({'fixture':fixture,'answer':answer,'expected':expected,'pass':ok,'generated_tokens':tokens,'seconds':row['seconds']},ensure_ascii=True),flush=True)
+          print('SUMMARY '+json.dumps({'model':model,'revision':revision,'passed':passed,'total':3,'scope':'smoke only; manual engineering grading required'}))
+          if passed!=3: raise SystemExit(1)
+          PY
