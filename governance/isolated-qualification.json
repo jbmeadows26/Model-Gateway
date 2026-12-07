@@ -169,6 +169,23 @@
       "jobs": [
         "candidate"
       ]
+    },
+    "multimodal-document-review": {
+      "paths": [
+        ".github/workflows/multimodal-document-review.yml",
+        "tests/multimodal-document-review.browser.mjs",
+        "tests/multimodal-document-review-contract.mjs",
+        "tests/multimodal-document-review.test.mjs",
+        "scripts/build-florence-ocr-candidate.mjs",
+        "tests/florence-private-ocr.browser.mjs",
+        "scripts/build-gemma4-e2b-candidate.mjs",
+        "tests/gemma4-lab/**",
+        "tests/gemma4-e2b.browser.mjs"
+      ],
+      "step": "Actual offline independent document review",
+      "jobs": [
+        "candidate"
+      ]
     }
   }
 }
