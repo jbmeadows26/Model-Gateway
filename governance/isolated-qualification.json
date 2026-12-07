@@ -240,6 +240,19 @@
         "candidate (webkit)",
         "candidate (firefox)"
       ]
+    },
+    "moonshine-base-private-transcription": {
+      "paths": [
+        ".github/workflows/moonshine-base-private-transcription.yml",
+        "scripts/build-moonshine-base-transcription-candidate.mjs",
+        "tests/moonshine-base-private-transcription.browser.mjs"
+      ],
+      "step": "Stage pinned model and run actual offline transcription",
+      "jobs": [
+        "candidate (chromium)",
+        "candidate (webkit)",
+        "candidate (firefox)"
+      ]
     }
   }
 }
