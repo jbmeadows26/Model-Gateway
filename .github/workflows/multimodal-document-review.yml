@@ -1,6 +1,11 @@
-name: P0 Independent multimodal document review
+name: P0 Independent multimodal document review (arithmetic reviewer blocked)
 on:
   workflow_dispatch:
+    inputs:
+      requalify:
+        description: 'Explicit strict requalification of blocked Gemma arithmetic reviewer'
+        type: boolean
+        default: false
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 permissions:
@@ -11,7 +16,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   qualification-plan:
-    name: Decide isolated qualification (not release approval)
+    name: Blocked document reviewer isolation (not model acceptance)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -28,12 +33,18 @@ jobs:
       - run: node --test tests/qualification-plan.test.mjs tests/multimodal-document-review.test.mjs
       - id: plan
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-          QA_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: node scripts/qa/qualification-plan.mjs multimodal-document-review
+          REQUALIFY: ${{ github.event_name == 'workflow_dispatch' && inputs.requalify == true }}
+        run: |
+          if [ "$REQUALIFY" = "true" ]; then
+            echo 'execute=true' >> "$GITHUB_OUTPUT"
+            echo 'Explicit strict requalification; blocked status remains until reviewed native evidence.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'execute=false' >> "$GITHUB_OUTPUT"
+            echo 'Blocked Gemma arithmetic reviewer: isolation checks only. No native review qualification or release approval.' >> "$GITHUB_STEP_SUMMARY"
+          fi
   candidate:
     needs: qualification-plan
-    if: needs.qualification-plan.outputs.execute == 'true'
+    if: github.event_name == 'workflow_dispatch' && inputs.requalify == true && needs.qualification-plan.outputs.execute == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     container:
