@@ -71,6 +71,7 @@ jobs:
           GATEWAY_PRIVATE_DOCUMENT_PREVIEW=1 node scripts/stage-private-dual-preview.mjs
           node --check private-dual-preview/private-dual-offline-sw.js
           node --check private-dual-preview/local-document/lab.mjs
+          node --check private-dual-preview/local-document/model-cache.js
           node tests/workspace-document-classification.browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()

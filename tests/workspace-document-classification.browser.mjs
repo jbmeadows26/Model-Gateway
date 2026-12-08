@@ -54,8 +54,13 @@ try{
  });
  page=await context.newPage();await page.goto(origin+'/workspace');await page.locator('#private-dual-run').waitFor();
  await page.waitForFunction(()=>navigator.serviceWorker.controller?.scriptURL===new URL('/private-dual-offline-sw.js',location.origin).href,null,{timeout:30000});
- const blocked=await page.evaluate(async()=>{const r=await fetch('/local-document/manifest.json',{cache:'no-store'});return r.status;});
- assert.equal(blocked,503,'Workspace may not bootstrap missing installer manifest');evidence.workspaceMissingManifestBlocked=true;
+
+ const blocked=await page.evaluate(async()=>{
+  const paths=['manifest.json','model-cache.js','worker.mjs','vendor/transformers.min.js'];
+  return Promise.all(paths.map(async path=>({path,status:(await fetch('/local-document/'+path,{cache:'no-store'})).status})));
+ });
+ assert(blocked.every(x=>x.status===503),'Workspace may not bootstrap missing child runtime assets: '+JSON.stringify(blocked));
+ evidence.workspaceMissingManifestBlocked=true;evidence.workspaceMissingRuntimeBlocked=blocked;
  await page.locator('#private-dual-kind').selectOption('document-classification');
  const fixture=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=64;c.height=64;c.getContext('2d').fillRect(0,0,64,64);return c.toDataURL('image/png').split(',')[1];});
  await page.locator('#private-document-file').setInputFiles({name:'missing.png',mimeType:'image/png',buffer:Buffer.from(fixture,'base64')});
@@ -67,7 +72,9 @@ try{
  lab.on('pageerror',e=>evidence.installerDiagnostics.push({kind:'pageerror',message:String(e.message).slice(0,300)}));
  lab.on('response',r=>{if(r.url().startsWith(origin+'/local-document/')&&r.status()>=400)evidence.installerDiagnostics.push({kind:'http',path:new URL(r.url()).pathname,status:r.status()});});
  await lab.goto(origin+'/local-document/');
- await lab.getByText('Ready to download.',{exact:true}).waitFor({timeout:120000});
+ await lab.getByText('Ready to download.',{exact:true}).waitFor({timeout:30000});
+ assert.deepEqual(evidence.installerDiagnostics.filter(x=>x.kind==='http'&&x.status===503),[],'Installer bootstrap must not receive 503');
+ evidence.bootstrapDependenciesReady=true;
  evidence.installerController=await lab.evaluate(()=>navigator.serviceWorker.controller?.scriptURL);
  assert.equal(evidence.installerController,origin+'/local-document/sw.js','Installer must own its model-specific controller');
  assert(await lab.locator('#install').isDisabled());
