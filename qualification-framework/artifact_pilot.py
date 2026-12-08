@@ -11,6 +11,8 @@ ENGINES = ("chromium", "webkit", "firefox")
 CASES = {"medical": 0, "software": 1, "gardening": 2}
 STEP = "Stage pinned model and run actual offline retrieval"
 LIMIT = 1024 * 1024
+BGE = dict(candidate="bge-private-retrieval", run=RUN, model=MODEL, revision=REVISION,
+           step=STEP, cases=CASES, dimensions=384)
 
 def require(condition, reason):
     if not condition:
@@ -38,10 +40,12 @@ def select(rows, name):
     require(len(found) == 1, "missing or ambiguous record")
     return found[0]
 
-def validate_run(run, jobs):
-    require(run.get("id") == RUN and run.get("head_sha") == HEAD
+def validate_run(run, jobs, contract=None):
+    contract = contract or BGE
+    run_id, candidate, step_name = contract["run"], contract["candidate"], contract["step"]
+    require(run.get("id") == run_id and run.get("head_sha") == HEAD
             and run.get("run_attempt") == 1 and run.get("event") == "pull_request"
-            and run.get("path") == ".github/workflows/bge-private-retrieval.yml"
+            and run.get("path") == ".github/workflows/" + candidate + ".yml"
             and run.get("repository", {}).get("full_name") == REPO
             and run.get("head_repository", {}).get("full_name") == REPO
             and run.get("status") == "completed" and run.get("conclusion") == "success",
@@ -49,17 +53,18 @@ def validate_run(run, jobs):
     for engine in ENGINES:
         job = select(jobs, f"candidate ({engine})")
         require(job.get("status") == "completed" and job.get("conclusion") == "success"
-                and job.get("run_id") == RUN and job.get("head_sha") == HEAD
+                and job.get("run_id") == run_id and job.get("head_sha") == HEAD
                 and job.get("run_attempt") == 1, "invalid job identity or conclusion")
-        step = select(job.get("steps", []), STEP)
+        step = select(job.get("steps", []), step_name)
         require(step.get("status") == "completed" and step.get("conclusion") == "success",
                 "actual inference step missing or unsuccessful")
 
-def unpack_verified(meta, blob, engine):
+def unpack_verified(meta, blob, engine, contract=None):
+    contract = contract or BGE
     require(engine in ENGINES, "unknown engine")
-    require(meta.get("name") == "bge-private-retrieval-" + engine
+    require(meta.get("name") == contract["candidate"] + "-" + engine
             and meta.get("expired") is False
-            and meta.get("workflow_run", {}).get("id") == RUN
+            and meta.get("workflow_run", {}).get("id") == contract["run"]
             and meta.get("workflow_run", {}).get("head_sha") == HEAD
             and meta.get("workflow_run", {}).get("repository_id") == 1476433555
             and meta.get("workflow_run", {}).get("head_repository_id") == 1476433555
@@ -76,12 +81,14 @@ def unpack_verified(meta, blob, engine):
         raw = archive.read(members[0])
     return raw, digest[7:]
 
-def validate_artifact(meta, blob, engine):
-    raw, digest = unpack_verified(meta, blob, engine)
+def validate_artifact(meta, blob, engine, contract=None):
+    contract = contract or BGE
+    raw, digest = unpack_verified(meta, blob, engine, contract)
+    expected_cases = contract["cases"]
     row = unique_json(raw)
-    require(row.get("scope") == "isolated-bge-private-retrieval"
+    require(row.get("scope") == "isolated-" + contract["candidate"]
             and row.get("sha") == HEAD and row.get("engine") == engine
-            and row.get("model") == MODEL and row.get("revision") == REVISION,
+            and row.get("model") == contract["model"] and row.get("revision") == contract["revision"],
             "payload identity mismatch")
     require(row.get("passed") is True and row.get("fixtureGatePassed") is True
             and "failure" not in row and row.get("outbound") == []
@@ -90,13 +97,13 @@ def validate_artifact(meta, blob, engine):
     for flag in ("physicalDevice", "productionApproved", "redistributionApproved", "qualityCertified"):
         require(row.get(flag) is False, "unexpected approval flag")
     cases = row.get("cases")
-    require(isinstance(cases, list) and len(cases) == len(CASES), "incomplete fixture set")
+    require(isinstance(cases, list) and len(cases) == len(expected_cases), "incomplete fixture set")
     seen = set()
     for case in cases:
         cid = case.get("id")
-        require(cid in CASES and cid not in seen, "unexpected or duplicate fixture")
+        require(cid in expected_cases and cid not in seen, "unexpected or duplicate fixture")
         seen.add(cid)
-        expected = CASES[cid]
+        expected = expected_cases[cid]
         scores = case.get("scores")
         require(isinstance(scores, list) and len(scores) == 3
                 and all(type(x) in (int, float) and math.isfinite(x) for x in scores),
@@ -105,9 +112,14 @@ def validate_artifact(meta, blob, engine):
         require(case.get("ranked") == ranked and type(case.get("expected")) is int
                 and case["expected"] == expected and ranked[0] == expected
                 and scores[ranked[0]] > scores[ranked[1]]
-                and case.get("correct") is True and case.get("dimensions") == 384,
+                and case.get("correct") is True
+                and (contract["dimensions"] is None or case.get("dimensions") == contract["dimensions"]),
                 "frozen retrieval gate failed")
-    return {"engine": engine, "state": "artifact-fixtures-verified",
+        if contract.get("timed"):
+            ms = case.get("elapsedMs")
+            require(type(ms) in (int, float) and math.isfinite(ms) and ms >= 0, "invalid elapsed time")
+    return {"candidate": contract["candidate"], "engine": engine, "state": "artifact-fixtures-verified",
+            "elapsed_ms": [c["elapsedMs"] for c in cases] if contract.get("timed") else None,
             "artifact_id": meta["id"], "archive_sha256": digest,
             "payload_sha256": hashlib.sha256(raw).hexdigest(), "fixtures": len(seen)}
 

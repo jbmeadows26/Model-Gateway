@@ -16,10 +16,10 @@ jobs:
           persist-credentials: false
       - name: Test artifact contract without inference
         run: python3 -m unittest discover -s qualification-framework -v
-      - name: Verify existing exact-commit BGE evidence
+      - name: Verify existing exact-commit retrieval and reranking evidence
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 qualification-framework/artifact_pilot.py
+        run: python3 qualification-framework/artifact_portfolio.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

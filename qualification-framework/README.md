@@ -14,3 +14,6 @@ Independent read-only implementation; base 99896b6e807f4cb3ce6c2dc1d6af90510e580
 The BGE legacy evidence records scores, not raw embeddings or complete pinned runtime/weight hashes; upstream MIT is checked in the candidate build but conversion/runtime distribution review remains pending. No certification or count change. Contract fixtures are synthetic tests of evidence validation, not inference.
 
 Pilot workflow is push-only on the isolated track. No edits to integrated functional acceptance, existing specialist workflows, deployment or billing. A draft PR against qa/functional-acceptance will allow integration review; do not merge or promote without authorization.
+
+## Expansion
+Initial run 48130335058 verified 6/6 contract tests and 9/9 historical BGE fixtures across three browsers. The next implementation generalizes the adapter to E5, MiniLM, Nomic and MS MARCO reranking, retaining exact frozen fixture IDs and thresholds. Registry coverage explicitly marks all unsupported candidates. Only Nomic records fixture elapsed time. No new model count or release claim.

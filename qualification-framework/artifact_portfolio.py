@@ -1,0 +1,84 @@
+"""Independent exact-head artifact verification for ranking capabilities.
+No new inference, no qualification promotion; all missing adapters remain explicit.
+"""
+import json, os
+from pathlib import Path
+from artifact_pilot import (HEAD, ENGINES, BGE, STEP, CASES, api, complete,
+    validate_run, validate_artifact, select, download, require)
+
+ALT = {"accounting": 1, "networking": 2, "cooking": 0}
+HOLDOUT = CASES | {"heldout-paraphrase": 0}
+CONTRACTS = [
+    BGE,
+    dict(candidate="e5-private-retrieval",run=48020493747,model="Xenova/e5-small-v2",
+         revision="02af79985278377e65c724a76275707cb0333c70",step=STEP,cases=ALT,dimensions=384),
+    dict(candidate="minilm-private-retrieval",run=48020493616,model="Xenova/all-MiniLM-L6-v2",
+         revision="751bff37182d3f1213fa05d7196b954e230abad9",step=STEP,cases=HOLDOUT,dimensions=384),
+    dict(candidate="nomic-private-retrieval",run=48020494447,model="nomic-ai/nomic-embed-text-v1.5",
+         revision="d2b69e1ef22de7e4c571959be752fc77c2383fec",step=STEP,cases=ALT,dimensions=768,timed=True),
+    dict(candidate="msmarco-private-reranking",run=48020500146,model="cross-encoder/ms-marco-MiniLM-L6-v2",
+         revision="233902d25c440f23af6f7d6e94d2946bac0bee0a",
+         step="Stage pinned model and run actual offline reranking",cases=HOLDOUT,dimensions=None),
+]
+
+def aggregate_inventory(registry, reports):
+    """Evidence coverage only: never substitutes for a qualification gate."""
+    keys = set(registry["candidates"])
+    require(len({c["candidate"] for c in CONTRACTS}) == len(CONTRACTS)
+            and {c["candidate"] for c in CONTRACTS} <= keys, "candidate registry mismatch")
+    rows = []
+    for key in sorted(keys):
+        matches = [r for r in reports if r["candidate"] == key]
+        if not matches:
+            state = "adapter-missing"
+        elif len(matches) != 1:
+            state = "ambiguous"
+        else:
+            engines = matches[0]["results"]
+            state = ("artifact-fixtures-verified" if len(engines) == len(ENGINES)
+                     and {r["engine"] for r in engines} == set(ENGINES)
+                     and all(r["state"] == "artifact-fixtures-verified" for r in engines)
+                     else "blocked")
+        rows.append({"candidate":key,"state":state})
+    return rows
+
+def main():
+    token = os.environ["GITHUB_TOKEN"]
+    registry = json.loads(Path("governance/isolated-qualification.json").read_text())
+    reports = []
+    for c in CONTRACTS:
+        key, run = c["candidate"], c["run"]
+        results = []
+        try:
+            validate_run(api(f"/actions/runs/{run}", token),
+                         complete(api(f"/actions/runs/{run}/attempts/1/jobs?per_page=100", token),"jobs"), c)
+            artifacts = complete(api(f"/actions/runs/{run}/artifacts?per_page=100",token),"artifacts")
+            for engine in ENGINES:
+                try:
+                    meta = select(artifacts, key + "-" + engine)
+                    results.append(validate_artifact(meta, download(meta["id"], token), engine, c))
+                except Exception as exc:
+                    results.append({"engine":engine,"state":"blocked","error_class":type(exc).__name__})
+        except Exception as exc:
+            results = [{"engine":e,"state":"blocked","error_class":type(exc).__name__} for e in ENGINES]
+        reports.append({"candidate":key,"source_run":run,"source_attempt":1,
+                        "model":c["model"],"revision":c["revision"],"results":results,
+                        "license_provenance":"not-established-by-legacy-payload",
+                        "qualification":"not-determined"})
+    coverage = aggregate_inventory(registry, reports)
+    report = {"schema":"gateway.qualification-artifact-inventory.v1",
+              "source_head":HEAD,"historical":True,"reports":reports,"registry_coverage":coverage,
+              "new_qualified_models":0,"production_approved":False,"physical_device_certified":False,
+              "limits":["Scores are not raw embedding vectors. No fresh inference.",
+                        "Legacy evidence lacks complete weight/runtime hashes and redistribution provenance.",
+                        "Missing adapters are outstanding; no qualification or release claim.",
+                        "Nomic elapsed_ms is observed fixture wall time, not token throughput."]}
+    path = Path("qualification-artifact-pilot")
+    path.mkdir(exist_ok=True)
+    (path / "report.json").write_text(json.dumps(report,indent=2)+"\n")
+    print(json.dumps(report))
+    require(all(r["state"] == "artifact-fixtures-verified" for x in reports for r in x["results"]),
+            "one or more implemented artifact adapters failed")
+
+if __name__ == "__main__":
+    main()
