@@ -47,3 +47,6 @@ Sources: docs/qa/private-reviewer-disposition.md; docs/qa/new-model-commercial-u
 
 - MiniLM L12 extractive QA exact q8 configuration rejected: 12/15 frozen exact-span cases (run 47957390118, commit e32a69740242c3e3ac8294a99d35f5b5d9845a72); opening-time answer included valid additional context but failed strict span contract. Preserve audit 7501440978; no rerun or threshold changes.
 - Mozilla DocOrNot passed 12/12 actual native classification fixtures plus malformed-image controls across 3/3 browsers (run 47960268274). Preliminary distinct portfolio 17/20. Prior integrated head 33/33 passed.
+
+- RT-DETRv2 R18 excluded following preflight failure: pinned card lacked explicit upstream checkpoint linkage (run 47968009892; audit 7502899096). No inference reached, no quality conclusion or retry.
+- XLM-R language detection passed metadata-first gate and 18/18 native language cases across three browsers (run 47995983479). Preliminary distinct portfolio 18/20. Prior DocOrNot integrated head 34/34 passed.
