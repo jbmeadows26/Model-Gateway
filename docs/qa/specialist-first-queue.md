@@ -42,3 +42,5 @@ Sources: docs/qa/private-reviewer-disposition.md; docs/qa/new-model-commercial-u
 - SpeechT5 and KittenTTS Nano remain preflight holds, not native failures. Continue with untested specialist candidates after exact metadata/architecture preflight. Prioritize capability gaps over redundant embedding variants where feasible.
 
 - BERT Base NER passed 12/12 native entity fixtures (run 47928047317), 3/3 browsers. Preliminary distinct portfolio 15/20. Narrow single-token English scope; no duplicate count. MiniLM integrated head 31/31 passed.
+
+- Official MS MARCO MiniLM-L6-v2 cross-encoder passed 12/12 native ranking fixtures plus malformed-input controls across 3/3 browsers (run 47941397791). Distinct checkpoint from all-MiniLM-L6-v2 embedding model; previous Phi draft remains discarded. Official publisher artifact resolves conversion-license hold for this exact graph. Preliminary distinct portfolio 16/20. Prior BERT integrated head 32/32 passed.
