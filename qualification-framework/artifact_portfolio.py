@@ -50,20 +50,23 @@ def main():
     reports = []
     for c in CONTRACTS:
         key, run = c["candidate"], c["run"]
+        attempt = c.get("attempt", 1)
         results = []
         try:
-            validate_run(api(f"/actions/runs/{run}", token),
-                         complete(api(f"/actions/runs/{run}/attempts/1/jobs?per_page=100", token),"jobs"), c)
+            jobs = complete(api(f"/actions/runs/{run}/attempts/{attempt}/jobs?per_page=100", token),"jobs")
+            validate_run(api(f"/actions/runs/{run}", token), jobs, c)
             artifacts = complete(api(f"/actions/runs/{run}/artifacts?per_page=100",token),"artifacts")
             for engine in ENGINES:
                 try:
                     meta = select(artifacts, key + "-" + engine)
+                    from artifact_pilot import verify_upload_window
+                    verify_upload_window(meta, select(jobs, f"candidate ({engine})"))
                     results.append(validate_artifact(meta, download(meta["id"], token), engine, c))
                 except Exception as exc:
                     results.append({"engine":engine,"state":"blocked","error_class":type(exc).__name__})
         except Exception as exc:
             results = [{"engine":e,"state":"blocked","error_class":type(exc).__name__} for e in ENGINES]
-        reports.append({"candidate":key,"source_run":run,"source_attempt":1,
+        reports.append({"candidate":key,"source_run":run,"source_attempt":attempt,
                         "model":c["model"],"revision":c["revision"],"results":results,
                         "license_provenance":"not-established-by-legacy-payload",
                         "qualification":"not-determined"})

@@ -1,5 +1,6 @@
 """Read-only artifact validation. Never grants model or production approval."""
 import hashlib, io, json, math, os, re, urllib.request, urllib.error, zipfile
+from datetime import datetime
 from pathlib import Path
 
 HEAD = "99896b6e807f4cb3ce6c2dc1d6af90510e5807e0"
@@ -43,8 +44,9 @@ def select(rows, name):
 def validate_run(run, jobs, contract=None):
     contract = contract or BGE
     run_id, candidate, step_name = contract["run"], contract["candidate"], contract["step"]
+    attempt = contract.get("attempt", 1)
     require(run.get("id") == run_id and run.get("head_sha") == HEAD
-            and run.get("run_attempt") == 1 and run.get("event") == "pull_request"
+            and run.get("run_attempt") == attempt and run.get("event") == "pull_request"
             and run.get("path") == ".github/workflows/" + candidate + ".yml"
             and run.get("repository", {}).get("full_name") == REPO
             and run.get("head_repository", {}).get("full_name") == REPO
@@ -54,10 +56,22 @@ def validate_run(run, jobs, contract=None):
         job = select(jobs, f"candidate ({engine})")
         require(job.get("status") == "completed" and job.get("conclusion") == "success"
                 and job.get("run_id") == run_id and job.get("head_sha") == HEAD
-                and job.get("run_attempt") == 1, "invalid job identity or conclusion")
+                and job.get("run_attempt") == attempt, "invalid job identity or conclusion")
         step = select(job.get("steps", []), step_name)
         require(step.get("status") == "completed" and step.get("conclusion") == "success",
                 "actual inference step missing or unsuccessful")
+
+def verify_upload_window(meta, job):
+    """Bind archive to the successful upload step; never infer attempt from name alone."""
+    step = select(job.get("steps", []), "Run actions/upload-artifact@v4")
+    require(step.get("status") == "completed" and step.get("conclusion") == "success",
+            "artifact upload unsuccessful")
+    def timestamp(value):
+        require(isinstance(value, str) and value.endswith("Z"), "missing UTC timestamp")
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    start, end = timestamp(step.get("started_at")), timestamp(step.get("completed_at"))
+    created, updated = timestamp(meta.get("created_at")), timestamp(meta.get("updated_at"))
+    require(start <= created <= updated <= end, "artifact outside successful upload window")
 
 def unpack_verified(meta, blob, engine, contract=None):
     contract = contract or BGE

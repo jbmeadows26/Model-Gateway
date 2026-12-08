@@ -40,7 +40,8 @@
     },
     "flags": [],
     "step": "Stage pinned model and run actual offline named entity recognition",
-    "dimensions": null
+    "dimensions": null,
+    "attempt": 2
   },
   {
     "candidate": "xlmr-private-language-detection",
