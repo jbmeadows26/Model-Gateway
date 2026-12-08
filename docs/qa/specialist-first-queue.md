@@ -44,3 +44,6 @@ Sources: docs/qa/private-reviewer-disposition.md; docs/qa/new-model-commercial-u
 - BERT Base NER passed 12/12 native entity fixtures (run 47928047317), 3/3 browsers. Preliminary distinct portfolio 15/20. Narrow single-token English scope; no duplicate count. MiniLM integrated head 31/31 passed.
 
 - Official MS MARCO MiniLM-L6-v2 cross-encoder passed 12/12 native ranking fixtures plus malformed-input controls across 3/3 browsers (run 47941397791). Distinct checkpoint from all-MiniLM-L6-v2 embedding model; previous Phi draft remains discarded. Official publisher artifact resolves conversion-license hold for this exact graph. Preliminary distinct portfolio 16/20. Prior BERT integrated head 32/32 passed.
+
+- MiniLM L12 extractive QA exact q8 configuration rejected: 12/15 frozen exact-span cases (run 47957390118, commit e32a69740242c3e3ac8294a99d35f5b5d9845a72); opening-time answer included valid additional context but failed strict span contract. Preserve audit 7501440978; no rerun or threshold changes.
+- Mozilla DocOrNot passed 12/12 actual native classification fixtures plus malformed-image controls across 3/3 browsers (run 47960268274). Preliminary distinct portfolio 17/20. Prior integrated head 33/33 passed.
