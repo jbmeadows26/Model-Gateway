@@ -27,10 +27,10 @@ const cacheSnapshot=async p=>p.evaluate(async()=>{
  for(const spec of [{scope:'/local-vision/',shell:'eg-local-shell-v1-smolvlm-vision',modelCache:'eg-local-model-v1-smolvlm-vision'},{scope:'/local-speech/',shell:'eg-local-shell-v1-whisper-transcription',modelCache:'eg-local-model-v1-whisper-transcription'}]){
   const names=await caches.keys(),entry={scope:spec.scope,shellPresent:names.includes(spec.shell),modelCachePresent:names.includes(spec.modelCache)};
   if(entry.shellPresent){const c=await caches.open(spec.shell),key=new URL(spec.scope+'manifest.json',location.origin).href;const response=await c.match(key);entry.manifestPresent=!!response;entry.shellKeys=(await c.keys()).map(r=>new URL(r.url).pathname);if(response){try{const bytes=await response.arrayBuffer();entry.manifestBytes=bytes.byteLength;entry.manifestSHA256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');}catch{entry.manifestUnreadable=true;}}}
-  if(entry.modelCachePresent){const c=await caches.open(spec.modelCache);entry.artifactKeys=(await c.keys()).map(r=>new URL(r.url).pathname+new URL(r.url).search);}
+  if(entry.modelCachePresent){const c=await caches.open(spec.modelCache);entry.artifactKeys=(await c.keys()).map(r=>new URL(r.url).pathname+new URL(r.url).search);const configKey=entry.artifactKeys.find(k=>k.endsWith('/config.json'));if(configKey){entry.configKey=new URL(configKey,location.origin).href;const response=await c.match(entry.configKey);if(response){const bytes=new Uint8Array(await response.arrayBuffer()),prefix=new TextEncoder().encode('blob '+bytes.byteLength+'\0'),input=new Uint8Array(prefix.length+bytes.length);input.set(prefix);input.set(bytes,prefix.length);entry.configBytes=bytes.byteLength;entry.configGitSHA1=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-1',input)),x=>x.toString(16).padStart(2,'0')).join('');}}}
   snapshots.push(entry);
  }
- return {controller:navigator.serviceWorker?.controller?.scriptURL??null,snapshots};
+ return {origin:location.origin,controller:navigator.serviceWorker?.controller?.scriptURL??null,estimate:await navigator.storage.estimate().catch(()=>null),persisted:await navigator.storage.persisted?.().catch(()=>null),snapshots};
 });
 evidence.storageObservations=[];
 let browser,page;
@@ -39,10 +39,31 @@ try{
  context.on('request',r=>{if(privatePhase&&!r.url().startsWith(origin+'/')&&!r.url().startsWith('blob:'))evidence.outbound.push(r.url().split('?')[0]);});
  await context.route('**/*',r=>{const u=r.request().url();if(u.startsWith(origin+'/'))return r.continue();if(!privatePhase&&/(^|\.)hf\.co$|(^|\.)huggingface\.co$/.test(new URL(u).hostname))return r.continue();return r.abort();});
  await context.addInitScript(()=>{window.__mediaRuns=[];const post=Worker.prototype.postMessage;Worker.prototype.postMessage=function(data,...args){if(data?.image instanceof Uint8Array||data?.audio instanceof Float32Array){const entry={kind:data.image?'image':'audio',bytes:data.image?.length,samples:data.audio?.length};window.__mediaRuns.push(entry);this.addEventListener('message',e=>{if(['result','error'].includes(e.data?.type))entry.terminal=e.data;});}return Reflect.apply(post,this,[data,...args]);};});
- for(const scope of ['/local-vision/','/local-speech/']){const p=await context.newPage();await p.goto(origin+scope);await p.getByText('Ready to download.',{exact:true}).waitFor({timeout:120000});assert(await p.locator('#install').isDisabled());await p.locator('#consent').check();await p.locator('#install').click();await p.getByText('Download verified. Ready for local execution.',{exact:true}).waitFor({timeout:300000});evidence.storageObservations.push({phase:'installer-before-close',scope,observed:await cacheSnapshot(p)});await p.close();evidence.checks.push({id:'install:'+scope,passed:true});}
- privatePhase=true;page=await context.newPage();await page.goto(origin+'/workspace');
+ // Match the actual user flow: workspace stays open while installer links open
+ // separate tabs. Unlike the prior test, the temporary context never has zero pages.
+ page=await context.newPage();await page.goto(origin+'/workspace');
+ await page.locator('#unified-media-run').waitFor({timeout:60000});
+ await page.waitForFunction(()=>navigator.serviceWorker.controller?.scriptURL.endsWith('/private-dual-offline-sw.js'),null,{timeout:60000});
+ evidence.storageObservations.push({phase:'workspace-before-install',observed:await cacheSnapshot(page)});
+ for(const scope of ['/local-vision/','/local-speech/']){const p=await context.newPage();await p.goto(origin+scope);await p.getByText('Ready to download.',{exact:true}).waitFor({timeout:120000});assert(await p.locator('#install').isDisabled());await p.locator('#consent').check();await p.locator('#install').click();await p.getByText('Download verified. Ready for local execution.',{exact:true}).waitFor({timeout:300000});evidence.storageObservations.push({phase:'installer-before-close',scope,observed:await cacheSnapshot(p)});await p.close();evidence.storageObservations.push({phase:'workspace-after-installer-close',scope,observed:await cacheSnapshot(page)});evidence.checks.push({id:'install:'+scope,passed:true});}
+ privatePhase=true;
  const run=page.locator('#unified-media-run'),status=page.locator('#unified-media-status'),file=page.locator('#unified-media-file');await run.waitFor({timeout:60000});evidence.storageObservations.push({phase:'workspace-before-dispatch',observed:await cacheSnapshot(page)});
  const wait=()=>page.waitForFunction(()=>['complete','error','cancelled'].includes(document.querySelector('#unified-media-status')?.dataset.state),null,{timeout:240000});
+ // Verify native Web Lock cancellation while another same-origin operation owns
+ // the lock. This is a resource/lifecycle test, not model inference.
+ await page.evaluate(async()=>{window.__holdLease=new Promise(resolve=>{navigator.locks.request('elephant-gateway:device-resource:v1',async()=>{resolve();await new Promise(release=>window.__releaseLease=release);});});await window.__holdLease;});
+ try{
+  await page.locator('#prompt').fill('What color is the large circle? Answer with one color word.');
+  await file.setInputFiles({name:'queued.png',mimeType:'image/png',buffer:Buffer.alloc(128)});
+  const before=await page.evaluate(()=>window.__mediaRuns.length);
+  await run.click();await page.locator('#unified-media-cancel').click();await wait();
+  assert.equal(await status.getAttribute('data-state'),'cancelled');
+  assert.equal(await page.evaluate(()=>window.__mediaRuns.length),before);
+  assert.equal(await page.locator('#export').isDisabled(),true);
+  evidence.checks.push({id:'cancel-queued-resource-no-dispatch',passed:true});
+ }finally{await page.evaluate(()=>window.__releaseLease?.());}
+ // The unchanged real image/speech accuracy gates below prove subsequent recovery.
+
  for(const [color,expected] of [['#e02020','red'],['#2050e0','blue']]){
   const png=await page.evaluate(color=>{const c=document.createElement('canvas');c.width=c.height=512;const x=c.getContext('2d');x.fillStyle='white';x.fillRect(0,0,512,512);x.fillStyle=color;x.beginPath();x.arc(256,256,190,0,Math.PI*2);x.fill();return c.toDataURL('image/png').split(',')[1];},color);
   await page.locator('#unified-media-task').selectOption('vision');await page.locator('#prompt').fill('What color is the large circle? Answer with one color word.');await file.setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
