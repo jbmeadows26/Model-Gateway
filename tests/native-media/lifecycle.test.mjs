@@ -68,3 +68,7 @@ test('invalid, truncated, forged format and overlength rejected',()=>{
 
 import {recordingForTranscription} from '../../scripts/native-media/recorded-audio.mjs';
 test('compressed uploads cannot impersonate a locally captured recording',async()=>{await assert.rejects(recordingForTranscription(new Blob([new Uint8Array(80)],{type:'audio/webm'}),{signal:new AbortController().signal}),/Untrusted recording/);});
+
+import {validateTimestamps,videoLimits,selectedVideoFrames} from '../../scripts/native-media/video-frames.mjs';
+test('selected video timestamps reject ambiguous, oversized and unordered requests',()=>{assert.deepEqual(validateTimestamps([0,1,2],3),[0,1,2]);for(const x of [[],[0,0],[2,1],[-1],[3],[NaN],Array.from({length:videoLimits.frames+1},(_,i)=>i)])assert.throws(()=>validateTimestamps(x,3));assert.throws(()=>validateTimestamps([0],31));});
+test('video without consent or with unsupported type fails before decode',async()=>{const signal=new AbortController().signal;await assert.rejects(selectedVideoFrames(new Blob([new Uint8Array(64)],{type:'video/mp4'}),{signal,consume:async()=>{}}),/consent/);await assert.rejects(selectedVideoFrames(new Blob([new Uint8Array(64)],{type:'application/octet-stream'}),{consent:true,signal,consume:async()=>{}}),/Unsupported/);});
