@@ -1,0 +1,47 @@
+// Actual model inference through ONE existing workspace UI; online shell only.
+import {chromium,webkit,firefox} from 'playwright';
+import {createServer} from 'node:http';
+import {readFile,stat,mkdir,writeFile} from 'node:fs/promises';
+import {resolve,extname,sep} from 'node:path';
+import {createHash} from 'node:crypto';
+import assert from 'node:assert/strict';
+const engine=process.env.LOCAL_QA_ENGINE,engines={chromium,webkit,firefox};assert(Object.hasOwn(engines,engine));
+const root=resolve('private-dual-preview'),types={'.html':'text/html','.mjs':'text/javascript','.js':'text/javascript','.css':'text/css','.json':'application/json','.wasm':'application/wasm','.svg':'image/svg+xml'};
+const evidence={scope:'isolated-unified-specialist-workspace-online-shell',engine,sha:process.env.GATEWAY_TEST_SHA,physicalDevice:false,productionApproved:false,redistributionApproved:false,checks:[],outbound:[],forbidden:[]};
+let privatePhase=false;
+const server=createServer(async(req,res)=>{try{
+ const u=new URL(req.url,'http://localhost');if(req.method!=='GET'||u.pathname.startsWith('/api/')){if(privatePhase)evidence.forbidden.push({method:req.method,path:u.pathname});res.writeHead(403).end();return;}
+ let p=resolve(root,'.'+decodeURIComponent(u.pathname==='/workspace'?'/workspace.html':u.pathname));if(p!==root&&!p.startsWith(root+sep)){res.writeHead(403).end();return;}
+ if((await stat(p)).isDirectory())p=resolve(p,'index.html');res.setHeader('Content-Type',types[extname(p)]||'application/octet-stream');
+ if(p.endsWith('/worker.mjs'))res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'self' blob:");
+ res.end(await readFile(p));
+}catch{res.writeHead(404).end();}});
+const url='https://huggingface.co/datasets/Xenova/transformers.js-docs/resolve/47434bbc0cc31505529ab99fd92112b67df3e38e/jfk.wav';
+const response=await fetch(url,{signal:AbortSignal.timeout(30000)});assert(response.ok);const speech=Buffer.from(await response.arrayBuffer());assert.equal(speech.length,1940478);assert.equal(createHash('sha256').update(speech).digest('hex'),'aa81c2552465568567e670f3823117e633900d16bd6202346a72f3c8464c74c8');
+const reference='And so my fellow Americans ask not what your country can do for you ask what you can do for your country';
+function wer(a,b){const tokens=s=>s.toLowerCase().replace(/[^a-z0-9\s]/g,' ').trim().split(/\s+/).filter(Boolean);a=tokens(a);b=tokens(b);let row=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){const next=[i];for(let j=1;j<=b.length;j++)next[j]=Math.min(row[j]+1,next[j-1]+1,row[j-1]+(a[i-1]===b[j-1]?0:1));row=next;}return row[b.length]/a.length;}
+await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
+let browser,page;
+try{
+ browser=await engines[engine].launch();const context=await browser.newContext({viewport:{width:390,height:844},...(engine==='firefox'?{}:{isMobile:true,hasTouch:true})});
+ context.on('request',r=>{if(privatePhase&&!r.url().startsWith(origin+'/')&&!r.url().startsWith('blob:'))evidence.outbound.push(r.url().split('?')[0]);});
+ await context.route('**/*',r=>{const u=r.request().url();if(u.startsWith(origin+'/'))return r.continue();if(!privatePhase&&/(^|\.)hf\.co$|(^|\.)huggingface\.co$/.test(new URL(u).hostname))return r.continue();return r.abort();});
+ await context.addInitScript(()=>{window.__mediaRuns=[];const post=Worker.prototype.postMessage;Worker.prototype.postMessage=function(data,...args){if(data?.image instanceof Uint8Array||data?.audio instanceof Float32Array){const entry={kind:data.image?'image':'audio',bytes:data.image?.length,samples:data.audio?.length};window.__mediaRuns.push(entry);this.addEventListener('message',e=>{if(['result','error'].includes(e.data?.type))entry.terminal=e.data;});}return Reflect.apply(post,this,[data,...args]);};});
+ for(const scope of ['/local-vision/','/local-speech/']){const p=await context.newPage();await p.goto(origin+scope);await p.getByText('Ready to download.',{exact:true}).waitFor({timeout:120000});assert(await p.locator('#install').isDisabled());await p.locator('#consent').check();await p.locator('#install').click();await p.getByText('Download verified. Ready for local execution.',{exact:true}).waitFor({timeout:300000});await p.close();evidence.checks.push({id:'install:'+scope,passed:true});}
+ privatePhase=true;page=await context.newPage();await page.goto(origin+'/workspace');
+ const run=page.locator('#unified-media-run'),status=page.locator('#unified-media-status'),file=page.locator('#unified-media-file');await run.waitFor({timeout:60000});
+ const wait=()=>page.waitForFunction(()=>['complete','error','cancelled'].includes(document.querySelector('#unified-media-status')?.dataset.state),null,{timeout:240000});
+ for(const [color,expected] of [['#e02020','red'],['#2050e0','blue']]){
+  const png=await page.evaluate(color=>{const c=document.createElement('canvas');c.width=c.height=512;const x=c.getContext('2d');x.fillStyle='white';x.fillRect(0,0,512,512);x.fillStyle=color;x.beginPath();x.arc(256,256,190,0,Math.PI*2);x.fill();return c.toDataURL('image/png').split(',')[1];},color);
+  await page.locator('#unified-media-task').selectOption('vision');await page.locator('#prompt').fill('What color is the large circle? Answer with one color word.');await file.setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+  const before=await page.evaluate(()=>window.__mediaRuns.length);await run.click();await wait();assert.equal(await status.getAttribute('data-state'),'complete',await status.innerText());
+  const runs=await page.evaluate(n=>window.__mediaRuns.slice(n),before);assert.equal(runs.length,1);assert.equal(runs[0].terminal?.type,'result');assert.equal(runs[0].bytes,512*512*3);const raw=runs[0].terminal.answer;assert.equal((await page.locator('#results .answers pre').innerText()).trim(),raw.trim());
+  const passed=raw.trim().toLowerCase().replace(/[.!]$/,'')===expected;evidence.checks.push({id:'vision:'+expected,raw,expected,passed});assert(passed);
+ }
+ await page.locator('#unified-media-task').selectOption('transcription');await file.setInputFiles({name:'speech.wav',mimeType:'audio/wav',buffer:speech});
+ const before=await page.evaluate(()=>window.__mediaRuns.length);await run.click();await wait();assert.equal(await status.getAttribute('data-state'),'complete',await status.innerText());
+ const runs=await page.evaluate(n=>window.__mediaRuns.slice(n),before);assert.equal(runs.length,1);assert.equal(runs[0].terminal?.type,'result');assert(runs[0].samples>=4000&&runs[0].samples<=480000);const raw=runs[0].terminal.answer;assert.equal((await page.locator('#results .answers pre').innerText()).trim(),raw.trim());const errorRate=wer(reference,raw);evidence.checks.push({id:'speech',raw,reference,wordErrorRate:errorRate,passed:errorRate<=0.2});assert(errorRate<=0.2);
+ await file.setInputFiles({name:'invalid.wav',mimeType:'audio/wav',buffer:Buffer.alloc(128)});const count=await page.evaluate(()=>window.__mediaRuns.length);await run.click();await wait();assert.equal(await status.getAttribute('data-state'),'error');assert.equal(await page.evaluate(()=>window.__mediaRuns.length),count);evidence.checks.push({id:'invalid-media-no-dispatch',passed:true});
+ assert.deepEqual(evidence.outbound,[]);assert.deepEqual(evidence.forbidden,[]);evidence.passed=true;
+}catch(e){evidence.passed=false;evidence.failure=String(e);evidence.status=await page?.locator('#unified-media-status').innerText({timeout:2000}).catch(()=>null);throw e;}
+finally{await mkdir('unified-specialist-evidence',{recursive:true});await writeFile('unified-specialist-evidence/'+engine+'.json',JSON.stringify(evidence,null,2));await browser?.close();await new Promise(r=>server.close(r));}
