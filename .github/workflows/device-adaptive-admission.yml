@@ -1,0 +1,26 @@
+name: Device-adaptive admission policy
+on:
+  push:
+    branches: [engineering/device-adaptive-resources]
+    paths:
+      - scripts/device-adaptive-admission.mjs
+      - tests/device-adaptive-admission.test.mjs
+      - .github/workflows/device-adaptive-admission.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: device-adaptive-admission-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/device-adaptive-admission.test.mjs
