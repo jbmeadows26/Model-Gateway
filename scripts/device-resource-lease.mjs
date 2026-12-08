@@ -21,7 +21,7 @@ export async function withDeviceResourceLease({locks=globalThis.navigator?.locks
     await new Promise(()=>{});
     return;
    }
-   if(failed)reject(error);else resolve(result);
+   if(failed)reject(error);else if(signal?.aborted)reject(signal.reason);else resolve(result);
   };
   try{Promise.resolve(locks.request(DEVICE_RESOURCE_LOCK,options,acquired)).catch(reject);}
   catch(e){reject(e);}
