@@ -305,6 +305,19 @@
         "candidate (webkit)",
         "candidate (firefox)"
       ]
+    },
+    "rtdetr-private-detection": {
+      "paths": [
+        ".github/workflows/rtdetr-private-detection.yml",
+        "scripts/build-rtdetr-detection-candidate.mjs",
+        "tests/rtdetr-private-detection.browser.mjs"
+      ],
+      "step": "Stage pinned model and run actual offline object detection",
+      "jobs": [
+        "candidate (chromium)",
+        "candidate (webkit)",
+        "candidate (firefox)"
+      ]
     }
   }
 }
