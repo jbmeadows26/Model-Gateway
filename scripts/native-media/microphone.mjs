@@ -28,11 +28,9 @@ export async function startMicrophone({consent, signal, env = globalThis} = {}) 
   const hiddenPending = () => { if (env.document.visibilityState !== 'visible') cancelPending(); };
   signal.addEventListener('abort',cancelPending,{once:true});
   env.document.addEventListener('visibilitychange',hiddenPending);
-  let abandoned = false;
-  request.then(stream => { if (abandoned) stopTracks(stream); },()=>{});
   let stream;
   try { stream = await Promise.race([request,cancelled]); }
-  catch (error) { abandoned = true; throw error; }
+  catch (error) { request.then(stopTracks,()=>{}); throw error; }
   finally {
     signal.removeEventListener('abort',cancelPending);
     env.document.removeEventListener('visibilitychange',hiddenPending);
@@ -77,7 +75,7 @@ export async function startMicrophone({consent, signal, env = globalThis} = {}) 
   recorder.onstop = () => {
     if (!stopping) { finish(new Error('Unexpected recording stop')); return; }
     if (!size) { finish(new Error('Empty recording')); return; }
-    const type=recorder.mimeType;
+    const type=recorder.mimeType || '';
     if (!formats.some(f=>f.split(';')[0]===type.split(';')[0])) { finish(new Error('Unexpected recording format')); return; }
     finish(null,new Blob(chunks,{type}));
   };
