@@ -318,6 +318,19 @@
         "candidate (webkit)",
         "candidate (firefox)"
       ]
+    },
+    "deberta-private-nli": {
+      "paths": [
+        ".github/workflows/deberta-private-nli.yml",
+        "scripts/build-deberta-nli-candidate.mjs",
+        "tests/deberta-private-nli.browser.mjs"
+      ],
+      "step": "Stage pinned model and run actual offline natural language inference",
+      "jobs": [
+        "candidate (chromium)",
+        "candidate (webkit)",
+        "candidate (firefox)"
+      ]
     }
   }
 }
