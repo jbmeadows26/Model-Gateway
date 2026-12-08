@@ -33,4 +33,5 @@ jobs:
       - run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
       - run: node tests/device-resource-lease.browser.mjs
         env:
+          HOME: /root
           LOCAL_QA_ENGINE: ${{ matrix.engine }}

@@ -5,6 +5,8 @@ on:
     paths:
       - scripts/device-adaptive-admission.mjs
       - tests/device-adaptive-admission.test.mjs
+      - scripts/device-resource-profiles.mjs
+      - tests/device-resource-profiles.test.mjs
       - .github/workflows/device-adaptive-admission.yml
   workflow_dispatch:
 permissions:
@@ -23,4 +25,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test tests/device-adaptive-admission.test.mjs
+      - run: node --test tests/device-adaptive-admission.test.mjs tests/device-resource-profiles.test.mjs
