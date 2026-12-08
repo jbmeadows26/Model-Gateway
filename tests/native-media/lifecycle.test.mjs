@@ -65,3 +65,6 @@ test('invalid, truncated, forged format and overlength rejected',()=>{
   const compressed=wav();new DataView(compressed).setUint16(20,3,true);
   for(const b of [new ArrayBuffer(12),malformed,compressed,wav({frames:480001}),wav({frames:3999})])assert.throws(()=>readPcm16Wav(b));
 });
+
+import {recordingForTranscription} from '../../scripts/native-media/recorded-audio.mjs';
+test('compressed uploads cannot impersonate a locally captured recording',async()=>{await assert.rejects(recordingForTranscription(new Blob([new Uint8Array(80)],{type:'audio/webm'}),{signal:new AbortController().signal}),/Untrusted recording/);});

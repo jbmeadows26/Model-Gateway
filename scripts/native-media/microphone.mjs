@@ -1,6 +1,8 @@
 // Isolated native media lifecycle; no inference, network, persistence or workspace wiring.
 // All limits are provisional admission limits, not model/device qualification.
 export const captureLimits = Object.freeze({maxMs: 30000, maxBytes: 4 * 1024 * 1024});
+const recorded = new WeakSet();
+export const isLocalRecording = blob => recorded.has(blob);
 const formats = ['audio/webm;codecs=opus','audio/mp4','audio/ogg;codecs=opus'];
 const stopTracks = stream => { for (const track of stream?.getTracks() ?? []) track.stop(); };
 const abortError = () => new DOMException('Capture cancelled','AbortError');
@@ -77,7 +79,7 @@ export async function startMicrophone({consent, signal, env = globalThis} = {}) 
     if (!size) { finish(new Error('Empty recording')); return; }
     const type=recorder.mimeType || '';
     if (!formats.some(f=>f.split(';')[0]===type.split(';')[0])) { finish(new Error('Unexpected recording format')); return; }
-    finish(null,new Blob(chunks,{type}));
+    const blob=new Blob(chunks,{type});recorded.add(blob);finish(null,blob);
   };
   signal.addEventListener('abort',cancel,{once:true});
   env.document.addEventListener('visibilitychange',hidden);

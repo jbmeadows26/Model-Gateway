@@ -6,7 +6,7 @@ const engine=process.env.LOCAL_QA_ENGINE;
 assert(['chromium','webkit','firefox'].includes(engine));
 const evidence={engine,sha:process.env.GATEWAY_TEST_SHA,scope:'native-media browser primitives, no inference',physicalDevice:false,tests:[],outbound:[]};
 const routes=new Map([['/','<!doctype html><meta charset="utf-8"><title>Private media regression</title><button id="start">Start local media</button>']]);
-for(const name of ['microphone','wav'])routes.set('/'+name+'.mjs',await readFile(new URL('../../scripts/native-media/'+name+'.mjs',import.meta.url),'utf8'));
+for(const name of ['microphone','wav','recorded-audio'])routes.set('/'+name+'.mjs',await readFile(new URL('../../scripts/native-media/'+name+'.mjs',import.meta.url),'utf8'));
 const server=createServer((req,res)=>{
   if(!routes.has(req.url)){res.writeHead(404);res.end();return;}
   res.setHeader('Content-Type',req.url==='/'?'text/html':'text/javascript');
@@ -43,12 +43,13 @@ try {
   }else{
     await page.evaluate(async()=>{
       const {startMicrophone}=await import('/microphone.mjs');
+      const {recordingForTranscription}=await import('/recorded-audio.mjs');
       document.querySelector('#start').addEventListener('click',()=>{
         window.captureResult=(async()=>{
           const ctl=new AbortController(),session=await startMicrophone({consent:true,signal:ctl.signal});
           await new Promise(r=>setTimeout(r,700));session.stop();
           const blob=await session.result;
-          return {bytes:blob.size,type:blob.type};
+          let decoded;try{const r=await recordingForTranscription(blob,{signal:ctl.signal});decoded={status:'decoded',samples:r.samples.length,rate:r.sampleRate};}catch(e){if(e.message!=='Silent audio')throw e;decoded={status:'digital-silence-rejected'};}return {bytes:blob.size,type:blob.type,decoded};
         })();
       },{once:true});
     });
@@ -57,6 +58,8 @@ try {
     evidence.tests.push({id:'microphone-capture',status:'observed',source:'browser fake microphone',...capture});
     assert(capture.bytes>0&&capture.bytes<=4*1024*1024);
     assert.match(capture.type,/^audio\//);
+    assert(['decoded','digital-silence-rejected'].includes(capture.decoded.status));
+    if(capture.decoded.status==='decoded'){assert.equal(capture.decoded.rate,16000);assert(capture.decoded.samples>=4000&&capture.decoded.samples<=480000);}
   }
   assert.deepEqual(evidence.outbound,[]);
 }finally{
