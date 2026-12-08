@@ -1,0 +1,52 @@
+name: Workspace isolated storage diagnostics and PDF receipt contract
+on:
+  push:
+    branches: [engineering/unified-multimodal-workspace]
+    paths:
+      - engineering/unified-workspace/**
+      - .github/workflows/workspace-storage-diagnostics.yml
+permissions:
+  contents: read
+jobs:
+  receipt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test engineering/unified-workspace/pdf-evidence.test.mjs
+  storage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit, firefox]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+      - name: Observe actual CacheStorage lifecycle
+        env:
+          HOME: /root
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+          GATEWAY_TEST_SHA: ${{ github.sha }}
+        run: node engineering/unified-workspace/storage-lifecycle.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workspace-storage-${{ matrix.engine }}
+          path: workspace-storage-evidence/
+          if-no-files-found: warn
+          retention-days: 7
