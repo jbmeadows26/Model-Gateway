@@ -1,0 +1,23 @@
+name: FA-SPEC-25 injection guard metadata preflight
+on:
+  push:
+    branches: [engineering/fa-spec-25-injection-preflight]
+    paths: ['.github/workflows/fa-spec-25-injection-preflight.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  metadata-preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify fixed-release identity and exact published metadata
+        run: |
+          node --check scripts/qa/fa-spec-25-injection-preflight.mjs
+          node scripts/qa/fa-spec-25-injection-preflight.mjs

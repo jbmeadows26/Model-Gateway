@@ -1,0 +1,21 @@
+// Metadata-only preflight. No weights downloaded, inference, credentials or deployment.
+import assert from 'node:assert/strict';
+const model='Horizon-Labs/prompt-injection-guard-small',prefix='b8913c4';
+const upstream='jhu-clsp/mmBERT-small',upstreamRevision='abc32620dd4f6ab06f5fbe905dc25f310618e09f';
+const get=async url=>{const r=await fetch(url,{signal:AbortSignal.timeout(30000)});assert(r.ok,'Metadata unavailable '+r.status+' '+url);return r;};
+const m=await(await get('https://huggingface.co/api/models/'+model+'/revision/'+prefix)).json();
+assert.equal(m.id,model);assert(/^[a-f0-9]{40}$/.test(m.sha)&&m.sha.startsWith(prefix));assert.equal(m.cardData?.license,'apache-2.0');assert(!m.gated);
+const u=await(await get('https://huggingface.co/api/models/'+upstream+'/revision/'+upstreamRevision)).json();
+assert.equal(u.id,upstream);assert.equal(u.sha,upstreamRevision);assert.equal(u.cardData?.license,'mit');assert(!u.gated);
+const root='https://huggingface.co/'+model+'/resolve/'+m.sha+'/';
+const card=await(await get(root+'README.md')).text();assert(/^license:\s*apache-2\.0\s*$/m.test(card));assert(card.includes(upstream));assert(card.includes('v2.7.1')&&card.includes('SECURITY FIX'),'Missing fixed-release documentation');
+const license=await(await get(root+'LICENSE')).text();assert(license.includes('Apache License')&&license.includes('Version 2.0'));
+const notice=await(await get(root+'NOTICE')).text();assert(notice.includes(upstream));
+const config=await(await get(root+'config.json')).json();
+assert.equal(config.model_type,'modernbert');assert(config.architectures?.includes('ModernBertForSequenceClassification'));assert.deepEqual(config.id2label,{'0':'SAFE','1':'INJECTION'});
+const tree=await(await get('https://huggingface.co/api/models/'+model+'/tree/'+m.sha+'?recursive=true&expand=false')).json();
+const names=['config.json','tokenizer.json','tokenizer_config.json','special_tokens_map.json','onnx/model_quantized.onnx','README.md','LICENSE','NOTICE'];
+const files=names.map(path=>{const f=tree.find(x=>x.path===path&&x.type==='file');assert(f,'Missing '+path);assert(Number.isSafeInteger(f.size)&&f.size>0&&f.size<700000000);const kind=f.lfs?'sha256':'git-sha1',hash=f.lfs?.oid??f.oid;assert((kind==='sha256'?/^[a-f0-9]{64}$/:/^[a-f0-9]{40}$/).test(hash));return{path,size:f.size,kind,hash};});
+assert.equal(files.find(x=>x.path.endsWith('.onnx')).kind,'sha256');
+const bytes=files.reduce((n,f)=>n+f.size,0);assert(bytes<700000000);
+console.log(JSON.stringify({scope:'FA-SPEC-25-metadata-only',model,revision:m.sha,upstream,upstreamRevision,files,bytes,labels:config.id2label,license:'Apache-2.0; MIT base',metadataGatePassed:true,nativeExecution:false,productionApproved:false}));
