@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test engineering/advanced-pdf/admission.test.mjs engineering/advanced-pdf/chunks.test.mjs engineering/advanced-pdf/ocr-pipeline.test.mjs
+      - run: node --test engineering/advanced-pdf/admission.test.mjs engineering/advanced-pdf/chunks.test.mjs engineering/advanced-pdf/ocr-pipeline.test.mjs engineering/advanced-pdf/verify-pdf-artifact.test.mjs
   browser:
     needs: admission
     runs-on: ubuntu-24.04
@@ -38,6 +38,8 @@ jobs:
           node-version: '24'
       - name: Install isolated candidate dependencies (not production-approved)
         run: npm install --no-save --package-lock=false --ignore-scripts --omit=optional --no-audit --no-fund playwright@1.64.0 pdfjs-dist@6.5.438
+      - name: Verify installed parser against official release checksum and bytes
+        run: node engineering/advanced-pdf/verify-pdf-artifact.mjs
       - name: Actual PDF parser fixture checks
         env:
           HOME: /root
@@ -48,7 +50,9 @@ jobs:
         if: always()
         with:
           name: advanced-pdf-${{ matrix.engine }}
-          path: advanced-pdf-evidence/
+          path: |
+            advanced-pdf-evidence/
+            advanced-pdf-ocr-evidence/pdf-integrity.json
           if-no-files-found: warn
           retention-days: 7
   native-pdf-ocr:
@@ -89,6 +93,7 @@ jobs:
           GATEWAY_LOCAL_CANDIDATE=smollm2 node scripts/build-local-lab.mjs
           mv .local-lab-build ../acceptance-smollm2
           cd ..
+          node engineering/advanced-pdf/verify-pdf-artifact.mjs
           node scripts/build-florence-ocr-candidate.mjs
           node engineering/advanced-pdf/stage-ocr.mjs
       - name: Actual offline PDF raster to pinned native OCR
