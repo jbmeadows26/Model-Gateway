@@ -1,0 +1,5 @@
+// Scoring only; reference labels never enter model input.
+export function words(s){if(typeof s!=='string')throw TypeError('Expected text');return s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu,' ').trim().split(/\s+/).filter(Boolean);}
+export function distance(a,b){let row=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){const next=[i];for(let j=1;j<=b.length;j++)next[j]=Math.min(row[j]+1,next[j-1]+1,row[j-1]+(a[i-1]===b[j-1]?0:1));row=next;}return row[b.length];}
+export function speechScores(reference,actual){const a=words(reference),b=words(actual),c=Array.from(a.join(' ')),d=Array.from(b.join(' '));return {referenceWords:a.length,wordEdits:distance(a,b),referenceCharacters:c.length,characterEdits:distance(c,d),wer:a.length?distance(a,b)/a.length:null,cer:c.length?distance(c,d)/c.length:null,nonSpeechHallucination:a.length===0?actual.trim()!=='':null};}
+export function visionCorrect(expected,actual){return typeof actual==='string'&&actual.trim().toLowerCase().replace(/[.!]$/,'')===expected;}
