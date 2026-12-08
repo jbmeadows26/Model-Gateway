@@ -12,13 +12,27 @@ export function changedInputs(changes,key,registry){
  return changes.filter(p=>own.paths.some(x=>matchesPath(p,x))||
    (p!=='docs/qa/new-model-commercial-use-preflight.md'&&!foreign.some(x=>matchesPath(p,x))));
 }
-export function fullNativeRun(jobs,config){
- if(!Array.isArray(jobs)||!config.jobs.length)return false;
- return config.jobs.every(name=>{
+// Explain evidence eligibility without treating skipped or reused inference as new execution.
+export function nativeEvidence(jobs,config,totalCount){
+ const expected=config?.jobs,step=config?.step;
+ if(!Array.isArray(expected)||!expected.length||expected.some(n=>typeof n!=='string'||!n.trim())||new Set(expected).size!==expected.length||typeof step!=='string'||!step.trim())return {eligible:false,reason:'invalid-candidate-contract',jobs:[]};
+ if(!Array.isArray(jobs)||!Number.isSafeInteger(totalCount)||totalCount!==jobs.length||totalCount>100||jobs.some(j=>!j||typeof j.name!=='string'))return {eligible:false,reason:'incomplete-or-invalid-job-list',jobs:[]};
+ const results=expected.map(name=>{
   const found=jobs.filter(j=>j.name===name);
-  return found.length===1&&found[0].status==='completed'&&found[0].conclusion==='success'&&
-   found[0].steps?.some(s=>s.name===config.step&&s.status==='completed'&&s.conclusion==='success');
+  if(found.length!==1)return {name,eligible:false,reason:found.length?'duplicate-job':'missing-job'};
+  const job=found[0];
+  if(job.status!=='completed'||job.conclusion!=='success')return {name,eligible:false,reason:'job-not-successful'};
+  if(!Array.isArray(job.steps)||job.steps.some(s=>!s||typeof s.name!=='string'))return {name,eligible:false,reason:'invalid-step-list'};
+  const steps=job.steps.filter(s=>s.name===step);
+  if(steps.length!==1)return {name,eligible:false,reason:steps.length?'duplicate-native-step':'missing-native-step'};
+  if(steps[0].status!=='completed'||steps[0].conclusion!=='success')return {name,eligible:false,reason:'native-step-not-successful'};
+  return {name,eligible:true,reason:'actual-native-step-completed'};
  });
+ const eligible=results.every(j=>j.eligible);
+ return {eligible,reason:eligible?'all-required-native-steps-completed':'required-native-evidence-incomplete',jobs:results};
+}
+export function fullNativeRun(jobs,config){
+ return nativeEvidence(jobs,config,Array.isArray(jobs)?jobs.length:null).eligible;
 }
 export function reusableRun(run,{head,repo,branch,now,maxAgeHours}){
  const finished=Date.parse(run.updated_at);
@@ -47,8 +61,8 @@ export async function decide({key,registry,env=process.env,fetcher=fetch,now=Dat
   // A skipped/reused result is never a source of new evidence. Exact native jobs
   // and original inference steps must have actually completed successfully.
   const j=await api('/actions/runs/'+run.id+'/attempts/'+run.run_attempt+'/jobs?per_page=100');
-  if(j.total_count>100||!fullNativeRun(j.jobs,cfg))continue;
-  return {execute:false,reason:'Unchanged isolated inputs; prior native run verified',sourceCommit:run.head_sha,sourceRun:run.id,sourceAttempt:run.run_attempt,sourceUpdatedAt:run.updated_at,head,changedPaths:paths};
+  const evidence=nativeEvidence(j.jobs,cfg,j.total_count);if(!evidence.eligible)continue;
+  return {execute:false,reason:'Unchanged isolated inputs; prior native run verified',sourceCommit:run.head_sha,sourceRun:run.id,sourceAttempt:run.run_attempt,sourceUpdatedAt:run.updated_at,head,changedPaths:paths,nativeEvidence:evidence};
  }
  return full('No recent successful native run with identical relevant inputs');
 }

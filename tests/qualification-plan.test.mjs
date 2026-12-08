@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {changedInputs,fullNativeRun,reusableRun} from '../scripts/qa/qualification-plan.mjs';
+import {changedInputs,fullNativeRun,reusableRun,nativeEvidence} from '../scripts/qa/qualification-plan.mjs';
 const registry=JSON.parse(readFileSync(new URL('../governance/isolated-qualification.json',import.meta.url),'utf8'));
 const key='gemma4-e2b-litert',cfg=registry.candidates[key];
 test('Only explicitly scoped foreign model paths are ignored; shared and unknown files invalidate',()=>{
@@ -32,4 +32,24 @@ test('All optimized workflows retain a real candidate job and explicit dispatch;
   assert(w.includes('workflow_dispatch:')&&w.includes('ready_for_review')&&w.includes('needs: qualification-plan')&&w.includes("needs.qualification-plan.outputs.execute == 'true'"));
   assert(w.includes(c.step)&&w.includes('actions: read')&&w.includes('fetch-depth: 0'));
  }
+});
+
+// These are evidence API contract fixtures, not fabricated model inference results.
+test('native evidence requires a complete unique job/step list, rejects contradictory and partial evidence',()=>{
+ const job={name:'candidate',status:'completed',conclusion:'success',steps:[{name:cfg.step,status:'completed',conclusion:'success'}]};
+ const valid=nativeEvidence([job],cfg,1);assert.equal(valid.eligible,true);assert.equal(valid.jobs[0].reason,'actual-native-step-completed');
+ for(const count of [undefined,null,0,2,101,'1',NaN])assert.equal(nativeEvidence([job],cfg,count).reason,'incomplete-or-invalid-job-list');
+ assert.equal(nativeEvidence([job,job],cfg,2).jobs[0].reason,'duplicate-job');
+ assert.equal(nativeEvidence([],cfg,0).jobs[0].reason,'missing-job');
+ assert.equal(nativeEvidence([{...job,steps:[]}],cfg,1).jobs[0].reason,'missing-native-step');
+ assert.equal(nativeEvidence([{...job,steps:[...job.steps,{...job.steps[0],conclusion:'failure'}]}],cfg,1).jobs[0].reason,'duplicate-native-step');
+ assert.equal(nativeEvidence([{...job,steps:[{...job.steps[0],conclusion:'skipped'}]}],cfg,1).jobs[0].reason,'native-step-not-successful');
+ assert.equal(nativeEvidence([{...job,steps:[null]}],cfg,1).jobs[0].reason,'invalid-step-list');
+ assert.equal(nativeEvidence([{...job,conclusion:'failure'}],cfg,1).jobs[0].reason,'job-not-successful');
+ for(const invalid of [null,{jobs:[]},{jobs:['candidate','candidate'],step:cfg.step},{jobs:['candidate'],step:''}])assert.equal(nativeEvidence([job],invalid,1).reason,'invalid-candidate-contract');
+ assert.equal(nativeEvidence([null],cfg,1).eligible,false);
+ const matrix=registry.candidates['bge-private-retrieval'];const rows=matrix.jobs.map(name=>({...job,name,steps:[{name:matrix.step,status:'completed',conclusion:'success'}]}));
+ assert.equal(nativeEvidence(rows,matrix,rows.length).eligible,true);
+ assert.equal(nativeEvidence(rows.slice(1),matrix,rows.length).eligible,false);
+ assert.equal(nativeEvidence(rows.slice(1),matrix,rows.length-1).eligible,false);
 });
