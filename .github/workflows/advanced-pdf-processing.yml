@@ -1,0 +1,52 @@
+name: Advanced PDF isolated candidate
+on:
+  push:
+    branches: [engineering/advanced-pdf-processing]
+    paths: ['engineering/advanced-pdf/**', '.github/workflows/advanced-pdf-processing.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  admission:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test engineering/advanced-pdf/admission.test.mjs
+  browser:
+    needs: admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit, firefox]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install isolated candidate dependencies (not production-approved)
+        run: npm install --no-save --package-lock=false --ignore-scripts --omit=optional --no-audit --no-fund playwright@1.64.0 pdfjs-dist@6.5.438
+      - name: Actual PDF parser fixture checks
+        env:
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+          GATEWAY_TEST_SHA: ${{ github.sha }}
+        run: node engineering/advanced-pdf/browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: advanced-pdf-${{ matrix.engine }}
+          path: advanced-pdf-evidence/
+          if-no-files-found: warn
+          retention-days: 7
