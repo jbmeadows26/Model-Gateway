@@ -39,7 +39,7 @@ const server=createServer(async(req,res)=>{
  }catch{res.writeHead(404).end();}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
-let browser,page,privatePhase=false;
+let browser,page,lab,privatePhase=false;
 try{
  browser=await {chromium,webkit,firefox}[engine].launch();
  const context=await browser.newContext({viewport:{width:390,height:844},...(engine==='firefox'?{}:{isMobile:true,hasTouch:true})});
@@ -53,6 +53,9 @@ try{
   };
  });
  page=await context.newPage();await page.goto(origin+'/workspace');await page.locator('#private-dual-run').waitFor();
+ await page.waitForFunction(()=>navigator.serviceWorker.controller?.scriptURL===new URL('/private-dual-offline-sw.js',location.origin).href,null,{timeout:30000});
+ const blocked=await page.evaluate(async()=>{const r=await fetch('/local-document/manifest.json',{cache:'no-store'});return r.status;});
+ assert.equal(blocked,503,'Workspace may not bootstrap missing installer manifest');evidence.workspaceMissingManifestBlocked=true;
  await page.locator('#private-dual-kind').selectOption('document-classification');
  const fixture=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=64;c.height=64;c.getContext('2d').fillRect(0,0,64,64);return c.toDataURL('image/png').split(',')[1];});
  await page.locator('#private-document-file').setInputFiles({name:'missing.png',mimeType:'image/png',buffer:Buffer.from(fixture,'base64')});
@@ -60,8 +63,13 @@ try{
  await page.waitForFunction(()=>document.querySelector('#private-dual-status')?.dataset.state==='error',null,{timeout:30000});
  assert.match(await page.locator('#private-dual-status').innerText(),/Install the required private model/);
  assert.equal(await page.evaluate(()=>window.__runs.length),0);assert(await page.locator('#export').isDisabled());evidence.missingModelRejected=true;
- const lab=await context.newPage();await lab.goto(origin+'/local-document/');
+ lab=await context.newPage();evidence.installerDiagnostics=[];
+ lab.on('pageerror',e=>evidence.installerDiagnostics.push({kind:'pageerror',message:String(e.message).slice(0,300)}));
+ lab.on('response',r=>{if(r.url().startsWith(origin+'/local-document/')&&r.status()>=400)evidence.installerDiagnostics.push({kind:'http',path:new URL(r.url()).pathname,status:r.status()});});
+ await lab.goto(origin+'/local-document/');
  await lab.getByText('Ready to download.',{exact:true}).waitFor({timeout:120000});
+ evidence.installerController=await lab.evaluate(()=>navigator.serviceWorker.controller?.scriptURL);
+ assert.equal(evidence.installerController,origin+'/local-document/sw.js','Installer must own its model-specific controller');
  assert(await lab.locator('#install').isDisabled());
  await lab.locator('#consent').check();await lab.locator('#install').click();
  await lab.waitForFunction(()=>document.querySelector('#status')?.textContent==='Download verified. Ready for local execution.'||document.querySelector('#cancel')?.disabled&&!document.querySelector('#install')?.disabled,null,{timeout:300000});
@@ -114,7 +122,7 @@ try{
  assert.deepEqual(evidence.outbound,[]);
  assert(evidence.cases.length===4&&evidence.cases.every(c=>c.correct),'Frozen document classification fixture failed');
  evidence.fixtureGatePassed=true;evidence.passed=true;
-}catch(e){evidence.passed=false;evidence.failure=String(e);evidence.terminal=await page?.locator('#private-dual-status').innerText({timeout:3000}).catch(()=>null);throw e;}
+}catch(e){evidence.passed=false;evidence.failure=String(e);evidence.terminal=await page?.locator('#private-dual-status').innerText({timeout:3000}).catch(()=>null);if(lab&&!lab.isClosed()){evidence.installerTerminal=await lab.locator('#status').innerText({timeout:3000}).catch(()=>null);evidence.installerController=await lab.evaluate(()=>navigator.serviceWorker.controller?.scriptURL).catch(()=>null);}throw e;}
 finally{
  await mkdir('workspace-document-evidence',{recursive:true});await writeFile('workspace-document-evidence/'+engine+'.json',JSON.stringify(evidence,null,2));console.log(JSON.stringify(evidence));await browser?.close();server.close();
 }
