@@ -292,6 +292,19 @@
         "candidate (webkit)",
         "candidate (firefox)"
       ]
+    },
+    "minilm-private-extractive-qa": {
+      "paths": [
+        ".github/workflows/minilm-private-extractive-qa.yml",
+        "scripts/build-minilm-extractive-qa-candidate.mjs",
+        "tests/minilm-private-extractive-qa.browser.mjs"
+      ],
+      "step": "Stage pinned model and run actual offline extractive QA",
+      "jobs": [
+        "candidate (chromium)",
+        "candidate (webkit)",
+        "candidate (firefox)"
+      ]
     }
   }
 }
