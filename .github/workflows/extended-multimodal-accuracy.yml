@@ -2,7 +2,7 @@ name: Extended multimodal accuracy (isolated)
 on:
   push:
     branches: [engineering/extended-vision-audio-accuracy]
-    paths: ['tests/extended-multimodal/**', '.github/workflows/extended-multimodal-accuracy.yml']
+    paths: ['tests/extended-multimodal/vision.browser.mjs', 'tests/extended-multimodal/speech.browser.mjs', 'tests/extended-multimodal/vision-fixtures.mjs', 'tests/extended-multimodal/metrics*.mjs']
   workflow_dispatch:
 permissions:
   contents: read
