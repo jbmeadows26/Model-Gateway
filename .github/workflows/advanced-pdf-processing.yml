@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test engineering/advanced-pdf/admission.test.mjs
+      - run: node --test engineering/advanced-pdf/admission.test.mjs engineering/advanced-pdf/chunks.test.mjs
   browser:
     needs: admission
     runs-on: ubuntu-24.04
@@ -40,6 +40,7 @@ jobs:
         run: npm install --no-save --package-lock=false --ignore-scripts --omit=optional --no-audit --no-fund playwright@1.64.0 pdfjs-dist@6.5.438
       - name: Actual PDF parser fixture checks
         env:
+          HOME: /root
           LOCAL_QA_ENGINE: ${{ matrix.engine }}
           GATEWAY_TEST_SHA: ${{ github.sha }}
         run: node engineering/advanced-pdf/browser.mjs
