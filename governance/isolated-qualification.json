@@ -305,6 +305,19 @@
         "candidate (webkit)",
         "candidate (firefox)"
       ]
+    },
+    "xlmr-private-language-detection": {
+      "paths": [
+        ".github/workflows/xlmr-private-language-detection.yml",
+        "scripts/build-xlmr-language-detection-candidate.mjs",
+        "tests/xlmr-private-language-detection.browser.mjs"
+      ],
+      "step": "Stage pinned model and run actual offline language detection",
+      "jobs": [
+        "candidate (chromium)",
+        "candidate (webkit)",
+        "candidate (firefox)"
+      ]
     }
   }
 }
