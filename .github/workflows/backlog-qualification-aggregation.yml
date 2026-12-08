@@ -1,0 +1,43 @@
+name: Backlog qualification evidence aggregation
+on:
+  push:
+    branches: [engineering/backlog-qualification-aggregation]
+    paths: ['.github/workflows/backlog-qualification-aggregation.yml']
+  workflow_dispatch:
+    inputs:
+      source_head:
+        description: Exact integrated commit to inventory
+        required: true
+        default: ed20df9c7f1e66dbbbac43f847922c2a26e13372
+permissions:
+  contents: read
+  actions: read
+jobs:
+  evidence-inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Validate evidence aggregation contract
+        run: |
+          node --check scripts/qa/qualification-evidence-report.mjs
+          node --test tests/qualification-plan.test.mjs tests/qualification-evidence-report.test.mjs
+      - name: Inventory actual exact-head GitHub workflow evidence
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SOURCE_HEAD: ${{ inputs.source_head || 'ed20df9c7f1e66dbbbac43f847922c2a26e13372' }}
+          AUDIT_RUN_ID: '48013638258'
+          AUDIT_HEAD: '49f7bd9cbacf730103dec67ed5db1b31fda651fa'
+        run: node scripts/qa/qualification-evidence-report.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qualification-evidence-report
+          path: qualification-evidence-report/
+          if-no-files-found: error
+          retention-days: 7
