@@ -50,3 +50,6 @@ Sources: docs/qa/private-reviewer-disposition.md; docs/qa/new-model-commercial-u
 
 - RT-DETRv2 R18 excluded following preflight failure: pinned card lacked explicit upstream checkpoint linkage (run 47968009892; audit 7502899096). No inference reached, no quality conclusion or retry.
 - XLM-R language detection passed metadata-first gate and 18/18 native language cases across three browsers (run 47995983479). Preliminary distinct portfolio 18/20. Prior DocOrNot integrated head 34/34 passed.
+
+- FA-SPEC-23 XLM-R expansion passed 60/60 native fixtures, all 20 declared labels, three engines, zero observed outbound (run 47997366651). Carry only the passing XLM-R test file, unchanged, into this prepared isolated patch. Horizon exact configuration rejected 39/42 (Indonesian misclassified Malay at 98.13% in every engine; Spanish 42.36% below frozen routing threshold; combined gate not reached). Exclude all Horizon implementation and routing changes. Independent QA request PR69 comment 7507754207; top-ten coverage remains 8/10 in qualified XLM-R scope.
+- FA-SPEC-24 DeBERTa NLI passed 18/18 native fixtures, malformed pair rejection 3/3, three engines, zero observed outbound (run 47999684567). Preliminary 19/20 distinct checkpoints; original capability distribution, physical devices and release gates outstanding.

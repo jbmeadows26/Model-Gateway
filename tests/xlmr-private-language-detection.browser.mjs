@@ -15,7 +15,21 @@ const cases=[
  {id:'french',input:'Nous allons préparer le dîner avant de regarder un film ce soir.',expected:'fr'},
  {id:'german',input:'Die Kinder spielen jeden Nachmittag im Garten hinter dem Haus.',expected:'de'},
  {id:'japanese',input:'明日は友達と一緒に図書館へ行って本を借ります。',expected:'ja'},
- {id:'arabic',input:'سوف نذهب إلى المكتبة صباح الغد لقراءة الكتب الجديدة.',expected:'ar'}
+ {id:'arabic',input:'سوف نذهب إلى المكتبة صباح الغد لقراءة الكتب الجديدة.',expected:'ar'},
+ {"id":"mandarin","input":"明天早上我们要去火车站接朋友，然后一起吃午饭。","expected":"zh"},
+ {"id":"hindi","input":"कल सुबह हम अपने परिवार के साथ बाजार जाकर ताज़ी सब्ज़ियाँ खरीदेंगे।","expected":"hi"},
+ {"id":"portuguese","input":"Amanhã de manhã vamos visitar os nossos amigos e preparar o almoço juntos.","expected":"pt"},
+ {"id":"urdu","input":"کل صبح ہم اپنے دوستوں کے ساتھ بازار جائیں گے اور تازہ پھل خریدیں گے۔","expected":"ur"},
+ {"id":"dutch","input":"Morgen gaan we met onze vrienden naar de markt om verse groenten te kopen.","expected":"nl"},
+ {"id":"polish","input":"Jutro rano pojedziemy z przyjaciółmi do miasta, aby kupić świeże warzywa.","expected":"pl"},
+ {"id":"italian","input":"Domani mattina andremo al mercato per comprare la frutta e le verdure fresche.","expected":"it"},
+ {"id":"turkish","input":"Yarın sabah arkadaşlarımızla birlikte pazara gidip taze sebzeler alacağız.","expected":"tr"},
+ {"id":"greek","input":"Αύριο το πρωί θα πάμε με τους φίλους μας στην αγορά για να αγοράσουμε φρέσκα λαχανικά.","expected":"el"},
+ {"id":"bulgarian","input":"Утре сутрин ще отидем на пазара с приятелите си, за да купим пресни зеленчуци.","expected":"bg"},
+ {"id":"russian","input":"Завтра утром мы поедем на рынок вместе с друзьями, чтобы купить свежие овощи.","expected":"ru"},
+ {"id":"thai","input":"พรุ่งนี้เช้าพวกเราจะไปตลาดกับเพื่อนเพื่อซื้อผักและผลไม้สด","expected":"th"},
+ {"id":"swahili","input":"Kesho asubuhi tutaenda sokoni pamoja na marafiki zetu kununua mboga na matunda.","expected":"sw"},
+ {"id":"vietnamese","input":"Sáng mai chúng tôi sẽ cùng bạn bè đi chợ để mua rau và trái cây tươi.","expected":"vi"}
 ];
 const types={'.html':'text/html','.mjs':'text/javascript','.js':'text/javascript','.css':'text/css','.json':'application/json','.wasm':'application/wasm'};
 const server=createServer(async(req,res)=>{
@@ -58,14 +72,14 @@ try{
   const runs=await page.evaluate(n=>window.__runs.slice(n),start);
   assert.equal(runs.length,1);assert.equal(runs[0].prompt,input);assert.equal(runs[0].terminal?.type,'result',runs[0].terminal?.message);
   const raw=runs[0].terminal.answer;assert.equal((await page.locator('#answer').innerText()).trim(),raw.trim());
-  const rows=JSON.parse(raw);assert(Array.isArray(rows)&&rows.length===20);assert.equal(new Set(rows.map(x=>x.label)).size,20);
+  const rows=JSON.parse(raw);assert(Array.isArray(rows)&&rows.length===20);assert.deepEqual(rows.map(x=>x.label).sort(),cases.map(c=>c.expected).sort());
   assert(rows.every(x=>typeof x.label==='string'&&Number.isFinite(x.score)&&x.score>=0&&x.score<=1));assert(Math.abs(rows.reduce((n,x)=>n+x.score,0)-1)<0.001);
   const ranked=rows.slice().sort((a,b)=>b.score-a.score);
   evidence.cases.push({id:c.id,raw:rows,expected:c.expected,observed:ranked[0].label,correct:ranked[0].label===c.expected&&ranked[0].score>ranked[1].score});
 
  }
- assert.deepEqual(evidence.outbound,[]);
- assert(evidence.cases.length===6&&evidence.cases.every(c=>c.correct),'Frozen language classification fixture failed');
+ assert.deepEqual(evidence.outbound,[]);assert.equal(new Set(evidence.cases.map(c=>c.expected)).size,20);
+ assert(evidence.cases.length===20&&evidence.cases.every(c=>c.correct),'Frozen language classification fixture failed');
  evidence.fixtureGatePassed=true;evidence.passed=true;
 }catch(e){evidence.passed=false;evidence.failure=String(e);evidence.terminal=await page?.locator('#status').innerText({timeout:3000}).catch(()=>null);throw e;}
 finally{
