@@ -1,0 +1,55 @@
+name: Native media isolated regression
+on:
+  push:
+    branches: [engineering/native-voice-video-frames]
+    paths: ['scripts/native-media/**','tests/native-media/**','.github/workflows/native-media-isolated.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-media-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  lifecycle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/native-media/lifecycle.test.mjs
+  browser:
+    needs: lifecycle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit, firefox]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+      - name: Native media primitives (not model qualification)
+        env:
+          HOME: /root
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+          GATEWAY_TEST_SHA: ${{ github.sha }}
+        run: node tests/native-media/primitives.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-media-${{ matrix.engine }}
+          path: native-media-evidence/
+          if-no-files-found: warn
+          retention-days: 7
