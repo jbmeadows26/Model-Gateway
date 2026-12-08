@@ -4,6 +4,8 @@ on:
     types: [opened, synchronize, reopened]
     paths:
       - 'local-review/document-review.mjs'
+      - 'local-review/pdf-review-contract.mjs'
+      - 'tests/pdf-review-contract.test.mjs'
       - 'tests/independent-document-review*'
       - '.github/workflows/independent-document-review.yml'
   workflow_dispatch:
@@ -23,7 +25,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test tests/independent-document-review.test.mjs
+      - run: node --test tests/independent-document-review.test.mjs tests/pdf-review-contract.test.mjs
   native:
     needs: deterministic
     runs-on: ubuntu-24.04
