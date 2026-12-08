@@ -1,5 +1,5 @@
 export const PARSER_VERSION='6.5.438';
-export const LIMITS=Object.freeze({bytes:16*1024*1024,pages:100,spans:20000,characters:1000000,deadlineMs:30000});
+export const LIMITS=Object.freeze({bytes:16*1024*1024,pages:100,spans:20000,characters:1000000,deadlineMs:30000,rasterPixels:1048576,rasterSide:1024,maxEmbeddedImagePixels:4194304});
 export class PdfError extends Error{constructor(code){super(code);this.name='PdfError';this.code=code;}}
 const fail=code=>{throw new PdfError(code);};
 const check=signal=>{if(signal?.aborted)fail('cancelled');};
@@ -15,15 +15,15 @@ export async function admitPdf(file,signal){
  const digest=await crypto.subtle.digest('SHA-256',data);check(signal);
  return {data,sha256:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')};
 }
-export async function extractPdf(file,{parser,signal,onProgress=()=>{}}={}){
+export async function extractPdf(file,{parser,signal,onProgress=()=>{},onRaster}={}){
  if(parser?.version!==PARSER_VERSION||typeof parser.getDocument!=='function')fail('unverified-parser-version');
  const {data,sha256}=await admitPdf(file,signal);check(signal);
  // No viewer, annotation/action execution, external resource URLs or model inference.
  // Only use inside a verified worker under a restrictive CSP.
  const task=parser.getDocument({data,stopAtErrors:true,enableXfa:false,useWorkerFetch:false,disableFontFace:true,
-  useSystemFonts:false,disableRange:true,disableStream:true,disableAutoFetch:true,isEvalSupported:false,useWasm:false});
- let reason,teardown;
- const stop=code=>{reason??=code;teardown??=Promise.resolve().then(()=>task.destroy()).catch(()=>{});};
+  useSystemFonts:false,disableRange:true,disableStream:true,disableAutoFetch:true,isEvalSupported:false,useWasm:false,maxImageSize:LIMITS.maxEmbeddedImagePixels});
+ let reason,teardown,renderTask;
+ const stop=code=>{reason??=code;renderTask?.cancel();teardown??=Promise.resolve().then(()=>task.destroy()).catch(()=>{});};
  const abort=()=>stop('cancelled');
  signal?.addEventListener('abort',abort,{once:true});
  const timer=setTimeout(()=>stop('deadline'),LIMITS.deadlineMs);
@@ -51,10 +51,41 @@ export async function extractPdf(file,{parser,signal,onProgress=()=>{}}={}){
        direction:typeof item.dir==='string'?item.dir:null,endOfLine:item.hasEOL===true});
      }
     }
-   }finally{await reader.cancel().catch(()=>{});reader.releaseLock();page.cleanup();}
+   }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
    guard();
+   const textPresent=records.some(x=>x.text.trim());
+   let raster=null,imageOperators='not-assessed';
+   if(onRaster!==undefined){
+    if(typeof onRaster!=='function')fail('invalid-raster-consumer');
+    // PDF.js operator IDs are taken from the exact pinned parser, not guessed.
+    const ops=parser.OPS;
+    if(!ops)fail('missing-parser-operators');
+    const list=await page.getOperatorList();guard();
+    const imageOps=new Set(['paintImageXObject','paintInlineImageXObject','paintInlineImageXObjectGroup','paintImageMaskXObject','paintImageMaskXObjectGroup','paintImageXObjectRepeat','paintImageMaskXObjectRepeat','paintSolidColorImageMask'].map(k=>ops[k]).filter(Number.isInteger));
+    imageOperators=list.fnArray.some(x=>imageOps.has(x))?'image-operator-present':'no-image-operator-observed';
+    if(!textPresent||imageOperators==='image-operator-present'){
+     const base=page.getViewport({scale:1});
+     if(!Number.isFinite(base.width)||!Number.isFinite(base.height)||base.width<=0||base.height<=0)fail('invalid-page-geometry');
+     const scale=Math.min(2,LIMITS.rasterSide/base.width,LIMITS.rasterSide/base.height,Math.sqrt(LIMITS.rasterPixels/(base.width*base.height)));
+     const viewport=page.getViewport({scale});
+     const width=Math.ceil(viewport.width),height=Math.ceil(viewport.height);
+     if(width<1||height<1||width>LIMITS.rasterSide||height>LIMITS.rasterSide||width*height>LIMITS.rasterPixels)fail('raster-limit');
+     const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
+     try{
+      const ctx=canvas.getContext('2d');if(!ctx)fail('canvas-unavailable');
+      renderTask=page.render({canvas,canvasContext:ctx,viewport,background:'#ffffff',annotationMode:parser.AnnotationMode.DISABLE});
+      await renderTask.promise;renderTask=null;guard();
+      const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new PdfError('raster-encode-failed')),'image/png'));guard();
+      const bytes=await blob.arrayBuffer();guard();
+      const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');guard();
+      raster={page:number,documentSha256:sha256,imageSha256:hash,width,height,rotation,scale,source:'pdf-page-raster',ocr:'not-run'};
+      await onRaster({blob,...raster});guard();
+     }finally{renderTask=null;canvas.width=0;canvas.height=0;}
+    }
+   }
+   page.cleanup();
    pages.push({number,rotation,view,spans:records,source:'pdf-text-layer',
-    classification:records.some(x=>x.text.trim())?'text-present':'needs-ocr-or-empty',order:'parser-content-order-unverified'});
+    classification:textPresent?'text-present':'needs-ocr-or-empty',order:'parser-content-order-unverified',imageOperators,raster});
    onProgress({completed:number,total:doc.numPages});guard();
   }
   return {schema:'gateway.pdf-extraction.candidate.v1',sha256,parserVersion:PARSER_VERSION,pages,limits:LIMITS,
