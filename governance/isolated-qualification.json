@@ -318,6 +318,21 @@
         "candidate (webkit)",
         "candidate (firefox)"
       ]
+    },
+    "horizon-private-language-coverage": {
+      "paths": [
+        ".github/workflows/horizon-private-language-coverage.yml",
+        "scripts/build-horizon-language-coverage-candidate.mjs",
+        "tests/horizon-private-language-coverage.browser.mjs",
+        "tests/top-ten-language-coverage.mjs",
+        "tests/xlmr-private-language-detection.browser.mjs"
+      ],
+      "step": "Stage pinned models and run actual offline top-ten language coverage",
+      "jobs": [
+        "candidate (chromium)",
+        "candidate (webkit)",
+        "candidate (firefox)"
+      ]
     }
   }
 }
