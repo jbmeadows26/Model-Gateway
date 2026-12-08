@@ -80,7 +80,9 @@ def inventory(registry, coverage, reports, isolation):
                      "historical_failure_run":source.get("historical_failure_run") if source else None,
                      "artifact_identity":source.get("model") if source else None,
                      "artifact_revision":source.get("revision") if source else None,
-                     "runtime_version":None,"weight_sha256":None,"license_provenance":"not-complete",
+                     "runtime_version":next((x.get("runtime_version") for x in (source or {}).get("results",[]) if x.get("state")=="artifact-fixtures-verified" and x.get("runtime_version")),None),
+                     "weight_sha256":next((x.get("weight_sha256") for x in (source or {}).get("results",[]) if x.get("state")=="artifact-fixtures-verified" and x.get("weight_sha256")),None),
+                     "license_provenance":"not-complete",
                      "physical_device_acceptance":"not-established",
                      "qualification":"not-determined","production_approved":False})
     # A capability-level success is not a model qualification; never count

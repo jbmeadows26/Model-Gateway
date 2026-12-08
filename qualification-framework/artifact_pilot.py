@@ -52,8 +52,8 @@ def validate_run(run, jobs, contract=None):
             and run.get("head_repository", {}).get("full_name") == REPO
             and run.get("status") == "completed" and run.get("conclusion") == "success",
             "invalid run identity or conclusion")
-    for engine in ENGINES:
-        job = select(jobs, f"candidate ({engine})")
+    for engine in contract.get("engines", ENGINES):
+        job = select(jobs, "candidate" if contract.get("desktop") else f"candidate ({engine})")
         require(job.get("status") == "completed" and job.get("conclusion") == "success"
                 and job.get("run_id") == run_id and job.get("head_sha") == HEAD
                 and job.get("run_attempt") == attempt, "invalid job identity or conclusion")

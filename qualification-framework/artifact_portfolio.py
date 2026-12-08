@@ -22,6 +22,8 @@ CONTRACTS = [
 ]
 
 CONTRACTS.extend(json.loads(Path(__file__).with_name('specialist-contracts.json').read_text()))
+from extended import CONTRACTS as EXTENDED, validate_extended
+CONTRACTS.extend(EXTENDED)
 
 def aggregate_inventory(registry, reports):
     """Evidence coverage only: never substitutes for a qualification gate."""
@@ -37,8 +39,9 @@ def aggregate_inventory(registry, reports):
             state = "ambiguous"
         else:
             engines = matches[0]["results"]
-            state = ("artifact-fixtures-verified" if len(engines) == len(ENGINES)
-                     and {r["engine"] for r in engines} == set(ENGINES)
+            expected_engines = next((set(c.get("engines",ENGINES)) for c in CONTRACTS if c["candidate"]==key),set(ENGINES))
+            state = ("artifact-fixtures-verified" if len(engines) == len(expected_engines)
+                     and {r["engine"] for r in engines} == expected_engines)
                      and all(r["state"] == "artifact-fixtures-verified" for r in engines)
                      else "blocked")
         rows.append({"candidate":key,"state":state})
@@ -56,16 +59,17 @@ def main():
             jobs = complete(api(f"/actions/runs/{run}/attempts/{attempt}/jobs?per_page=100", token),"jobs")
             validate_run(api(f"/actions/runs/{run}", token), jobs, c)
             artifacts = complete(api(f"/actions/runs/{run}/artifacts?per_page=100",token),"artifacts")
-            for engine in ENGINES:
+            for engine in c.get("engines",ENGINES):
                 try:
-                    meta = select(artifacts, key + "-" + engine)
+                    meta = select(artifacts, c.get("artifact",key + "-" + engine))
                     from artifact_pilot import verify_upload_window
-                    verify_upload_window(meta, select(jobs, f"candidate ({engine})"))
-                    results.append(validate_artifact(meta, download(meta["id"], token), engine, c))
+                    verify_upload_window(meta, select(jobs, "candidate" if c.get("desktop") else f"candidate ({engine})"))
+                    validator = validate_extended if c in EXTENDED else validate_artifact
+                    results.append(validator(meta, download(meta["id"], token), engine, c))
                 except Exception as exc:
                     results.append({"engine":engine,"state":"blocked","error_class":type(exc).__name__})
         except Exception as exc:
-            results = [{"engine":e,"state":"blocked","error_class":type(exc).__name__} for e in ENGINES]
+            results = [{"engine":e,"state":"blocked","error_class":type(exc).__name__} for e in c.get("engines",ENGINES)]
         reports.append({"candidate":key,"source_run":run,"source_attempt":attempt,
                         "model":c["model"],"revision":c["revision"],"results":results,
                         "license_provenance":"not-established-by-legacy-payload",
