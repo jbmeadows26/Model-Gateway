@@ -68,8 +68,18 @@ def main():
                         "license_provenance":"not-established-by-legacy-payload",
                         "qualification":"not-determined"})
     coverage = aggregate_inventory(registry, reports)
+    from canonical import REJECTIONS, verify_isolation, inventory
+    isolation = []
+    for key, (run, _, _) in REJECTIONS.items():
+        try:
+            isolation.append(verify_isolation(key, api(f"/actions/runs/{run}",token),
+                 complete(api(f"/actions/runs/{run}/attempts/1/jobs?per_page=100",token),"jobs")))
+        except Exception as exc:
+            isolation.append({"candidate":key,"state":"isolation-unverified","error_class":type(exc).__name__})
+    canonical = inventory(registry,coverage,reports,isolation)
     report = {"schema":"gateway.qualification-artifact-inventory.v1",
               "source_head":HEAD,"historical":True,"reports":reports,"registry_coverage":coverage,
+              "canonical_inventory":canonical,"rejected_isolation":isolation,
               "new_qualified_models":0,"production_approved":False,"physical_device_certified":False,
               "limits":["Legacy retrieval scores are not raw embedding vectors. No fresh inference.",
                         "Legacy evidence lacks complete weight/runtime hashes and redistribution provenance.",
@@ -81,6 +91,7 @@ def main():
     print(json.dumps(report))
     require(all(r["state"] == "artifact-fixtures-verified" for x in reports for r in x["results"]),
             "one or more implemented artifact adapters failed")
+    require(all(x["state"]=="rejected-isolation-only" for x in isolation), "isolation audit incomplete")
 
 if __name__ == "__main__":
     main()
