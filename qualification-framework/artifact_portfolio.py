@@ -1,4 +1,4 @@
-"""Independent exact-head artifact verification for ranking capabilities.
+"""Independent exact-head artifact verification for ranking and specialist capabilities.
 No new inference, no qualification promotion; all missing adapters remain explicit.
 """
 import json, os
@@ -20,6 +20,8 @@ CONTRACTS = [
          revision="233902d25c440f23af6f7d6e94d2946bac0bee0a",
          step="Stage pinned model and run actual offline reranking",cases=HOLDOUT,dimensions=None),
 ]
+
+CONTRACTS.extend(json.loads(Path(__file__).with_name('specialist-contracts.json').read_text()))
 
 def aggregate_inventory(registry, reports):
     """Evidence coverage only: never substitutes for a qualification gate."""
@@ -69,7 +71,7 @@ def main():
     report = {"schema":"gateway.qualification-artifact-inventory.v1",
               "source_head":HEAD,"historical":True,"reports":reports,"registry_coverage":coverage,
               "new_qualified_models":0,"production_approved":False,"physical_device_certified":False,
-              "limits":["Scores are not raw embedding vectors. No fresh inference.",
+              "limits":["Legacy retrieval scores are not raw embedding vectors. No fresh inference.",
                         "Legacy evidence lacks complete weight/runtime hashes and redistribution provenance.",
                         "Missing adapters are outstanding; no qualification or release claim.",
                         "Nomic elapsed_ms is observed fixture wall time, not token throughput."]}

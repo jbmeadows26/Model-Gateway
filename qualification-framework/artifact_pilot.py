@@ -96,6 +96,8 @@ def validate_artifact(meta, blob, engine, contract=None):
             "fixture, installation or network gate failed")
     for flag in ("physicalDevice", "productionApproved", "redistributionApproved", "qualityCertified"):
         require(row.get(flag) is False, "unexpected approval flag")
+    from specialist import check_record, check_case
+    check_record(row, contract)
     cases = row.get("cases")
     require(isinstance(cases, list) and len(cases) == len(expected_cases), "incomplete fixture set")
     seen = set()
@@ -104,6 +106,9 @@ def validate_artifact(meta, blob, engine, contract=None):
         require(cid in expected_cases and cid not in seen, "unexpected or duplicate fixture")
         seen.add(cid)
         expected = expected_cases[cid]
+        if contract.get("kind","ranking") != "ranking":
+            check_case(case, expected, contract)
+            continue
         scores = case.get("scores")
         require(isinstance(scores, list) and len(scores) == 3
                 and all(type(x) in (int, float) and math.isfinite(x) for x in scores),
@@ -121,7 +126,7 @@ def validate_artifact(meta, blob, engine, contract=None):
     return {"candidate": contract["candidate"], "engine": engine, "state": "artifact-fixtures-verified",
             "elapsed_ms": [c["elapsedMs"] for c in cases] if contract.get("timed") else None,
             "artifact_id": meta["id"], "archive_sha256": digest,
-            "payload_sha256": hashlib.sha256(raw).hexdigest(), "fixtures": len(seen)}
+            "payload_sha256": hashlib.sha256(raw).hexdigest(), "fixtures": len(seen) + (len(row["documents"]) if contract.get("kind") == "ocr" else 0)}
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):

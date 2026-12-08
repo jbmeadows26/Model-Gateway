@@ -17,3 +17,6 @@ Pilot workflow is push-only on the isolated track. No edits to integrated functi
 
 ## Expansion
 Initial run 48130335058 verified 6/6 contract tests and 9/9 historical BGE fixtures across three browsers. The next implementation generalizes the adapter to E5, MiniLM, Nomic and MS MARCO reranking, retaining exact frozen fixture IDs and thresholds. Registry coverage explicitly marks all unsupported candidates. Only Nomic records fixture elapsed time. No new model count or release claim.
+
+## Corrective handoff
+Preserved passing run 48138418848 (8/8 contract tests, 51/51 historical ranking records across 15 artifacts). Added ten adapters for NER, NLI, multilingual detection, injection classification, document classification, vision, OCR and speech. Recompute gates rather than trust pass flags; validate negative controls, document arithmetic, and WER. Remaining unsupported adapters and non-recorded measurements remain explicit. No fresh inference or qualification promotion.
