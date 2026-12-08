@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {readFile,stat,mkdir,writeFile} from 'node:fs/promises';
+import {resolve,sep,extname} from 'node:path';
+import {createHash} from 'node:crypto';
+import * as pw from 'playwright';
+import {scanPdf} from './scan-fixtures.mjs';
+const root=resolve('acceptance-florence-ocr'),engine=process.env.LOCAL_QA_ENGINE;
+const manifest=JSON.parse(await readFile(resolve(root,'manifest.json'),'utf8'));
+const evidence={sha:process.env.GATEWAY_TEST_SHA,engine,model:manifest.model,revision:manifest.revision,runtime:manifest.runtime,scope:'actual-pdf-raster-to-native-ocr-narrow-fixtures',outbound:[],cases:[],passed:false};
+const server=createServer(async(req,res)=>{try{
+ const u=new URL(req.url,'http://localhost');if(req.method!=='GET'||!u.pathname.startsWith('/local-lab/'))return res.writeHead(403).end();
+ let p=resolve(root,'.'+decodeURIComponent(u.pathname.slice('/local-lab'.length)));if(p!==root&&!p.startsWith(root+sep))return res.writeHead(403).end();
+ if((await stat(p)).isDirectory())p=resolve(p,'index.html');
+ res.setHeader('Content-Type',{'.html':'text/html','.mjs':'text/javascript','.js':'text/javascript','.json':'application/json','.css':'text/css','.wasm':'application/wasm'}[extname(p)]||'application/octet-stream');
+ res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co; worker-src 'self' blob:; style-src 'self'; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'");
+ res.end(await readFile(p));
+}catch{res.writeHead(404).end();}});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
+let browser,page,privatePhase=false;
+try{
+ browser=await pw[engine].launch();const context=await browser.newContext();
+ context.on('request',req=>{if(privatePhase&&!req.url().startsWith(origin+'/')&&!req.url().startsWith('blob:'))evidence.outbound.push(req.url().split('?')[0]);});
+ await context.route('**/*',r=>{const u=r.request().url();if(u.startsWith(origin+'/'))return r.continue();if(!privatePhase&&/(^|\.)hf\.co$|(^|\.)huggingface\.co$/.test(new URL(u).hostname))return r.continue();return r.abort();});
+ page=await context.newPage();await page.goto(origin+'/local-lab/');
+ await page.getByText('Ready to download.',{exact:true}).waitFor({timeout:120000});
+ await page.locator('#consent').check();await page.locator('#install').click();
+ await page.getByText('Download verified. Ready for local execution.',{exact:true}).waitFor({timeout:300000});
+ // Freeze two source scans using original controlled canvas text and pin hashes before any OCR.
+ const specs=[{id:'scan',item:'20',tax:'5',total:'25',mixed:false},{id:'mixed',item:'30',tax:'7',total:'39',mixed:true}];
+ const docs=[];
+ for(const spec of specs){
+  const rgb=await page.evaluate(({item,tax,total})=>{const c=document.createElement('canvas');c.width=c.height=512;const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,512,512);ctx.fillStyle='black';ctx.font='bold 56px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';['ITEM '+item,'TAX '+tax,'TOTAL '+total].forEach((s,i)=>ctx.fillText(s,256,[110,256,402][i],480));const rgba=ctx.getImageData(0,0,512,512).data,rgb=new Uint8Array(512*512*3);for(let i=0,j=0;i<rgba.length;i+=4){rgb[j++]=rgba[i];rgb[j++]=rgba[i+1];rgb[j++]=rgba[i+2];}return Array.from(rgb);},spec);
+  const bytes=Uint8Array.from(rgb);const pdf=scanPdf(bytes,{mixed:spec.mixed});docs.push({spec,pdf,sourcePixelsSha256:createHash('sha256').update(bytes).digest('hex'),pdfSha256:createHash('sha256').update(pdf).digest('hex')});
+ }
+ await page.evaluate(async()=>{
+  const parser=await import('./pdf-assets/pdf.mjs');parser.GlobalWorkerOptions.workerSrc=new URL('./pdf-assets/pdf.worker.mjs',location.href).href;
+  const {runPdfOcr,OCR_MODEL,OCR_REVISION}=await import('./pdf-assets/ocr-pipeline.mjs');
+  const {withDeviceResourceLease}=await import('./pdf-assets/device-resource-lease.mjs');
+  const {pdfResourceEnvelope}=await import('./pdf-assets/device-pdf-resource.mjs');
+  // One idle same-origin worker loaded before going offline; no inference during parser stage.
+  let worker=new Worker(new URL('./worker.mjs',location.href),{type:'module'});
+  // The existing installed shell verifies model hashes; new path consumes the same read-only cache.
+  window.pdfOcr=async(pdf,pages)=>{
+   const signal=new AbortController().signal;let seen=0;
+   const recognize=async({blob,receipt,signal})=>{
+    pdfResourceEnvelope({inputBytes:new Blob([pdf]).size,pages:Math.max(...pages),spans:0,characters:0,width:receipt.width,height:receipt.height,embeddedImagePixels:512*512});
+    const bitmap=await createImageBitmap(blob);let rgb,w,h;
+    try{const scale=Math.min(1,512/Math.max(bitmap.width,bitmap.height));w=Math.round(bitmap.width*scale);h=Math.round(bitmap.height*scale);const c=document.createElement('canvas');c.width=w;c.height=h;const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);ctx.drawImage(bitmap,0,0,w,h);const rgba=ctx.getImageData(0,0,w,h).data;rgb=new Uint8Array(w*h*3);for(let i=0,j=0;i<rgba.length;i+=4){rgb[j++]=rgba[i];rgb[j++]=rgba[i+1];rgb[j++]=rgba[i+2];}c.width=c.height=0;}finally{bitmap.close();}
+    const pixelSha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',rgb)),b=>b.toString(16).padStart(2,'0')).join('');
+    const raw=await new Promise((resolve,reject)=>{let result=null,settled=false;const fail=e=>{cleanup();reject(e);};const timer=setTimeout(()=>fail(Error('OCR timeout')),180000);const cancel=()=>fail(signal.reason||Error('cancelled'));function cleanup(){clearTimeout(timer);signal.removeEventListener('abort',cancel);worker.onmessage=null;worker.onerror=null;}signal.addEventListener('abort',cancel,{once:true});worker.onerror=()=>fail(Error('OCR worker failed'));worker.onmessage=({data})=>{if(data.type==='result')result=data.answer;else if(data.type==='settled'){settled=true;cleanup();if(typeof result==='string')resolve(result);else reject(Error('OCR failed'));}else if(data.type==='error'||data.type==='disposal-failed')fail(Error('OCR worker error'));};signal.throwIfAborted();worker.postMessage({prompt:'<OCR>',image:rgb,width:w,height:h},[rgb.buffer]);});
+    seen++;return {raw,model:OCR_MODEL,revision:OCR_REVISION,imageSha256:receipt.imageSha256,pixelSha256};
+   };
+   const result=await runPdfOcr(new Blob([pdf],{type:'application/pdf'}),{parser,pages,signal,withLease:withDeviceResourceLease,recognize,dispose:()=>{worker.terminate();worker=null;return true;}});
+   return {result,seen};
+  };
+ });
+ // Actual OCR offline. Parser assets are installed in the same-origin SW shell; cold worker
+ // fetch may fail in some engines: preserve the failure, do not enable networking as fallback.
+ privatePhase=true;await context.setOffline(true);
+ // Combine both distinct scanned cases into separate isolated page lifetimes. Only one is run per job
+ // to avoid opening a second OCR worker while offline; execute cases via separate matrix dimension.
+ const d=docs.find(x=>x.spec.id===process.env.PDF_OCR_CASE);assert(d);
+ const t=performance.now(),out=await page.evaluate(({pdf,pages})=>window.pdfOcr(pdf,pages),{pdf:d.pdf,pages:d.spec.mixed?[1,2]:[1]});
+ evidence.cases.push({id:d.spec.id,sourcePixelsSha256:d.sourcePixelsSha256,pdfSha256:d.pdfSha256,elapsedMs:performance.now()-t,expected:{item:d.spec.item,tax:d.spec.tax,total:d.spec.total},out});
+ assert.equal(out.result.documentSha256,d.pdfSha256);assert.equal(out.seen,1);assert.equal(out.result.complete,false);
+ if(d.spec.mixed){assert.equal(out.result.pages[0].status,'text-layer-only');assert.equal(out.result.pages[0].textSpans.map(x=>x.text).join(''),'COVER');}
+ const row=out.result.pages.at(-1);assert.equal(row.status,'ocr-unverified');assert.equal(row.ocr.verified,false);assert.equal(row.ocr.page,d.spec.mixed?2:1);
+ assert.deepEqual(row.ocr.observed.fields,{item:d.spec.item,tax:d.spec.tax,total:d.spec.total});
+ assert.deepEqual(evidence.outbound,[]);evidence.passed=true;
+}finally{await browser?.close();await new Promise(r=>server.close(r));await mkdir('advanced-pdf-ocr-evidence',{recursive:true});await writeFile('advanced-pdf-ocr-evidence/'+engine+'-'+process.env.PDF_OCR_CASE+'.json',JSON.stringify(evidence,null,2));console.log(JSON.stringify(evidence));}

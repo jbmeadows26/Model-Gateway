@@ -15,8 +15,9 @@ export async function admitPdf(file,signal){
  const digest=await crypto.subtle.digest('SHA-256',data);check(signal);
  return {data,sha256:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')};
 }
-export async function extractPdf(file,{parser,signal,onProgress=()=>{},onRaster}={}){
+export async function extractPdf(file,{parser,signal,onProgress=()=>{},onRaster,rasterPage}={}){
  if(parser?.version!==PARSER_VERSION||typeof parser.getDocument!=='function')fail('unverified-parser-version');
+ if(rasterPage!==undefined&&(!Number.isSafeInteger(rasterPage)||rasterPage<1||rasterPage>LIMITS.pages||typeof onRaster!=='function'))fail('invalid-raster-page');
  const {data,sha256}=await admitPdf(file,signal);check(signal);
  // No viewer, annotation/action execution, external resource URLs or model inference.
  // Only use inside a verified worker under a restrictive CSP.
@@ -33,6 +34,7 @@ export async function extractPdf(file,{parser,signal,onProgress=()=>{},onRaster}
   if(signal?.aborted)abort();
   const doc=await task.promise;guard();
   if(!Number.isSafeInteger(doc.numPages)||doc.numPages<1||doc.numPages>LIMITS.pages)fail('page-limit');
+  if(rasterPage!==undefined&&rasterPage>doc.numPages)fail('invalid-raster-page');
   const pages=[];let spans=0,characters=0;
   for(let number=1;number<=doc.numPages;number++){
    guard();const page=await doc.getPage(number);guard();
@@ -63,7 +65,7 @@ export async function extractPdf(file,{parser,signal,onProgress=()=>{},onRaster}
     const list=await page.getOperatorList();guard();
     const imageOps=new Set(['paintImageXObject','paintInlineImageXObject','paintInlineImageXObjectGroup','paintImageMaskXObject','paintImageMaskXObjectGroup','paintImageXObjectRepeat','paintImageMaskXObjectRepeat','paintSolidColorImageMask'].map(k=>ops[k]).filter(Number.isInteger));
     imageOperators=list.fnArray.some(x=>imageOps.has(x))?'image-operator-present':'no-image-operator-observed';
-    if(!textPresent||imageOperators==='image-operator-present'){
+    if((rasterPage===undefined||rasterPage===number)&&(!textPresent||imageOperators==='image-operator-present')){
      const base=page.getViewport({scale:1});
      if(!Number.isFinite(base.width)||!Number.isFinite(base.height)||base.width<=0||base.height<=0)fail('invalid-page-geometry');
      const scale=Math.min(2,LIMITS.rasterSide/base.width,LIMITS.rasterSide/base.height,Math.sqrt(LIMITS.rasterPixels/(base.width*base.height)));
