@@ -15,14 +15,17 @@ export async function admitPdf(file,signal){
  const digest=await crypto.subtle.digest('SHA-256',data);check(signal);
  return {data,sha256:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')};
 }
-export async function extractPdf(file,{parser,signal,onProgress=()=>{},onRaster,rasterPage}={}){
+export async function extractPdf(file,{parser,signal,onProgress=()=>{},onRaster,rasterPage,onDiagnostic}={}){
  if(parser?.version!==PARSER_VERSION||typeof parser.getDocument!=='function')fail('unverified-parser-version');
  if(rasterPage!==undefined&&(!Number.isSafeInteger(rasterPage)||rasterPage<1||rasterPage>LIMITS.pages||typeof onRaster!=='function'))fail('invalid-raster-page');
  const {data,sha256}=await admitPdf(file,signal);check(signal);
  // No viewer, annotation/action execution, external resource URLs or model inference.
  // Only use inside a verified worker under a restrictive CSP.
- const task=parser.getDocument({data,stopAtErrors:true,enableXfa:false,useWorkerFetch:false,disableFontFace:true,
-  useSystemFonts:false,disableRange:true,disableStream:true,disableAutoFetch:true,isEvalSupported:false,useWasm:false,maxImageSize:LIMITS.maxEmbeddedImagePixels});
+ let stage='worker-document-initialization';
+ const report=e=>{if(typeof onDiagnostic==='function'){const name=typeof e?.name==='string'&&/^[A-Za-z]{1,64}$/.test(e.name)?e.name:'UnknownError';const message=typeof e?.message==='string'?e.message:'';const category=/fake worker|worker|importing a module|module script/i.test(message)?'worker-or-module':/network|fetch|load failed|offline/i.test(message)?'network-or-resource':/invalid pdf|xref|format error/i.test(message)?'pdf-format':/image|decode|flate/i.test(message)?'image-decode':/canvas|render/i.test(message)?'rendering':'unclassified';try{onDiagnostic({stage,name,category});}catch{}}};
+ let task;
+ try{task=parser.getDocument({data,stopAtErrors:true,enableXfa:false,useWorkerFetch:false,disableFontFace:true,
+  useSystemFonts:false,disableRange:true,disableStream:true,disableAutoFetch:true,isEvalSupported:false,useWasm:false,maxImageSize:LIMITS.maxEmbeddedImagePixels});}catch(e){report(e);fail('parser-rejected');}
  let reason,teardown,renderTask;
  const stop=code=>{reason??=code;renderTask?.cancel();teardown??=Promise.resolve().then(()=>task.destroy()).catch(()=>{});};
  const abort=()=>stop('cancelled');
@@ -37,10 +40,10 @@ export async function extractPdf(file,{parser,signal,onProgress=()=>{},onRaster,
   if(rasterPage!==undefined&&rasterPage>doc.numPages)fail('invalid-raster-page');
   const pages=[];let spans=0,characters=0;
   for(let number=1;number<=doc.numPages;number++){
-   guard();const page=await doc.getPage(number);guard();
+   stage='page-load';guard();const page=await doc.getPage(number);guard();
    const view=Array.from(page.view),rotation=page.rotate;
    if(view.length!==4||!view.every(Number.isFinite)||!Number.isFinite(rotation))fail('invalid-page-geometry');
-   const reader=page.streamTextContent({includeMarkedContent:false,disableNormalization:true}).getReader(),records=[];
+   stage='text-extraction';const reader=page.streamTextContent({includeMarkedContent:false,disableNormalization:true}).getReader(),records=[];
    try{
     while(true){
      guard();const {done,value}=await reader.read();guard();if(done)break;
@@ -62,7 +65,7 @@ export async function extractPdf(file,{parser,signal,onProgress=()=>{},onRaster,
     // PDF.js operator IDs are taken from the exact pinned parser, not guessed.
     const ops=parser.OPS;
     if(!ops)fail('missing-parser-operators');
-    const list=await page.getOperatorList();guard();
+    stage='operator-list';const list=await page.getOperatorList();guard();
     const imageOps=new Set(['paintImageXObject','paintInlineImageXObject','paintInlineImageXObjectGroup','paintImageMaskXObject','paintImageMaskXObjectGroup','paintImageXObjectRepeat','paintImageMaskXObjectRepeat','paintSolidColorImageMask'].map(k=>ops[k]).filter(Number.isInteger));
     imageOperators=list.fnArray.some(x=>imageOps.has(x))?'image-operator-present':'no-image-operator-observed';
     if((rasterPage===undefined||rasterPage===number)&&(!textPresent||imageOperators==='image-operator-present')){
@@ -75,13 +78,13 @@ export async function extractPdf(file,{parser,signal,onProgress=()=>{},onRaster,
      const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
      try{
       const ctx=canvas.getContext('2d');if(!ctx)fail('canvas-unavailable');
-      renderTask=page.render({canvas,canvasContext:ctx,viewport,background:'#ffffff',annotationMode:parser.AnnotationMode.DISABLE});
+      stage='page-render';renderTask=page.render({canvas,canvasContext:ctx,viewport,background:'#ffffff',annotationMode:parser.AnnotationMode.DISABLE});
       await renderTask.promise;renderTask=null;guard();
-      const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new PdfError('raster-encode-failed')),'image/png'));guard();
+      stage='raster-encoding';const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new PdfError('raster-encode-failed')),'image/png'));guard();
       const bytes=await blob.arrayBuffer();guard();
       const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');guard();
       raster={page:number,documentSha256:sha256,imageSha256:hash,width,height,rotation,scale,source:'pdf-page-raster',ocr:'not-run'};
-      await onRaster({blob,...raster});guard();
+      stage='raster-consumer';await onRaster({blob,...raster});guard();
      }finally{renderTask=null;canvas.width=0;canvas.height=0;}
     }
    }
@@ -92,6 +95,6 @@ export async function extractPdf(file,{parser,signal,onProgress=()=>{},onRaster,
   }
   return {schema:'gateway.pdf-extraction.candidate.v1',sha256,parserVersion:PARSER_VERSION,pages,limits:LIMITS,
    interpretation:'none',mixedContent:'not-assessed'};
- }catch(e){if(reason)fail(reason);if(e instanceof PdfError)throw e;fail('parser-rejected');}
+ }catch(e){report(e);if(reason)fail(reason);if(e instanceof PdfError)throw e;fail('parser-rejected');}
  finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);await(teardown??Promise.resolve().then(()=>task.destroy()));}
 }

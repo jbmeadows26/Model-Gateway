@@ -7,7 +7,7 @@ import * as pw from 'playwright';
 import {scanPdf} from './scan-fixtures.mjs';
 const root=resolve('acceptance-florence-ocr'),engine=process.env.LOCAL_QA_ENGINE;
 const manifest=JSON.parse(await readFile(resolve(root,'manifest.json'),'utf8'));
-const evidence={sha:process.env.GATEWAY_TEST_SHA,engine,model:manifest.model,revision:manifest.revision,runtime:manifest.runtime,scope:'actual-pdf-raster-to-native-ocr-narrow-fixtures',outbound:[],cases:[],passed:false};
+const evidence={sha:process.env.GATEWAY_TEST_SHA,engine,model:manifest.model,revision:manifest.revision,runtime:manifest.runtime,scope:'actual-pdf-raster-to-native-ocr-narrow-fixtures',outbound:[],cases:[],diagnostics:[],localRequestFailures:[],passed:false};
 const server=createServer(async(req,res)=>{try{
  const u=new URL(req.url,'http://localhost');if(req.method!=='GET'||!u.pathname.startsWith('/local-lab/'))return res.writeHead(403).end();
  let p=resolve(root,'.'+decodeURIComponent(u.pathname.slice('/local-lab'.length)));if(p!==root&&!p.startsWith(root+sep))return res.writeHead(403).end();
@@ -22,7 +22,10 @@ try{
  browser=await pw[engine].launch();const context=await browser.newContext();
  context.on('request',req=>{if(privatePhase&&!req.url().startsWith(origin+'/')&&!req.url().startsWith('blob:'))evidence.outbound.push(req.url().split('?')[0]);});
  await context.route('**/*',r=>{const u=r.request().url();if(u.startsWith(origin+'/'))return r.continue();if(!privatePhase&&/(^|\.)hf\.co$|(^|\.)huggingface\.co$/.test(new URL(u).hostname))return r.continue();return r.abort();});
- page=await context.newPage();await page.goto(origin+'/local-lab/');
+ page=await context.newPage();
+ await page.exposeFunction('recordPdfDiagnostic',d=>{if(evidence.diagnostics.length<30)evidence.diagnostics.push(d);});
+ page.on('requestfailed',req=>{const u=new URL(req.url());if(u.origin===origin&&u.pathname.startsWith('/local-lab/pdf-assets/')&&evidence.localRequestFailures.length<30)evidence.localRequestFailures.push({asset:u.pathname.split('/').at(-1),failure:req.failure()?.errorText?.slice(0,160)});});
+ await page.goto(origin+'/local-lab/');
  await page.getByText('Ready to download.',{exact:true}).waitFor({timeout:120000});
  await page.locator('#consent').check();await page.locator('#install').click();
  await page.getByText('Download verified. Ready for local execution.',{exact:true}).waitFor({timeout:300000});
@@ -51,21 +54,23 @@ try{
     const raw=await new Promise((resolve,reject)=>{let result=null,settled=false;const fail=e=>{cleanup();reject(e);};const timer=setTimeout(()=>fail(Error('OCR timeout')),180000);const cancel=()=>fail(signal.reason||Error('cancelled'));function cleanup(){clearTimeout(timer);signal.removeEventListener('abort',cancel);worker.onmessage=null;worker.onerror=null;}signal.addEventListener('abort',cancel,{once:true});worker.onerror=()=>fail(Error('OCR worker failed'));worker.onmessage=({data})=>{if(data.type==='result')result=data.answer;else if(data.type==='settled'){settled=true;cleanup();if(typeof result==='string')resolve(result);else reject(Error('OCR failed'));}else if(data.type==='error'||data.type==='disposal-failed')fail(Error('OCR worker error'));};signal.throwIfAborted();worker.postMessage({prompt:'<OCR>',image:rgb,width:w,height:h},[rgb.buffer]);});
     seen++;return {raw,model:OCR_MODEL,revision:OCR_REVISION,imageSha256:receipt.imageSha256,pixelSha256};
    };
-   const result=await runPdfOcr(new Blob([pdf],{type:'application/pdf'}),{parser,pages,signal,withLease:withDeviceResourceLease,recognize,dispose:()=>{worker.terminate();worker=null;return true;}});
+   const result=await runPdfOcr(new Blob([pdf],{type:'application/pdf'}),{parser,pages,signal,withLease:withDeviceResourceLease,recognize,onDiagnostic:d=>{void window.recordPdfDiagnostic(d);},dispose:()=>{worker.terminate();worker=null;return true;}});
    return {result,seen};
   };
  });
  // Actual OCR offline. Parser assets are installed in the same-origin SW shell; cold worker
  // fetch may fail in some engines: preserve the failure, do not enable networking as fallback.
+ evidence.parserCache=await page.evaluate(async()=>{const c=await caches.open('eg-local-shell-v1-florence-ocr');const names=['pdf.mjs','pdf.worker.mjs','ingest.mjs','ocr-pipeline.mjs'];const rows=[];for(const name of names){const url=new URL('./pdf-assets/'+name,location.href).href;const res=await c.match(url);let sha256=null;if(res){const data=await res.arrayBuffer();sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),v=>v.toString(16).padStart(2,'0')).join('');}rows.push({name,present:!!res,sha256});}return {controller:navigator.serviceWorker.controller?.scriptURL===new URL('./sw.js',location.href).href,rows};});
  privatePhase=true;await context.setOffline(true);
  // Combine both distinct scanned cases into separate isolated page lifetimes. Only one is run per job
  // to avoid opening a second OCR worker while offline; execute cases via separate matrix dimension.
  const d=docs.find(x=>x.spec.id===process.env.PDF_OCR_CASE);assert(d);
+ const record={id:d.spec.id,sourcePixelsSha256:d.sourcePixelsSha256,pdfSha256:d.pdfSha256,expected:{item:d.spec.item,tax:d.spec.tax,total:d.spec.total}};evidence.cases.push(record);
  const t=performance.now(),out=await page.evaluate(({pdf,pages})=>window.pdfOcr(pdf,pages),{pdf:d.pdf,pages:d.spec.mixed?[1,2]:[1]});
- evidence.cases.push({id:d.spec.id,sourcePixelsSha256:d.sourcePixelsSha256,pdfSha256:d.pdfSha256,elapsedMs:performance.now()-t,expected:{item:d.spec.item,tax:d.spec.tax,total:d.spec.total},out});
+ Object.assign(record,{elapsedMs:performance.now()-t,out});
  assert.equal(out.result.documentSha256,d.pdfSha256);assert.equal(out.seen,1);assert.equal(out.result.complete,false);
  if(d.spec.mixed){assert.equal(out.result.pages[0].status,'text-layer-only');assert.equal(out.result.pages[0].textSpans.map(x=>x.text).join(''),'COVER');}
- const row=out.result.pages.at(-1);assert.equal(row.status,'ocr-unverified');assert.equal(row.ocr.verified,false);assert.equal(row.ocr.page,d.spec.mixed?2:1);
+ const row=out.result.pages.at(-1);assert.equal(row.status,'ocr-unverified');assert.equal(row.ocr.verified,false);assert.equal(row.ocr.page,d.spec.mixed?2:1);assert.match(row.ocr.pixelSha256,/^[a-f0-9]{64}$/);
  assert.deepEqual(row.ocr.observed.fields,{item:d.spec.item,tax:d.spec.tax,total:d.spec.total});
  assert.deepEqual(evidence.outbound,[]);evidence.passed=true;
 }finally{await browser?.close();await new Promise(r=>server.close(r));await mkdir('advanced-pdf-ocr-evidence',{recursive:true});await writeFile('advanced-pdf-ocr-evidence/'+engine+'-'+process.env.PDF_OCR_CASE+'.json',JSON.stringify(evidence,null,2));console.log(JSON.stringify(evidence));}

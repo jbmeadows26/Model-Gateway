@@ -10,7 +10,7 @@ export function observedFields(raw){
  const m=/^ITEM\s*:?\s*(\d{1,6})\s*TAX\s*:?\s*(\d{1,6})\s*TOTAL\s*:?\s*(\d{1,6})$/i.exec(raw.trim());
  return m?{status:'unverified-ocr-digits',fields:{item:m[1],tax:m[2],total:m[3]},verified:false}:{status:'unresolved',fields:null};
 }
-export async function runPdfOcr(file,{parser,pages,signal,withLease,recognize,dispose,onProgress=()=>{}}={}){
+export async function runPdfOcr(file,{parser,pages,signal,withLease,recognize,dispose,onProgress=()=>{},onDiagnostic}={}){
  if(!Array.isArray(pages)||pages.length<1||pages.length>4||new Set(pages).size!==pages.length||
  pages.some(p=>!Number.isSafeInteger(p)||p<1||p>LIMITS.pages))bad('invalid-ocr-page-selection');
  if([withLease,recognize,dispose,onProgress].some(f=>typeof f!=='function'))bad('resource-adapter-required');
@@ -21,15 +21,15 @@ export async function runPdfOcr(file,{parser,pages,signal,withLease,recognize,di
   for(const number of pages){
    active?.throwIfAborted();let image=null;
    try{
-    const parsed=await extractPdf(file,{parser,signal:active,rasterPage:number,onRaster:r=>{if(image)bad('multiple-raster-receipts');image=r;}});
+    const parsed=await extractPdf(file,{parser,signal:active,rasterPage:number,onDiagnostic,onRaster:r=>{if(image)bad('multiple-raster-receipts');image=r;}});
     active?.throwIfAborted();
     const page=parsed.pages[number-1];if(parsed.sha256!==sha256)bad('document-identity-mismatch');
     if(!image){results.push({page:number,status:'text-layer-only',textSpans:page.spans,ocr:null});continue;}
     if(image.page!==number||image.documentSha256!==sha256||!hashRE.test(image.imageSha256)||await digest(image.blob)!==image.imageSha256||image.width*image.height>LIMITS.rasterPixels)bad('raster-identity-mismatch');
     const receipt={documentSha256:sha256,page:number,imageSha256:image.imageSha256,width:image.width,height:image.height,rotation:image.rotation};
     const out=await recognize({blob:image.blob,receipt,signal:active});active?.throwIfAborted();
-    if(out?.model!==OCR_MODEL||out.revision!==OCR_REVISION||out.imageSha256!==receipt.imageSha256||typeof out.raw!=='string'||!out.raw.trim()||out.raw.length>4096)bad('invalid-ocr-receipt');
-    results.push({page:number,status:'ocr-unverified',textSpans:page.spans,ocr:{...receipt,model:out.model,revision:out.revision,raw:out.raw,observed:observedFields(out.raw),verified:false}});
+    if(out?.model!==OCR_MODEL||out.revision!==OCR_REVISION||out.imageSha256!==receipt.imageSha256||!hashRE.test(out.pixelSha256??'')||typeof out.raw!=='string'||!out.raw.trim()||out.raw.length>4096)bad('invalid-ocr-receipt');
+    results.push({page:number,status:'ocr-unverified',textSpans:page.spans,ocr:{...receipt,model:out.model,revision:out.revision,pixelSha256:out.pixelSha256,raw:out.raw,observed:observedFields(out.raw),verified:false}});
    }catch(e){
     active?.throwIfAborted();
     // Integrity failures fail the entire operation; only explicit runtime unavailability is partial.
