@@ -44,3 +44,28 @@ export function compareField(pages,primary,secondary){
  if(primary.value.normalize('NFC').trim()===secondary.value.normalize('NFC').trim())return {...base,classification:'formatting difference',status:'source-literal-match'};
  return {...base,classification:'extraction disagreement',status:'unresolved'};
 }
+
+// Caller supplies a trusted field anchor (schema-selected source span), not a model-selected quote.
+// No automatic promotion: source extraction and provenance still require separate qualification.
+export function reconcileAnchoredField(pages,anchor,primary,secondary){
+ const base={primary:primary??null,secondary:secondary??null,correctedValue:null,documentVerified:false};
+ if(!validateReference(pages,anchor))return {...base,status:'unresolved',classification:'insufficient evidence'};
+ if(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(anchor.quote))return {...base,status:'unresolved',classification:'source ambiguity'};
+ const exact=x=>typeof x==='string'&&x===anchor.quote;
+ if(exact(primary)&&exact(secondary))return {...base,status:'source-literal-match',classification:'agreement',source:anchor};
+ if(exact(primary)||exact(secondary))return {...base,status:'source-corrected',classification:primary==null||secondary==null?'missing information':'extraction disagreement',correctedValue:anchor.quote,source:anchor,reason:'Exact schema-anchored original text, not model majority'};
+ return {...base,status:'unresolved',classification:'extraction disagreement',source:anchor};
+}
+// Create only a bounded data pair for an explicitly selected local NLI adapter.
+// No prompt interpolation, commands, external actions, tool definitions, or model-generated confidence.
+export function buildClaimPair(pages,source,claim){
+ if(!validateReference(pages,source)||source.quote.length>400||typeof claim!=='string'||!claim.trim()||claim.length>400)throw Error('Invalid claim evidence');
+ return JSON.stringify([source.quote,claim]);
+}
+export function classifyClaimLogits(raw){
+ let scores;try{scores=JSON.parse(raw);}catch{return {status:'unresolved',classification:'insufficient evidence',documentVerified:false};}
+ if(!Array.isArray(scores)||scores.length!==3||!scores.every(Number.isFinite))return {status:'unresolved',classification:'insufficient evidence',documentVerified:false};
+ const ranked=scores.map((score,i)=>({score,i})).sort((a,b)=>b.score-a.score);
+ if(ranked[0].score===ranked[1].score)return {status:'unresolved',classification:'insufficient evidence',documentVerified:false};
+ return {status:ranked[0].i===1?'model-entailment-candidate':'unresolved',classification:['semantic contradiction','model entailment','unsupported conclusion'][ranked[0].i],documentVerified:false};
+}

@@ -5,14 +5,15 @@ import {readFile,stat,mkdir,writeFile} from 'node:fs/promises';
 import {resolve,extname,sep} from 'node:path';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {documents,fixtureBytes} from './independent-document-review-fixtures.mjs';
 const root=resolve('acceptance-smolvlm-vision'),engine=process.env.LOCAL_QA_ENGINE;
 assert(Object.hasOwn({chromium,webkit,firefox},engine),'Unknown browser engine');
 const manifest=JSON.parse(await readFile(resolve(root,'manifest.json'),'utf8'));
 assert.equal(manifest.model,'HuggingFaceTB/SmolVLM-256M-Instruct');assert.equal(manifest.revision,'c2bf2d847b92fbb2abe5a5b6e8825c99efcfade2');assert.equal(manifest.productionApproved,false);
-const evidence={scope:'isolated-independent-image-extraction',engine,sha:process.env.GATEWAY_TEST_SHA,model:manifest.model,revision:manifest.revision,physicalDevice:false,productionApproved:false,redistributionApproved:false,qualityCertified:false,manifest,fixtureProvenance:'original paired Florence controlled invoice images',outbound:[],cases:[]};
+const evidence={scope:'isolated-independent-image-extraction',engine,sha:process.env.GATEWAY_TEST_SHA,model:manifest.model,revision:manifest.revision,physicalDevice:false,productionApproved:false,redistributionApproved:false,qualityCertified:false,manifest,fixtureProvenance:'frozen internally authored PNG; exact encoded and worker RGB hash',outbound:[],cases:[]};
 // Deliberately simple visual smoke tests; not a comprehensive image benchmark.
 const prompt='Read the ITEM, TAX and TOTAL amounts printed in the image. Answer exactly ITEM number TAX number TOTAL number.';
-const cases=[{id:'document-valid',item:20,tax:5,total:25},{id:'document-invalid',item:20,tax:5,total:35}];
+const cases=documents;
 const primary=JSON.parse(await readFile('florence-ocr-evidence/'+engine+'.json','utf8'));assert.equal(primary.sha,process.env.GATEWAY_TEST_SHA);assert.equal(primary.model,'onnx-community/Florence-2-base-ft');assert.equal(primary.documentGatePassed,true);
 const types={'.html':'text/html','.mjs':'text/javascript','.js':'text/javascript','.css':'text/css','.json':'application/json','.wasm':'application/wasm'};
 const server=createServer(async(req,res)=>{
@@ -36,7 +37,7 @@ try{
  await context.addInitScript(()=>{
   window.__runs=[];const post=Worker.prototype.postMessage;
   Worker.prototype.postMessage=function(data,...args){
-   if(typeof data?.prompt==='string'&&data.image instanceof Uint8Array){const run={prompt:data.prompt,width:data.width,height:data.height,bytes:data.image.length};window.__runs.push(run);const observer=e=>{if(['result','error'].includes(e.data?.type)){run.terminal=e.data;this.removeEventListener('message',observer);}};this.addEventListener('message',observer);}
+   if(typeof data?.prompt==='string'&&data.image instanceof Uint8Array){const run={prompt:data.prompt,width:data.width,height:data.height,bytes:data.image.length};run.pixelDigest=crypto.subtle.digest('SHA-256',data.image.slice()).then(b=>run.pixelSha256=Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join(''));window.__runs.push(run);const observer=e=>{if(['result','error'].includes(e.data?.type)){run.terminal=e.data;this.removeEventListener('message',observer);}};this.addEventListener('message',observer);}
    return Reflect.apply(post,this,[data,...args]);
   };
  });
@@ -48,27 +49,22 @@ try{
  evidence.installation=await page.locator('#status').innerText();assert.equal(evidence.installation,'Download verified. Ready for local execution.');
  privatePhase=true;await context.setOffline(true);
  for(const c of cases){
-  const png=await page.evaluate(({item,tax,total})=>{
-   const canvas=document.createElement('canvas');canvas.width=512;canvas.height=512;
-   const ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,512,512);
-   ctx.fillStyle='black';ctx.font='bold 56px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
-   ctx.fillText('ITEM '+item,256,110,480);ctx.fillText('TAX '+tax,256,256,480);ctx.fillText('TOTAL '+total,256,402,480);
-   return canvas.toDataURL('image/png').split(',')[1];
-  },{item:c.item,tax:c.tax,total:c.total});
+  const png=fixtureBytes(c).toString('base64');
   const imageSha256=createHash('sha256').update(Buffer.from(png,'base64')).digest('hex');
-  const original=primary.documents.find(x=>x.id===c.id);assert.equal(imageSha256,original.imageSha256);
+  const original=primary.documents.find(x=>x.id===c.id);assert.equal(imageSha256,c.encodedSha256);assert.equal(imageSha256,original.imageSha256);assert.equal(original.pixelSha256,c.pixelSha256);
   const started=performance.now();
   const before=await page.evaluate(()=>window.__runs.length);
   await page.locator('#image-file').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
   await page.locator('#prompt').fill(prompt);await page.locator('#run').click();
   await page.waitForFunction(()=>document.querySelector('#run')&&!document.querySelector('#run').disabled&&document.querySelector('#cancel').disabled,null,{timeout:180000});
-  const runs=await page.evaluate(n=>window.__runs.slice(n),before);
+  const runs=await page.evaluate(n=>Promise.all(window.__runs.slice(n).map(async r=>{await r.pixelDigest;const {pixelDigest,...record}=r;return record;})),before);
   assert.equal(runs.length,1);assert.equal(runs[0].prompt,prompt);assert.equal(runs[0].bytes,512*512*3);assert.equal(runs[0].terminal?.type,'result',runs[0].terminal?.message);
+  assert.equal(runs[0].pixelSha256,c.pixelSha256,'Worker consumed unexpected decoded RGB');
   const raw=runs[0].terminal.answer;assert.equal((await page.locator('#answer').innerText()).trim(),raw.trim());
   const match=/^ITEM\s*:?\s*(\d{1,6})\s*TAX\s*:?\s*(\d{1,6})\s*TOTAL\s*:?\s*(\d{1,6})$/i.exec(raw.trim());
   const extracted=match?{item:Number(match[1]),tax:Number(match[2]),total:Number(match[3])}:null;
   const fields=['item','tax','total'];const matches=fields.filter(k=>extracted?.[k]===c[k]&&original.extracted[k]===c[k]).length;
-  evidence.cases.push({id:c.id,answer:raw,primaryAnswer:original.answer,imageSha256,expected:{item:c.item,tax:c.tax,total:c.total},extracted,matches,correct:matches===3,elapsedMs:performance.now()-started,width:runs[0].width,height:runs[0].height});
+  evidence.cases.push({id:c.id,answer:raw,primaryAnswer:original.answer,imageSha256,pixelSha256:runs[0].pixelSha256,expected:{item:c.item,tax:c.tax,total:c.total},extracted,matches,correct:matches===3,elapsedMs:performance.now()-started,width:runs[0].width,height:runs[0].height});
  }
  const before=await page.evaluate(()=>window.__runs.length);
  await page.locator('#image-file').setInputFiles({name:'invalid.png',mimeType:'image/png',buffer:Buffer.alloc(128)});

@@ -73,7 +73,7 @@ jobs:
           GATEWAY_TEST_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           node scripts/build-florence-ocr-candidate.mjs
-          node tests/florence-private-ocr.browser.mjs
+          node tests/independent-document-review-primary.browser.mjs
           node scripts/build-smolvlm-vision-candidate.mjs
           node tests/independent-document-review-extraction.browser.mjs
       - uses: actions/upload-artifact@v4
@@ -84,5 +84,57 @@ jobs:
             florence-ocr-evidence/
             independent-image-extraction-evidence/
             document-claim-nli-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+
+  alternative-extraction:
+    needs: deterministic
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: c410e593e9e4257d90613b3733286e70fe9b72f3
+          path: qualified-model-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build pinned browser shell
+        run: |
+          npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0 @litert-lm/core@0.20.1 esbuild@0.28.2
+          cd qualified-model-source
+          test "$(git rev-parse HEAD)" = "c410e593e9e4257d90613b3733286e70fe9b72f3"
+          GATEWAY_LOCAL_CANDIDATE=smollm2 node scripts/build-local-lab.mjs
+          mv .local-lab-build ../acceptance-smollm2
+      - name: Fresh independent Florence extraction
+        env:
+          HOME: /root
+          LOCAL_QA_ENGINE: chromium
+          GATEWAY_TEST_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          node scripts/build-florence-ocr-candidate.mjs
+          node tests/independent-document-review-primary.browser.mjs
+      - name: Gemma vision extraction only (not rejected arithmetic review)
+        env:
+          HOME: /root
+          GATEWAY_TEST_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          node scripts/build-gemma4-vision-candidate.mjs
+          node tests/independent-document-review-gemma.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: alternative-extraction-chromium
+          path: |
+            florence-ocr-evidence/
+            gemma4-document-extraction-evidence/
           if-no-files-found: warn
           retention-days: 7
