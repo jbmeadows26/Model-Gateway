@@ -10,11 +10,24 @@ const specs=[
  {key:'general',directory:'acceptance-smollm2',scope:'/local-lab/',shell:'eg-local-shell-v1',cache:'eg-local-model-v1-smollm2',model:'HuggingFaceTB/SmolLM2-135M-Instruct',revision:'12fd25f77366fa6b3b4b768ec3050bf629380bac'},
  {key:'coding',directory:'acceptance-qwen-coder',scope:'/local-coder/',shell:'eg-local-shell-v1-qwen-coder',cache:'eg-local-model-v1-qwen-coder',model:'onnx-community/Qwen2.5-Coder-0.5B-Instruct',revision:'604bb1988ff789d5024d589c63cf9ae81c0c8ab5'}
 ];
+// Apply the exact verified storage guard and cleanup to the frozen QA installer shells.
+const verifiedInstaller=readFileSync('local-lab/lab.mjs','utf8');
+const admissionStart=verifiedInstaller.indexOf(' let writeStarted=false;'),admissionEnd=verifiedInstaller.indexOf('  for(const [i,f] of manifest.files.entries())',admissionStart);
+assert(admissionStart>=0&&admissionEnd>admissionStart,'Verified storage admission block missing');
+const admission=verifiedInstaller.slice(admissionStart,admissionEnd);
+assert(admission.includes('storage.quota-storage.usage<reserve')&&admission.includes('writeStarted=true'),'Verified storage policy drift');
+const cleanup=verifiedInstaller.split('\n').find(line=>line.includes('if(writeStarted)await caches.delete(cacheName)'));
+assert(cleanup,'Verified storage cleanup missing');
+const legacyAdmission=" try{\n  const required=manifest.files.reduce((n,f)=>n+f.size,0);\n  const storage=await navigator.storage?.estimate?.();\n  if(storage?.quota&&storage.quota-(storage.usage||0)<required*1.2)throw Error(\"Insufficient browser storage.\");\n  await caches.delete(cacheName);const cache=await caches.open(cacheName);\n",legacyCleanup=" }catch(e){await caches.delete(cacheName);installed=false;status(e.name===\"AbortError\"?\"Download cancelled.\":e.message);}";
 const config=specs.map(({directory,...s})=>{
  const manifest=JSON.parse(readFileSync(join(directory,'manifest.json'),'utf8'));
  assert.equal(manifest.model,s.model);assert.equal(manifest.revision,s.revision);assert.equal(manifest.runtime,'3.8.1');assert.equal(manifest.license,'Apache-2.0');
  const target=join(out,s.scope.slice(1,-1));cpSync(directory,target,{recursive:true,errorOnExist:true,force:false});
- // Model/runtime provenance stays pinned. This preview changes only Qwen's generation ceiling.
+ const installerPath=join(target,'lab.mjs'),installer=readFileSync(installerPath,'utf8');
+ assert.equal(installer.split(legacyAdmission).length,2,'Pinned installer admission anchor drifted');
+ assert.equal(installer.split(legacyCleanup).length,2,'Pinned installer cleanup anchor drifted');
+ writeFileSync(installerPath,installer.replace(legacyAdmission,admission).replace(legacyCleanup,cleanup));
+ // Model/runtime provenance stays pinned; installer resource admission is updated separately.
  const maxNewTokens=s.key==='coding'?128:48;
  const workerPath=join(target,'worker.mjs'),source=readFileSync(workerPath,'utf8');
  assert.equal(source.split('max_new_tokens:48').length,2,'Pinned generation setting drifted');

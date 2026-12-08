@@ -117,6 +117,40 @@ try{
    await lab.locator('#consent').check();
    const success='Download verified. Ready for local execution.';
    const cacheName=path==='/local-lab/'?'eg-local-model-v1-smollm2':'eg-local-model-v1-qwen-coder';
+   // Exercise the actual staged installer for both distinct package sizes before any model download.
+   installation.storageAdmission=[];
+   const estimateCases=[
+    {id:'unknown',estimate:null,status:'Browser storage availability could not be verified.'},
+    {id:'missing-usage',estimate:{quota:1000000000},status:'Browser storage availability could not be verified.'},
+    {id:'below-reserve',belowReserve:true,status:'Insufficient browser storage.'}
+   ];
+   for(const fixture of estimateCases){
+    const marker=new URL(path+'qa-preserve-before-admission',origin).href;
+    await lab.evaluate(async({fixture,cacheName,marker})=>{
+     const manifest=await(await fetch('./manifest.json')).json();
+     const reserve=Math.ceil(manifest.files.reduce((n,f)=>n+f.size,0)*1.2);
+     const estimate=fixture.belowReserve?{quota:reserve-1,usage:0}:fixture.estimate;
+     const originalFetch=window.fetch,ownEstimate=Object.getOwnPropertyDescriptor(navigator.storage,'estimate');
+     window.__qaAdmission={fetches:0,reserve,originalFetch,ownEstimate};
+     Object.defineProperty(navigator.storage,'estimate',{configurable:true,value:async()=>estimate});
+     window.fetch=function(input,...args){const url=new URL(typeof input==='string'||input instanceof URL?String(input):input.url,location.href);if(url.hostname==='huggingface.co')window.__qaAdmission.fetches++;return Reflect.apply(originalFetch,window,[input,...args]);};
+     await (await caches.open(cacheName)).put(marker,new Response('sentinel'));
+    },{fixture,cacheName,marker});
+    try{
+     await lab.locator('#install').click();await lab.getByText(fixture.status,{exact:true}).waitFor({timeout:15000});
+     assert(await lab.locator('#run').isDisabled());assert(await lab.locator('#install').isEnabled());
+     const observed=await lab.evaluate(async({cacheName,marker})=>({fetches:window.__qaAdmission.fetches,reserve:window.__qaAdmission.reserve,preserved:!!await(await caches.open(cacheName)).match(marker)}),{cacheName,marker});
+     assert.equal(observed.fetches,0);assert.equal(observed.preserved,true);assert(observed.reserve>0);
+     installation.storageAdmission.push({id:fixture.id,...observed,passed:true});
+    }finally{
+     await lab.evaluate(async({cacheName,marker})=>{
+      const state=window.__qaAdmission;window.fetch=state.originalFetch;
+      if(state.ownEstimate)Object.defineProperty(navigator.storage,'estimate',state.ownEstimate);else delete navigator.storage.estimate;
+      delete window.__qaAdmission;await(await caches.open(cacheName)).delete(marker);
+     },{cacheName,marker});
+    }
+   }
+   assert.equal(installation.storageAdmission.length,3);
    // Controlled transport fault on the SECOND real artifact, after a genuine cache write.
    // No model bytes, hashes, installer logic or inference responses are substituted.
    if(path==='/local-lab/'){
@@ -256,6 +290,8 @@ try{
  const modelA='HuggingFaceTB/SmolLM2-135M-Instruct',modelB='onnx-community/Qwen2.5-Coder-0.5B-Instruct';
  const record=name=>evidence.checks.push({name,passed:true});
  assert(evidence.installations[0].permanentFaults.every(f=>f.passed&&f.retryEligible===false&&f.cleanupVerified));
+ assert(evidence.installations.length===2&&evidence.installations.every(i=>i.storageAdmission?.length===3&&i.storageAdmission.every(c=>c.passed&&c.fetches===0&&c.preserved)));
+ record('both-model-packages-storage-admission-before-download');
  record('permanent-http-403-rejected-without-retry');
  record('same-size-artifact-hash-mismatch-rejected-without-retry');
  record('controlled-transient-download-retry-and-partial-cache-cleanup');
