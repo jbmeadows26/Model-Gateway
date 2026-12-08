@@ -1,0 +1,23 @@
+name: Document review Round 2 contract-only validation
+on:
+  push:
+    branches: ['engineering/independent-document-review-round2-validation']
+    paths: ['.github/workflows/document-review-round2-contract.yml']
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: |
+          test "$(git rev-parse HEAD^)" = "87d3861bbf5049646aa62a2929bb93347bf3988c"
+          node --test tests/independent-document-review.test.mjs tests/pdf-review-contract.test.mjs
