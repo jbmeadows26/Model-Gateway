@@ -11,6 +11,8 @@ on:
       - scripts/device-resource-install.mjs
       - tests/device-resource-install.test.mjs
       - scripts/device-resource-profiles.mjs
+      - scripts/device-pdf-resource.mjs
+      - tests/device-pdf-resource.test.mjs
       - tests/device-resource-profiles.test.mjs
       - .github/workflows/device-adaptive-admission.yml
   workflow_dispatch:
@@ -30,4 +32,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test tests/device-adaptive-admission.test.mjs tests/device-resource-profiles.test.mjs tests/device-resource-lifecycle.test.mjs tests/device-resource-install.test.mjs
+      - run: node --test tests/device-adaptive-admission.test.mjs tests/device-resource-profiles.test.mjs tests/device-resource-lifecycle.test.mjs tests/device-resource-install.test.mjs tests/device-pdf-resource.test.mjs

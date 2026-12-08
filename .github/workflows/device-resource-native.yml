@@ -4,6 +4,10 @@ on:
     branches: [engineering/device-adaptive-resources]
     paths:
       - scripts/device-resource-lease.mjs
+      - scripts/device-resource-worker.mjs
+      - scripts/device-resource-lifecycle.mjs
+      - scripts/device-adaptive-admission.mjs
+      - tests/device-resource-worker.browser.mjs
       - scripts/device-resource-install.mjs
       - tests/device-resource-install.browser.mjs
       - tests/device-resource-lease.browser.mjs
@@ -36,6 +40,7 @@ jobs:
       - run: |
           node tests/device-resource-lease.browser.mjs
           node tests/device-resource-install.browser.mjs
+          node tests/device-resource-worker.browser.mjs
         env:
           HOME: /root
           LOCAL_QA_ENGINE: ${{ matrix.engine }}
