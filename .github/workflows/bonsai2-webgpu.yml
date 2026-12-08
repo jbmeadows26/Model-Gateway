@@ -1,0 +1,78 @@
+name: Bonsai 2 2B isolated WebGPU candidate
+on:
+  workflow_dispatch:
+    inputs:
+      requalify:
+        description: "Investigate rejected Bonsai configuration; strict gates remain binding"
+        required: true
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - '.github/workflows/bonsai2-webgpu.yml'
+      - 'scripts/build-bonsai2-webgpu-candidate.mjs'
+      - 'tests/bonsai2-webgpu.browser.mjs'
+      - 'tests/bonsai2-lab/**'
+      - 'tests/private-quality-fixtures.mjs'
+      - 'tests/rejected-candidate-isolation.test.mjs'
+      - 'docs/qa/new-model-commercial-use-preflight.md'
+      - 'scripts/build-vercel-public.mjs'
+      - 'scripts/stage-private-dual-preview.mjs'
+      - 'scripts/build-local-lab.mjs'
+      - 'local-lab/**'
+      - 'site/fact-check/**'
+permissions:
+  contents: read
+concurrency:
+  group: bonsai2-webgpu-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  quarantine-contract:
+    name: Rejected Bonsai isolation (not model acceptance)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/rejected-candidate-isolation.test.mjs
+  candidate:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.requalify == true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install pinned qualification tools
+        run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0 typescript@5.9.3
+      - name: Build pinned isolated runtime and verify artifact
+        run: |
+          node --check scripts/build-bonsai2-webgpu-candidate.mjs
+          node --check tests/bonsai2-webgpu.browser.mjs
+          node --check tests/bonsai2-lab/app.mjs
+          node --check tests/bonsai2-lab/sw.js
+          node scripts/build-bonsai2-webgpu-candidate.mjs
+      - name: Execute actual offline WebGPU inference
+        env:
+          HOME: /root
+          GATEWAY_TEST_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node tests/bonsai2-webgpu.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bonsai2-webgpu-evidence
+          path: bonsai2-evidence/
+          if-no-files-found: warn
+          retention-days: 7

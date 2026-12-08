@@ -1,0 +1,77 @@
+name: Ministral 3 3B isolated LiteRT-LM candidate
+on:
+  workflow_dispatch:
+    inputs:
+      requalify:
+        description: 'Explicitly rerun blocked desktop performance configuration'
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - '.github/workflows/ministral3-3b-litert.yml'
+      - 'scripts/build-ministral3-3b-candidate.mjs'
+      - 'tests/ministral3-3b.browser.mjs'
+      - 'tests/ministral3-lab/**'
+      - 'tests/private-quality-fixtures.mjs'
+      - 'tests/ministral3-performance-isolation.test.mjs'
+      - 'docs/qa/new-model-commercial-use-preflight.md'
+      - 'scripts/build-vercel-public.mjs'
+      - 'scripts/stage-private-dual-preview.mjs'
+      - 'scripts/build-local-lab.mjs'
+      - 'local-lab/lab.mjs'
+      - 'local-lab/worker.mjs'
+      - 'site/fact-check/app.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: ministral3-3b-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  isolation-contract:
+    name: Blocked Ministral isolation (not model acceptance)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/ministral3-performance-isolation.test.mjs
+  candidate:
+    if: github.event_name == 'workflow_dispatch' && inputs.requalify == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install pinned tools
+        run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0 @litert-lm/core@0.20.1 esbuild@0.28.2
+      - name: Stage verified model chunks and local runtime
+        run: |
+          node --check scripts/build-ministral3-3b-candidate.mjs
+          node --check tests/ministral3-3b.browser.mjs
+          node --check tests/ministral3-lab/app.mjs
+          node --check tests/ministral3-lab/sw.js
+          node scripts/build-ministral3-3b-candidate.mjs
+      - name: Actual offline desktop WebGPU review
+        env:
+          HOME: /root
+          GATEWAY_TEST_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node tests/ministral3-3b.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ministral3-3b-evidence
+          path: ministral3-evidence/
+          if-no-files-found: warn
+          retention-days: 7

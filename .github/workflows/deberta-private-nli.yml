@@ -1,0 +1,104 @@
+name: DeBERTa private natural language inference candidate
+on:
+  workflow_dispatch:
+  push:
+    branches: [engineering/fa-spec-24-deberta-nli]
+    paths: ['.github/workflows/deberta-private-nli.yml']
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: deberta-private-nli-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  qualification-plan:
+    name: Decide isolated qualification (not release approval)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      execute: ${{ steps.plan.outputs.execute }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/qualification-plan.test.mjs
+      - id: plan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          QA_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node scripts/qa/qualification-plan.mjs deberta-private-nli
+  metadata-preflight:
+    needs: qualification-plan
+    if: needs.qualification-plan.outputs.execute == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify exact pinned metadata before browser matrix
+        run: |
+          node --check scripts/build-deberta-nli-candidate.mjs
+          node --check tests/deberta-private-nli.browser.mjs
+          node scripts/build-deberta-nli-candidate.mjs --preflight
+  candidate:
+    needs: [qualification-plan, metadata-preflight]
+    if: needs.qualification-plan.outputs.execute == 'true' && needs.metadata-preflight.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit, firefox]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: c410e593e9e4257d90613b3733286e70fe9b72f3
+          path: qualified-model-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build pinned isolated browser shell
+        run: |
+          npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+          cd qualified-model-source
+          test "$(git rev-parse HEAD)" = "c410e593e9e4257d90613b3733286e70fe9b72f3"
+          GATEWAY_LOCAL_CANDIDATE=smollm2 node scripts/build-local-lab.mjs
+          mv .local-lab-build ../acceptance-smollm2
+      - name: Stage pinned model and run actual offline natural language inference
+        env:
+          # Playwright Firefox requires HOME owned by the container's root user.
+          HOME: /root
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+          GATEWAY_TEST_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          node --check scripts/build-deberta-nli-candidate.mjs
+          node --check tests/deberta-private-nli.browser.mjs
+          node scripts/build-deberta-nli-candidate.mjs
+          node tests/deberta-private-nli.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: deberta-private-nli-${{ matrix.engine }}
+          path: deberta-nli-evidence/
+          if-no-files-found: warn
+          retention-days: 7

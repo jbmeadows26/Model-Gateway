@@ -1,0 +1,105 @@
+name: Qwen2.5 0.5B general (blocked; isolation only)
+on:
+  workflow_dispatch:
+    inputs:
+      requalify:
+        description: 'Explicit strict requalification after substantive correction'
+        type: boolean
+        default: false
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: qwen25-private-general-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  qualification-plan:
+    name: Blocked general candidate isolation (not model acceptance)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      execute: ${{ steps.plan.outputs.execute }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/qualification-plan.test.mjs
+      # Audit: de14eeb, run 47776552552, jobs 146485522624/146485522629/146485522641.
+      # All 18 strict responses failed across three browsers; installation and offline inference passed.
+      # Nomic run 47776551964 passed independently; portfolio 12/20 preliminary.
+      - name: Verify frozen rejected candidate remains isolated
+        if: github.event_name != 'workflow_dispatch' || inputs.requalify != true
+        run: |
+          git diff --exit-code de14eeb6ff492adb06ebba5c0adb6d08232f8ac9 -- scripts/build-qwen25-general-candidate.mjs tests/qwen25-private-general.browser.mjs tests/private-quality-fixtures.mjs
+          if git grep -n -E 'qwen25-general|qwen25-private-general|Qwen2\.5-0\.5B-Instruct' -- scripts/build-vercel-public.mjs scripts/stage-private-dual-preview.mjs scripts/build-local-lab.mjs local-lab/lab.mjs local-lab/worker.mjs site/fact-check/app.mjs; then
+            echo 'Blocked configuration exposed in a runtime entry point'
+            exit 1
+          fi
+      - id: plan
+        env:
+          REQUALIFY: ${{ github.event_name == 'workflow_dispatch' && inputs.requalify == true }}
+        run: |
+          if [ "$REQUALIFY" = "true" ]; then
+            echo 'execute=true' >> "$GITHUB_OUTPUT"
+            echo 'Explicit strict native requalification; blocked status remains until reviewed evidence.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'execute=false' >> "$GITHUB_OUTPUT"
+            echo 'Qwen2.5 general blocked: isolation only, no inference acceptance. Original run: 47776552552 (0/18). Nomic independent qualification: 47776551964.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+  candidate:
+    needs: qualification-plan
+    if: github.event_name == 'workflow_dispatch' && inputs.requalify == true && needs.qualification-plan.outputs.execute == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit, firefox]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: c410e593e9e4257d90613b3733286e70fe9b72f3
+          path: qualified-model-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build pinned isolated browser shell
+        run: |
+          npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+          cd qualified-model-source
+          test "$(git rev-parse HEAD)" = "c410e593e9e4257d90613b3733286e70fe9b72f3"
+          GATEWAY_LOCAL_CANDIDATE=smollm2 node scripts/build-local-lab.mjs
+          mv .local-lab-build ../acceptance-smollm2
+      - name: Stage pinned model and run actual offline general conformance
+        env:
+          # Playwright Firefox requires HOME owned by the container's root user.
+          HOME: /root
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+          GATEWAY_TEST_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          node --check scripts/build-qwen25-general-candidate.mjs
+          node --check tests/qwen25-private-general.browser.mjs
+          node scripts/build-qwen25-general-candidate.mjs
+          node tests/qwen25-private-general.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qwen25-private-general-${{ matrix.engine }}
+          path: qwen25-general-evidence/
+          if-no-files-found: warn
+          retention-days: 7

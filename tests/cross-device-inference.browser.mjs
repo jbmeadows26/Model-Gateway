@@ -47,23 +47,39 @@ async function reloadControls(){
 
 try{
  await reloadControls();
- // Inject a deterministic storage estimate; this is not a physical disk-full test.
- const quotaContext=await browser.newContext();
- let quotaStatus;
- try{
-  await quotaContext.addInitScript(()=>{Object.defineProperty(navigator.storage,"estimate",{configurable:true,value:async()=>({quota:1024,usage:1023})});});
-  const quotaPage=await quotaContext.newPage();
-  const quotaDownloads=[];
-  quotaContext.on("request",r=>{if(r.url().startsWith("https://huggingface.co/"))quotaDownloads.push(r.url());});
-  await quotaPage.goto(origin+"/local-lab/");
-  await quotaPage.getByText("Ready to download.",{exact:true}).waitFor({timeout:120000});
-  await quotaPage.locator("#consent").check();await quotaPage.locator("#install").click();
-  await quotaPage.getByText("Insufficient browser storage.",{exact:true}).waitFor({timeout:15000});
-  assert(await quotaPage.locator("#run").isDisabled());
-  assert(await quotaPage.locator("#install").isEnabled());
-  assert.deepEqual(quotaDownloads,[]);
-  quotaStatus="injected storage estimate rejected before model download";
- }finally{await quotaContext.close();}
+ // Inject only storage hints. Never substitute model weights or actual inference.
+ const quotaCases=[
+  {id:"insufficient",value:{quota:1024,usage:1023},status:"Insufficient browser storage."},
+  {id:"zero-quota",value:{quota:0,usage:0},status:"Insufficient browser storage."},
+  {id:"unknown",value:null,status:"Browser storage availability could not be verified."},
+  {id:"missing-usage",value:{quota:1000000000},status:"Browser storage availability could not be verified."},
+  {id:"negative-usage",value:{quota:1000000000,usage:-1},status:"Browser storage availability could not be verified."},
+  {id:"nonfinite-quota",nonfinite:true,status:"Browser storage availability could not be verified."},
+  {id:"usage-exceeds-quota",value:{quota:1000,usage:1001},status:"Browser storage availability could not be verified."},
+  {id:"estimate-rejected",reject:true,status:"Browser storage availability could not be verified."},
+  {id:"below-reserve",belowReserve:true,status:"Insufficient browser storage."}
+ ];
+ const quotaResults=[];
+ for(const fixture of quotaCases){
+  const quotaContext=await browser.newContext();
+  try{
+   await quotaContext.addInitScript(f=>{Object.defineProperty(navigator.storage,"estimate",{configurable:true,value:async()=>{if(f.reject)throw Error("fixture estimate unavailable");if(f.nonfinite)return {quota:Infinity,usage:0};if(f.belowReserve){const res=await fetch("./manifest.json");const m=await res.json();return {quota:Math.ceil(m.files.reduce((n,x)=>n+x.size,0)*1.2)-1,usage:0};}return f.value;}});},fixture);
+   const quotaPage=await quotaContext.newPage(),quotaDownloads=[];
+   quotaContext.on("request",r=>{if(r.url().startsWith("https://huggingface.co/"))quotaDownloads.push(r.url());});
+   await quotaPage.goto(origin+"/local-lab/");
+   await quotaPage.getByText("Ready to download.",{exact:true}).waitFor({timeout:120000});
+   // Count actual fetch attempts as well as observed network requests, including service-worker-controlled browsers.
+   await quotaPage.evaluate(async()=>{window.__qaModelFetches=0;const original=window.fetch;window.fetch=function(input,...args){const u=new URL(typeof input==="string"||input instanceof URL?String(input):input.url,location.href);if(u.hostname==="huggingface.co")window.__qaModelFetches++;return Reflect.apply(original,window,[input,...args]);};const cache=await caches.open("eg-local-model-v1-smollm2");await cache.put(new URL("qa-preserve-before-admission",location.href).href,new Response("sentinel"));});
+   await quotaPage.locator("#consent").check();await quotaPage.locator("#install").click();
+   await quotaPage.getByText(fixture.status,{exact:true}).waitFor({timeout:15000});
+   assert(await quotaPage.locator("#run").isDisabled());assert(await quotaPage.locator("#install").isEnabled());
+   assert.deepEqual(quotaDownloads,[]);assert.equal(await quotaPage.evaluate(()=>window.__qaModelFetches),0);
+   assert(await quotaPage.evaluate(async()=>Boolean(await (await caches.open("eg-local-model-v1-smollm2")).match(new URL("qa-preserve-before-admission",location.href).href))),"Admission rejection must not delete existing cache");
+   quotaResults.push({id:fixture.id,status:fixture.status,modelFetches:0,preservedCache:true,passed:true});
+  }finally{await quotaContext.close();}
+ }
+ const quotaStatus="nine deterministic storage admission cases rejected before download; cache preserved";
+ console.log("Storage admission: "+JSON.stringify({engine,sha:process.env.QA_HEAD_SHA,quotaResults,physicalDevice:false}));
  const context=await browser.newContext(mobile?{viewport:{width:390,height:844},isMobile:true,hasTouch:true}:{viewport:{width:1440,height:900}});
  page=await context.newPage();const outbound=[];
  page.on("console",m=>diagnostics.push({type:m.type(),message:m.text().slice(0,500)}));
@@ -134,7 +150,7 @@ try{
  await page.locator("#remove").click();await page.getByText("Model removed.",{exact:true}).waitFor();
  assert(await page.locator("#run").isDisabled());
  await mkdir("cross-device-evidence",{recursive:true});
- await writeFile("cross-device-evidence/"+engine+".json",JSON.stringify({engine,browserVersion:browser.version(),userAgent:await page.evaluate(()=>navigator.userAgent),viewport:mobile?"mobile viewport emulation":"desktop browser",layouts,quotaStatus,runtimeFault:"injected worker error followed by real inference recovery",actualModelOutputs:answers,offline:true,externalRequests:outbound,physicalDevice:false,sha:process.env.QA_HEAD_SHA??null},null,2));
+ await writeFile("cross-device-evidence/"+engine+".json",JSON.stringify({engine,browserVersion:browser.version(),userAgent:await page.evaluate(()=>navigator.userAgent),viewport:mobile?"mobile viewport emulation":"desktop browser",layouts,quotaStatus,quotaResults,runtimeFault:"injected worker error followed by real inference recovery",actualModelOutputs:answers,offline:true,externalRequests:outbound,physicalDevice:false,sha:process.env.QA_HEAD_SHA??null},null,2));
  await page.screenshot({path:"cross-device-evidence/"+engine+".png"});
  console.log("Actual offline browser model output recorded; no physical-device certification.");
  }catch(error){

@@ -26,3 +26,29 @@ For each row, record device make/model, OS version, browser version, preview URL
 ## Acceptance
 
 A row passes only after all required steps have observed results and the exact preview revision is identified. Unsupported capabilities, unavailable devices and missing evidence remain open. A green CI run does not change any physical-device row. No physical device tests have been performed by this commit.
+
+## P0 model-by-device qualification (December 6, 2026)
+
+Separate three levels: preliminary model capability (isolated native inference), browser-engine/viewport compatibility, and physical mobile acceptance. Only the last can certify a mobile device/model/capability combination. The release gate remains blocked on all four physical-device classes. No physical mobile certification has been observed for any of the 11 preliminarily qualified models.
+
+| Model | Preliminary capability | Mobile suitability estimate | Physical mobile status |
+|---|---|---|---|
+| SmolLM2 135M | General | High | NOT RUN |
+| Qwen2.5 Coder 0.5B | Coding | High | NOT RUN |
+| BGE Small EN v1.5 | Embeddings | High | NOT RUN |
+| Whisper Tiny English | Transcription | High | NOT RUN |
+| SmolVLM 256M | Vision | High | NOT RUN |
+| Florence-2 Base | OCR | High | NOT RUN |
+| E5 Small v2 | Retrieval | High | NOT RUN |
+| Moonshine Tiny | Transcription | High | NOT RUN |
+| Kokoro 82M | Speech synthesis | High | NOT RUN |
+| Qwen3 0.6B | Coding only | Device dependent | NOT RUN |
+| Gemma 4 E2B | General/review desktop | Desktop qualification only | NOT RUN |
+
+Suitability is a planning estimate, not a runtime guarantee. Gemma's 2,340,870,772-byte model plus runtime and activation memory remains optional for compatible devices. Do not force its download or claim browser performance from native Android/iOS SDK claims.
+
+For each required physical class and each offered model/capability, perform the existing device steps using the exact reviewed isolated preview. Record immutable model revision and SHA-256 of its artifact manifest, lineage source, raw outputs and test evidence link. Explicitly test consent, verified installation, real inference, fresh-tab offline execution, both orientations, cancellation/recovery/removal, resource admission and safe sequential execution under realistic device limits. No manual software installation or paid cloud fallback. Test resource admission without forcing real device exhaustion; browser storage estimates are not reliable available-RAM measurements. Where resource compatibility cannot be established, do not advertise support. Route to an independently qualified lightweight model, or report unavailable. Keep larger models optional and avoid treating same-lineage variants as independent reviewers.
+
+Release critical mobile capability minimum: at least two independently sourced model families per physical class for advanced reasoning, code generation, independent code review and fact-checking/synthesis. Model family and capability claims require independent human review of actual evidence, not just self-reported labels. For review of a draft, reviewer lineage must differ from the drafting model; end-to-end verification remains required. Do not count the same model twice across modalities. Document unsupported capabilities and keep the release gate open; no waiver implied.
+
+The launch registry's device-compatibility gate now requires individual evidence types for iPhone Safari, iPad Safari, Android phone Chrome and Android tablet Chrome, alongside existing independent verification and production release evidence. The validator rejects absent, emulated, incomplete, mismatched-commit and same-family-only evidence. Validation of the record's structure is not authentication of the underlying physical test; independent review remains mandatory. No physical results or certification are supplied by this change.

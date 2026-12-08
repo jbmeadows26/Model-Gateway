@@ -1,0 +1,22 @@
+name: Backlog qualification evidence contract
+on:
+  push:
+    branches: [engineering/backlog-qualification-evidence]
+    paths: ['.github/workflows/backlog-qualification-evidence.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  evidence-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: |
+          node --check scripts/qa/qualification-plan.mjs
+          node --test tests/qualification-plan.test.mjs

@@ -1,0 +1,101 @@
+name: FLAN-T5 Small (rejected; isolation only)
+on:
+  workflow_dispatch:
+    inputs:
+      requalify:
+        description: Explicit strict requalification only after substantive approved correction
+        type: boolean
+        default: false
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: flan-t5-small-general-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  qualification-plan:
+    name: Rejected candidate isolation (not model acceptance)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      execute: ${{ steps.plan.outputs.execute }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/qualification-plan.test.mjs
+      - name: Verify rejected candidate stays isolated
+        if: github.event_name != 'workflow_dispatch' || inputs.requalify != true
+        run: |
+          git diff --exit-code 81bbf6bfae1a83561a70e1309bcadd728583eda4 -- scripts/build-flan-t5-small-candidate.mjs tests/flan-t5-small-general.browser.mjs tests/private-quality-fixtures.mjs
+          if git grep -n -E 'flan-t5-small|Xenova/flan-t5-small' -- scripts/build-vercel-public.mjs scripts/stage-private-dual-preview.mjs scripts/build-local-lab.mjs local-lab site/fact-check; then
+            echo 'Blocked configuration exposed in runtime entry points'
+            exit 1
+          fi
+      - id: plan
+        env:
+          REQUALIFY: ${{ github.event_name == 'workflow_dispatch' && inputs.requalify == true }}
+        run: |
+          if [ "$REQUALIFY" = "true" ]; then
+            echo 'execute=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'execute=false' >> "$GITHUB_OUTPUT"
+            echo 'Rejected model quality; isolation only, no native acceptance. Original failure: run 47883780202. Corrective queue #78.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+  candidate:
+    needs: qualification-plan
+    if: github.event_name == 'workflow_dispatch' && inputs.requalify == true && needs.qualification-plan.outputs.execute == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit, firefox]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: c410e593e9e4257d90613b3733286e70fe9b72f3
+          path: qualified-model-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build pinned isolated browser shell
+        run: |
+          npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+          cd qualified-model-source
+          test "$(git rev-parse HEAD)" = "c410e593e9e4257d90613b3733286e70fe9b72f3"
+          GATEWAY_LOCAL_CANDIDATE=smollm2 node scripts/build-local-lab.mjs
+          mv .local-lab-build ../acceptance-smollm2
+      - name: Stage pinned model and run actual offline general conformance
+        env:
+          # Playwright Firefox requires HOME owned by the container's root user.
+          HOME: /root
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+          GATEWAY_TEST_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          node --check scripts/build-flan-t5-small-candidate.mjs
+          node --check tests/flan-t5-small-general.browser.mjs
+          node scripts/build-flan-t5-small-candidate.mjs
+          node tests/flan-t5-small-general.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: flan-t5-small-general-${{ matrix.engine }}
+          path: flan-t5-small-evidence/
+          if-no-files-found: warn
+          retention-days: 7

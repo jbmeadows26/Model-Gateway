@@ -236,7 +236,11 @@
       "status": "blocked",
       "required": [
         "independent-verification",
-        "production-release"
+        "production-release",
+        "physical-iphone-safari",
+        "physical-ipad-safari",
+        "physical-android-phone-chrome",
+        "physical-android-tablet-chrome"
       ],
       "evidence": []
     },

@@ -52,10 +52,19 @@ $("consent").onchange=controls;
 $("install").onclick=async()=>{
  if(busy||!manifest||!$("consent").checked)return;
  busy=true;controller=new AbortController();controls();
+ let writeStarted=false;
  try{
-  const required=manifest.files.reduce((n,f)=>n+f.size,0);
-  const storage=await navigator.storage?.estimate?.();
-  if(storage?.quota&&storage.quota-(storage.usage||0)<required*1.2)throw Error("Insufficient browser storage.");
+  const files=manifest.files;
+  if(!Array.isArray(files)||!files.length||files.some(f=>!Number.isSafeInteger(f.size)||f.size<=0))throw Error("Invalid model storage requirements.");
+  const required=files.reduce((n,f)=>n+f.size,0),reserve=Math.ceil(required*1.2);
+  if(!Number.isSafeInteger(required)||!Number.isSafeInteger(reserve))throw Error("Invalid model storage requirements.");
+  let storage;
+  try{storage=await navigator.storage?.estimate?.();}catch{throw Error("Browser storage availability could not be verified.");}
+  controller.signal.throwIfAborted();
+  if(!storage||!Number.isFinite(storage.quota)||!Number.isFinite(storage.usage)||storage.quota<0||storage.usage<0||storage.usage>storage.quota)throw Error("Browser storage availability could not be verified.");
+  if(storage.quota-storage.usage<reserve)throw Error("Insufficient browser storage.");
+  // Estimates are advisory, not reservations. Cache writes may still fail; clean only our own attempted install.
+  writeStarted=true;
   await caches.delete(cacheName);const cache=await caches.open(cacheName);
   for(const [i,f] of manifest.files.entries()){
    controller.signal.throwIfAborted();status("Downloading "+(i+1)+"/"+manifest.files.length+": "+f.path);
@@ -68,7 +77,7 @@ $("install").onclick=async()=>{
    await cache.put(local(f.path),new Response(bytes,{headers:{"Content-Type":f.path.endsWith(".json")?"application/json":"application/octet-stream"}}));
   }
   await check();status(installed?"Download verified. Ready for local execution.":"Installation incomplete.");
- }catch(e){await caches.delete(cacheName);installed=false;status(e.name==="AbortError"?"Download cancelled.":e.message);}
+ }catch(e){if(writeStarted)await caches.delete(cacheName);installed=false;status(e.name==="AbortError"?"Download cancelled.":e.name==="QuotaExceededError"?"Insufficient browser storage.":e.message);}
  finally{controller=null;busy=false;controls();}
 };
 $("remove").onclick=async()=>{if(busy)return;busy=true;controls();try{worker?.terminate();worker=null;await caches.delete(cacheName);installed=false;$("answer").textContent="";status("Model removed.");}catch(e){status(e.message);}finally{busy=false;controls();}};

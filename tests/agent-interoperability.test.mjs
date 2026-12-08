@@ -36,7 +36,14 @@ test("MCP handshake requires initialization and exposes only authorized tools",(
  assert.equal(h({jsonrpc:"2.0",method:"notifications/initialized"}),null);
  assert.equal(h(rpc(3,"tools/list",{})).result.tools.length,2);
  const denied=h(rpc(4,"tools/call",{name:"execute_shell",arguments:{command:"never"}}));assert.equal(denied.result.isError,true);
- const result=h(rpc(5,"tools/call",{name:"plan_workflow",arguments:{kind:"engineering"}}));assert.equal(JSON.parse(result.result.content[0].text).result.steps.length,2);
+ const result=h(rpc(5,"tools/call",{name:"plan_workflow",arguments:{kind:"engineering"}}));
+ const plan=JSON.parse(result.result.content[0].text);
+ assert.deepEqual(plan.result.steps.map(({id,role,dependsOn})=>({id,role,dependsOn})),[
+  {id:"s1",role:"develop",dependsOn:[]},
+  {id:"s2",role:"review",dependsOn:["s1"]},
+  {id:"s3",role:"correct",dependsOn:["s1","s2"]}
+ ]);
+ assert.equal(plan.providerRequests,0);assert.equal(plan.validation,"not-executed");
  assert.equal(h(rpc(6,"resources/read",{})).error.code,-32601);
 });
 test("MCP stdio handles fragmented, malformed and oversized input without contaminating stdout",async()=>{

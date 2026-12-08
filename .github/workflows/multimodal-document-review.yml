@@ -1,0 +1,102 @@
+name: P0 Independent multimodal document review (arithmetic reviewer blocked)
+on:
+  workflow_dispatch:
+    inputs:
+      requalify:
+        description: 'Explicit strict requalification of blocked Gemma arithmetic reviewer'
+        type: boolean
+        default: false
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: multimodal-document-review-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  qualification-plan:
+    name: Blocked document reviewer isolation (not model acceptance)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      execute: ${{ steps.plan.outputs.execute }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/qualification-plan.test.mjs tests/multimodal-document-review.test.mjs
+      - id: plan
+        env:
+          REQUALIFY: ${{ github.event_name == 'workflow_dispatch' && inputs.requalify == true }}
+        run: |
+          if [ "$REQUALIFY" = "true" ]; then
+            echo 'execute=true' >> "$GITHUB_OUTPUT"
+            echo 'Explicit strict requalification; blocked status remains until reviewed native evidence.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'execute=false' >> "$GITHUB_OUTPUT"
+            echo 'Blocked Gemma arithmetic reviewer: isolation checks only. No native review qualification or release approval.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+  candidate:
+    needs: qualification-plan
+    if: github.event_name == 'workflow_dispatch' && inputs.requalify == true && needs.qualification-plan.outputs.execute == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: c410e593e9e4257d90613b3733286e70fe9b72f3
+          path: qualified-model-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install pinned tools
+        run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0 @litert-lm/core@0.20.1 esbuild@0.28.2
+      - name: Actual offline Florence document extraction
+        env:
+          HOME: /root
+          LOCAL_QA_ENGINE: chromium
+          GATEWAY_TEST_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          node --check tests/multimodal-document-review.browser.mjs
+          cd qualified-model-source
+          test "$(git rev-parse HEAD)" = "c410e593e9e4257d90613b3733286e70fe9b72f3"
+          GATEWAY_LOCAL_CANDIDATE=smollm2 node scripts/build-local-lab.mjs
+          mv .local-lab-build ../acceptance-smollm2
+          cd ..
+          node scripts/build-florence-ocr-candidate.mjs
+          node tests/florence-private-ocr.browser.mjs
+      - name: Stage verified model chunks and local runtime
+        run: |
+          node --check scripts/build-gemma4-e2b-candidate.mjs
+          node --check tests/gemma4-e2b.browser.mjs
+          node --check tests/gemma4-lab/app.mjs
+          node --check tests/gemma4-lab/sw.js
+          node scripts/build-gemma4-e2b-candidate.mjs
+      - name: Actual offline independent document review
+        env:
+          HOME: /root
+          GATEWAY_TEST_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node tests/multimodal-document-review.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: multimodal-document-review-evidence
+          path: |
+            florence-ocr-evidence/
+            multimodal-document-review-evidence/
+          if-no-files-found: warn
+          retention-days: 7

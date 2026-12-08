@@ -1,0 +1,92 @@
+name: Phi-3 Mini desktop independent-family candidate
+on:
+  workflow_dispatch:
+    inputs:
+      requalify:
+        description: "Explicit investigation of rejected Phi-3 reviewer configuration; strict quality gate remains binding"
+        type: boolean
+        required: true
+        default: false
+  pull_request:
+    paths:
+      - '.github/workflows/phi3-desktop.yml'
+      - 'scripts/build-phi3-desktop-candidate.mjs'
+      - 'tests/phi3-desktop.browser.mjs'
+      - 'tests/private-quality-fixtures.mjs'
+      - 'tests/rejected-candidate-isolation.test.mjs'
+      - 'docs/qa/private-reviewer-disposition.md'
+      - 'scripts/build-vercel-public.mjs'
+      - 'scripts/stage-private-dual-preview.mjs'
+      - 'scripts/build-local-lab.mjs'
+      - 'local-lab/**'
+      - 'site/fact-check/**'
+permissions:
+  contents: read
+concurrency:
+  group: phi3-desktop-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  quarantine-contract:
+    name: Rejected Phi-3 isolation (not model acceptance)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/rejected-candidate-isolation.test.mjs
+  candidate:
+    # Real desktop inference passed, but strict reviewer quality failed.
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.requalify == true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: c410e593e9e4257d90613b3733286e70fe9b72f3
+          path: qualified-model-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build pinned isolated browser shell
+        run: |
+          npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+          cd qualified-model-source
+          test "$(git rev-parse HEAD)" = "c410e593e9e4257d90613b3733286e70fe9b72f3"
+          GATEWAY_LOCAL_CANDIDATE=smollm2 node scripts/build-local-lab.mjs
+          mv .local-lab-build ../acceptance-smollm2
+      - name: Stage pinned model and run actual desktop offline review
+        env:
+          # Playwright Firefox requires HOME owned by the container's root user.
+          HOME: /root
+          GATEWAY_HIGH_MEMORY_EVALUATION: '1'
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+          GATEWAY_TEST_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          node --check scripts/build-phi3-desktop-candidate.mjs
+          node --check tests/phi3-desktop.browser.mjs
+          node scripts/build-phi3-desktop-candidate.mjs
+          node tests/phi3-desktop.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phi3-desktop-${{ matrix.engine }}
+          path: phi3-desktop-evidence/
+          if-no-files-found: warn
+          retention-days: 7
