@@ -133,7 +133,7 @@ export function mountPrivateDual({begin,complete,fail}){
  const select=document.createElement('select');select.id='private-dual-kind';
  for(const [value,name] of [['auto','Automatic — detect task type'],['general','General answer'],['coding','Coding'],['compare','Compare both models'],['engineering','Experimental draft, review and correct']])select.add(new Option(name,value));
  label.append(select);
- const parallelLabel=document.createElement('label');const parallel=document.createElement('input');parallel.type='checkbox';parallel.id='private-dual-parallel';parallelLabel.append(parallel,document.createTextNode(' Allow up to two simultaneous models (higher memory use).'));
+ const parallelLabel=document.createElement('label');const parallel=document.createElement('input');parallel.type='checkbox';parallel.id='private-dual-parallel';parallelLabel.append(parallel,document.createTextNode(' Request up to two simultaneous lightweight models (requires reported memory of at least 8 GiB; unknown or lower memory stays sequential).'));
  const explanation=document.createElement('p');explanation.id='private-dual-route';explanation.setAttribute('aria-live','polite');
  const updateRoute=()=>{try{const r=resolvePrivateIntent($('prompt').value.trim(),select.value),p=resourcePolicy(navigator.deviceMemory,parallel.checked);explanation.textContent=r.kind+' · '+r.reason+' '+p.reason+(r.kind==='engineering'?' '+reviewWarning:'');}catch(e){explanation.textContent=e.message;}};
  $('prompt').addEventListener('input',updateRoute);select.onchange=updateRoute;parallel.onchange=updateRoute;

@@ -19,13 +19,15 @@ export function resolvePrivateIntent(task,selection='auto'){
  if(coding)return {kind:'coding',source:'automatic',reason:'Software or code-related intent detected.'};
  return {kind:'general',source:'automatic',reason:'Default private text route; intent is heuristic, not a capability guarantee.'};
 }
+// Coarse reported total memory is not available RAM. Scope: existing lightweight dual preview.
 export function resourcePolicy(deviceMemory,parallelConsent=false){
  const known=typeof deviceMemory==='number'&&Number.isFinite(deviceMemory)&&deviceMemory>0;
- const constrained=known&&deviceMemory<=4;
- const maxConcurrent=parallelConsent&&!constrained?2:1;
- return {maxConcurrent,reportedMemoryGiB:known?deviceMemory:null,parallelConsent:parallelConsent===true,reason:constrained?'Reported device memory is at most 4 GiB; sequential execution required.':maxConcurrent===2?'Explicit parallel consent; at most two workers.':'Sequential by default, including when memory is unknown.',maxAttempts:3,stageTimeoutMs:180000,taskTimeoutMs:600000};
+ const eligible=known&&deviceMemory>=8;
+ const consent=parallelConsent===true;
+ const maxConcurrent=eligible&&consent?2:1;
+ const reason=!known?'Device memory is unknown; sequential execution required.':!eligible?'Reported device memory is below 8 GiB; sequential execution required.':!consent?'Sequential execution by default; explicit parallel consent required.':'Explicit parallel consent and reported memory of at least 8 GiB; at most two lightweight workers. Available RAM is not verified.';
+ return {maxConcurrent,reportedMemoryGiB:known?deviceMemory:null,parallelConsent:consent,reason,maxAttempts:3,stageTimeoutMs:180000,taskTimeoutMs:600000};
 }
-
 // Orchestration commands describe the workflow, not additional implementation requirements.
 // Strip only a standalone trailing review/correction instruction; preserve substantive requirements.
 export function comparisonTask(task){

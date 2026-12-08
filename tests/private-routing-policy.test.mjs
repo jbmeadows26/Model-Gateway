@@ -23,10 +23,14 @@ test('ordinary text tasks and manual preferences remain available',()=>{
  assert.equal(resolvePrivateIntent('Write a JavaScript function.').kind,'coding');
  assert.equal(resolvePrivateIntent('Compare both models: write a function.').kind,'compare');
 });
-test('known constrained and unknown memory default to one worker; explicit consent bounded to two',()=>{
+test('unknown, invalid and below-threshold memory stays sequential even with consent',()=>{
  for(const memory of [undefined,null,NaN,0,2,4,8])assert.equal(resourcePolicy(memory).maxConcurrent,1);
- assert.equal(resourcePolicy(2,true).maxConcurrent,1);assert.equal(resourcePolicy(4,true).maxConcurrent,1);
- assert.equal(resourcePolicy(undefined,true).maxConcurrent,2);assert.equal(resourcePolicy(8,true).maxConcurrent,2);
+ for(const memory of [undefined,null,NaN,Infinity,-Infinity,-1,0,0.25,0.5,1,2,4,7.99,'8',{},true]){const result=resourcePolicy(memory,true);assert.equal(result.maxConcurrent,1,String(memory));assert.match(result.reason,/sequential execution required/i);}
+ assert.equal(resourcePolicy(8,true).maxConcurrent,2);assert.equal(resourcePolicy(16,true).maxConcurrent,2);
+ for(const consent of [false,undefined,null,1,'true',{},[]])assert.equal(resourcePolicy(8,consent).maxConcurrent,1);
+ assert.equal(resourcePolicy(undefined,true).reportedMemoryGiB,null);assert.equal(resourcePolicy(4,true).reportedMemoryGiB,4);
+ assert.equal(resourcePolicy(8,true).parallelConsent,true);assert.equal(resourcePolicy(8,'true').parallelConsent,false);
+ assert.match(resourcePolicy(8,true).reason,/Available RAM is not verified/);
  assert.equal(resourcePolicy(8,true).maxAttempts,3);assert.equal(resourcePolicy(8,true).taskTimeoutMs,600000);
 });
 test('narrow fixture checks distinguish correct, wrong, incomplete and refusal responses',()=>{

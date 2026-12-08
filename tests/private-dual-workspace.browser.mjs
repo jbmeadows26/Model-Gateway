@@ -86,7 +86,7 @@ try{
  context.on('request',r=>{if(privatePhase&&!r.url().startsWith(origin+'/')&&!r.url().startsWith('blob:'))outbound.push(r.url().split('?')[0]);});
  await context.route('**/*',r=>{const u=r.request().url();if(u.startsWith(origin+'/'))return r.continue();if(!privatePhase&&/(^|\.)hf\.co$|(^|\.)huggingface\.co$/.test(new URL(u).hostname))return r.continue();return r.abort();});
  await context.addInitScript(()=>{
-  Object.defineProperty(navigator,'deviceMemory',{configurable:true,get:()=>undefined}); // Explicit unknown-memory policy fixture, not real hardware.
+  window.__qaReportedMemoryGiB=undefined;Object.defineProperty(navigator,'deviceMemory',{configurable:true,get:()=>window.__qaReportedMemoryGiB}); // Explicit policy inputs, not physical hardware evidence.
   window.__runs=[];window.__workerEvents=[];const post=Worker.prototype.postMessage,terminate=Worker.prototype.terminate,records=new WeakMap();
   Worker.prototype.terminate=function(...args){const result=Reflect.apply(terminate,this,args);const record=records.get(this);if(record){record.terminated=Date.now();record.terminationOrder=window.__workerEvents.push({type:'terminate',id:record.id});}return result;};
   Worker.prototype.postMessage=function(data,...args){
@@ -259,7 +259,7 @@ try{
  record('permanent-http-403-rejected-without-retry');
  record('same-size-artifact-hash-mismatch-rejected-without-retry');
  record('controlled-transient-download-retry-and-partial-cache-cleanup');
- async function execute(kind,prompt,models,{parallel=false,expectedKind=kind}={}){
+ async function execute(kind,prompt,models,{parallel=false,expectedKind=kind,expectedConcurrent=1}={}){
   const start=await page.evaluate(()=>window.__runs.length),urlStart=workerURLs.length;
   await page.locator('#private-dual-kind').selectOption(kind);await page.locator('#private-dual-parallel').setChecked(parallel);await page.locator('#prompt').fill(prompt);await page.locator('#private-dual-run').click();
   await page.waitForFunction(()=>['complete','error','cancelled'].includes(document.querySelector('#private-dual-status')?.dataset.state),null,{timeout:650000});
@@ -275,7 +275,7 @@ try{
   assert.equal(report.task,prompt);assert.deepEqual(report.stages.map(s=>s.requested),models);
   for(const s of report.stages){assert.equal(s.status,'responses-received');assert(runs.some(r=>r.terminal.answer===s.answer));assert(report.modelResponses.some(a=>a.stageId===s.id&&a.answer===s.answer&&a.requestedModel===s.requested));}
   assert.equal(report.validation,'not-executed');assert.equal(report.workflow.execution.qualityVerified,false);
-  assert.equal(report.workflow.kind,expectedKind);assert.equal(report.workflow.routing.source,kind==='auto'?'automatic':'manual');assert.equal(report.workflow.routing.resources.maxConcurrent,parallel?2:1);
+  assert.equal(report.workflow.kind,expectedKind);assert.equal(report.workflow.routing.source,kind==='auto'?'automatic':'manual');assert.equal(report.workflow.routing.resources.maxConcurrent,expectedConcurrent);assert.equal(report.workflow.routing.resources.parallelConsent,parallel);
   assert.equal(report.workflow.routing.generationLimits[modelA],48);assert.equal(report.workflow.routing.generationLimits[modelB],128);
   evidence.reports.push({kind,report,runs});return {report,runs};
  }
@@ -283,8 +283,16 @@ try{
  const coding=await execute('auto','Write a short JavaScript add function.',[modelB],{expectedKind:'coding'});record('prompt-intent-coding-route');
  const serial=await execute('auto','Compare both models: write a short JavaScript add function.',[modelA,modelB],{expectedKind:'compare'});
  assert(serial.runs.every(r=>Number.isInteger(r.terminationOrder)));assert(serial.runs[0].terminationOrder<serial.runs[1].startOrder,'Second worker dispatched before first worker terminated');record('unknown-memory-default-serial');
- const pair=await execute('compare','Write a short JavaScript add function.',[modelA,modelB],{parallel:true});
- assert(pair.runs.every(r=>Number.isInteger(r.terminationOrder)));assert(Math.max(...pair.runs.map(r=>r.startOrder))<Math.min(...pair.runs.map(r=>r.terminationOrder)),'Both workers must be dispatched before either terminates');record('workspace-two-native-workers-overlap');
+
+ const unknownConsent=await execute('compare','Write a short JavaScript add function.',[modelA,modelB],{parallel:true});
+ assert.equal(unknownConsent.report.workflow.routing.resources.reportedMemoryGiB,null);assert(unknownConsent.runs.every(r=>Number.isInteger(r.terminationOrder)));assert(unknownConsent.runs[0].terminationOrder<unknownConsent.runs[1].startOrder,'Unknown memory must force serial dispatch despite consent');record('unknown-memory-consent-forced-serial');
+ await page.evaluate(()=>{window.__qaReportedMemoryGiB=4;});
+ const constrainedConsent=await execute('compare','Write a short JavaScript add function.',[modelA,modelB],{parallel:true});
+ assert.equal(constrainedConsent.report.workflow.routing.resources.reportedMemoryGiB,4);assert(constrainedConsent.runs.every(r=>Number.isInteger(r.terminationOrder)));assert(constrainedConsent.runs[0].terminationOrder<constrainedConsent.runs[1].startOrder,'Constrained memory must force serial dispatch despite consent');record('constrained-memory-consent-forced-serial');
+ await page.evaluate(()=>{window.__qaReportedMemoryGiB=8;});
+ const pair=await execute('compare','Write a short JavaScript add function.',[modelA,modelB],{parallel:true,expectedConcurrent:2});
+ assert.equal(pair.report.workflow.routing.resources.reportedMemoryGiB,8);assert(pair.runs.every(r=>Number.isInteger(r.terminationOrder)));assert(Math.max(...pair.runs.map(r=>r.startOrder))<Math.min(...pair.runs.map(r=>r.terminationOrder)),'Both workers must be dispatched before either terminates');record('workspace-two-native-workers-overlap');
+ await page.evaluate(()=>{window.__qaReportedMemoryGiB=undefined;});
  const chain=await execute('auto','Write a JavaScript function to add two numbers, then review and correct it.',[modelB,modelA,modelB],{expectedKind:'engineering'});
  assert(chain.runs[1].prompt.includes(JSON.stringify(chain.runs[0].terminal.answer)));
  assert(chain.runs[2].prompt.includes(JSON.stringify(chain.runs[0].terminal.answer))&&chain.runs[2].prompt.includes(JSON.stringify(chain.runs[1].terminal.answer)));
@@ -315,7 +323,10 @@ try{
   evidence.cancellations??=[];evidence.cancellations.push({kind,expectedWorkers,runs});
  }
  await cancelActive('engineering','Write a JavaScript function to add two numbers, then review and correct it.',false,1);record('engineering-cancellation-blocks-dependent-stages');
+ await cancelActive('compare','Write a long list of JavaScript examples.',true,1);record('unknown-memory-cancellation-blocks-second-worker');
+ await page.evaluate(()=>{window.__qaReportedMemoryGiB=8;});
  await cancelActive('compare','Write a long list of JavaScript examples.',true,2);record('parallel-cancellation-terminates-both-workers');
+ await page.evaluate(()=>{window.__qaReportedMemoryGiB=undefined;});
  await execute('auto','Name one color.',[modelA],{expectedKind:'general'});record('actual-private-recovery-after-cancellation');
  // Corrupt a real cached artifact temporarily; verify preflight blocks the entire workflow.
  await page.evaluate(async()=>{
