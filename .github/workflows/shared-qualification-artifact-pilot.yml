@@ -1,0 +1,29 @@
+name: Shared qualification artifact integrity pilot
+on:
+  push:
+    branches: [engineering/shared-qualification-artifact-integrity]
+    paths: ['qualification-framework/**', '.github/workflows/shared-qualification-artifact-pilot.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  artifact-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test artifact contract without inference
+        run: python3 -m unittest discover -s qualification-framework -v
+      - name: Verify existing exact-commit BGE evidence
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 qualification-framework/artifact_pilot.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qualification-artifact-pilot
+          path: qualification-artifact-pilot/report.json
+          if-no-files-found: error
+          retention-days: 7

@@ -1,0 +1,16 @@
+# Shared qualification framework — #88 / #77
+
+Independent read-only implementation; base 99896b6e807f4cb3ce6c2dc1d6af90510e5807e0. Existing planner and aggregation branch remain untouched. This is an initial adapter, not backlog closure. Source run 48020494549 attempt 1, BGE candidate, three desktop browsers. Existing evidence only: no new inference or approvals.
+
+## Acceptance obligations
+- [ ] Exact-commit artifact download and archive digest validation, plus independent reconstruction of BGE fixture ranking on all three engines.
+- [ ] Extend strict adapters to each candidate and required capability, including failure records, artifact expiry and upload failure recovery.
+- [ ] Canonical model-family and variant identities with explicit license, runtime, weight and fixture provenance; no duplicate counting across modalities.
+- [ ] Common evidence schema and integration with existing planner/aggregation.
+- [ ] Verify dependency mapping and measured savings; full release regression remains mandatory.
+- [ ] Standardize measured latency, throughput, memory/storage, cold/offline coverage, integrity-verified cache and eligibility screening.
+- [ ] Independent QA review and integration by primary owner.
+
+The BGE legacy evidence records scores, not raw embeddings or complete pinned runtime/weight hashes; upstream MIT is checked in the candidate build but conversion/runtime distribution review remains pending. No certification or count change. Contract fixtures are synthetic tests of evidence validation, not inference.
+
+Pilot workflow is push-only on the isolated track. No edits to integrated functional acceptance, existing specialist workflows, deployment or billing. A draft PR against qa/functional-acceptance will allow integration review; do not merge or promote without authorization.
