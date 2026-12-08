@@ -21,7 +21,18 @@ const config=specs.map(({directory,...c})=>{
 });
 writeFileSync(join(out,'unified-specialist-config.mjs'),'export default '+JSON.stringify(config)+';\n');
 for(const name of ['unified-workspace-media.mjs','unified-workspace-specialists.mjs'])cpSync('scripts/'+name,join(out,name));
-const dual=join(out,'private-dual-workspace.mjs');writeFileSync(dual,readFileSync(dual,'utf8')+'\nexport {verify};\n');
+// Instrument the staged verifier only: preserve all equality and byte-hash gates.
+const dual=join(out,'private-dual-workspace.mjs');
+let verifier=readFileSync(dual,'utf8');
+const manifestGate="if(!response||JSON.stringify(await response.json())!==JSON.stringify(c.manifest))throw Error('Install the required private model: '+c.model);";
+const artifactGate="if(!bytes)throw Error('Install the required private model: '+c.model);";
+assert.equal(verifier.split(manifestGate).length,2);assert.equal(verifier.split(artifactGate).length,2);
+verifier=verifier.replace(manifestGate,[
+ "if(!response)throw Error('Installed manifest absent: '+c.key);",
+ "let observed;try{observed=await response.json();}catch{throw Error('Installed manifest unreadable: '+c.key);}",
+ "if(JSON.stringify(observed)!==JSON.stringify(c.manifest))throw Error('Installed manifest mismatch: '+c.key);"
+].join('\n ')).replace(artifactGate,"if(!bytes)throw Error('Installed artifact absent: '+c.key+' / '+f.path);");
+writeFileSync(dual,verifier+'\nexport {verify};\n');
 const app=join(out,'app.mjs');
 writeFileSync(app,readFileSync(app,'utf8')+`
 if(navigator.onLine!==false)import('./unified-workspace-specialists.mjs').then(({mountSpecialists})=>mountSpecialists({
