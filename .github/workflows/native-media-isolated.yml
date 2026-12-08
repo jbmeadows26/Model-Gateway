@@ -84,6 +84,8 @@ jobs:
           node scripts/build-whisper-transcription-candidate.mjs
           node scripts/native-media/stage-whisper.mjs
           node --check acceptance-whisper-transcription/lab.mjs
+          node --check acceptance-whisper-transcription/worker.mjs
+          node --check acceptance-whisper-transcription/sw.js
       - name: Run original frozen native offline speech acceptance on revised shell
         env:
           HOME: /root

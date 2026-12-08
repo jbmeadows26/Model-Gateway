@@ -1,0 +1,9 @@
+# Native media correction — #86 / #91
+
+Failure observed at 83030f512adbdaa3f3b5ee528113aec155a58ae8, Actions 48138549413, native-asr jobs 147734503425 (WebKit), 147734503798 (Chromium), 147734504139 (Firefox). All failed before inference; no WER result. Chromium log records verified model installation and "Cached ONNX WASM missing." Previous lifecycle and three primitive browser jobs succeeded; WebKit capture remains unverified.
+
+Root cause: base c410e593e9e4257d90613b3733286e70fe9b72f3 worker prepareRuntime() reads the literal shell cache name. The existing Whisper builder substitutes eg-local-shell-v1-whisper-transcription in both worker.mjs and sw.js. Our staging overlay changed only sw.js to eg-local-shell-v1-native-media-whisper; the worker opened the empty original namespace at the correct same-origin vendor URL. This is deterministic cross-engine namespace divergence, not evidence of a WebKit OPFS bug. Do not change model cache or worker scope as a speculative fix.
+
+Correction: use the same fresh v2 namespace in both generated files, assert original replacement anchors, retain the pinned Transformers.js 3.8.1 npm package integrity and exact model artifact hashes, derive runtime file sizes/SHA-256 from verified extracted package bytes, verify runtime precache before activation, verify exact consumed WASM bytes before inference. Missing/corrupt runtime fails closed; no network fallback. Original frozen WER test and negative control unchanged. This is an isolated QA shell, not release approval or broad supply-chain audit. Exact-head native test results pending. Notify #85 of the namespace distinction; its WebKit missing vision config requires separate model-cache evidence.
+
+Remaining gates: actual captured speech to ASR, offline reload, real microphone/codec/permission matrix, Kokoro playback and selected video frames, resource admission and unified workspace integration, model notices/redistribution and physical devices.
