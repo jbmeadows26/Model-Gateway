@@ -331,6 +331,19 @@
         "candidate (webkit)",
         "candidate (firefox)"
       ]
+    },
+    "injection-guard-private-classification": {
+      "paths": [
+        ".github/workflows/injection-guard-private-classification.yml",
+        "scripts/build-injection-guard-classification-candidate.mjs",
+        "tests/injection-guard-private-classification.browser.mjs"
+      ],
+      "step": "Stage pinned model and run actual offline prompt injection classification",
+      "jobs": [
+        "candidate (chromium)",
+        "candidate (webkit)",
+        "candidate (firefox)"
+      ]
     }
   }
 }
