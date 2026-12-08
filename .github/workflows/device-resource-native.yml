@@ -1,0 +1,36 @@
+name: Device resource native cross-tab acceptance
+on:
+  push:
+    branches: [engineering/device-adaptive-resources]
+    paths:
+      - scripts/device-resource-lease.mjs
+      - tests/device-resource-lease.browser.mjs
+      - .github/workflows/device-resource-native.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: device-resource-native-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  cross-tab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit, firefox]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+      - run: node tests/device-resource-lease.browser.mjs
+        env:
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}

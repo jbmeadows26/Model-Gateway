@@ -1,15 +1,17 @@
 // Resource policy only; does not execute inference or certify device fit.
 function bytes(n){return Number.isSafeInteger(n)&&n>=0;}
 function sum(values){let total=0;for(const n of values){if(!bytes(n)||!bytes(total+n))return null;total+=n;}return total;}
-function budget(n){return bytes(n)&&n>0?n:null;}
+function budget(n){return bytes(n)?n:null;}
 export function createAdmissionController({memoryBudgetBytes=null,storage=null,reportedMemoryGiB=null,parallelConsent=false,backends=[]}={}){
  const jobs=new Map();
  const memory=budget(memoryBudgetBytes);
+ const invalidBudget=memoryBudgetBytes!==null&&memory===null;
  const free=storage&&bytes(storage.quota)&&bytes(storage.usage)&&storage.usage<=storage.quota?storage.quota-storage.usage:null;
  const parallel=parallelConsent===true&&typeof reportedMemoryGiB==='number'&&Number.isFinite(reportedMemoryGiB)&&reportedMemoryGiB>=8&&memory!==null;
  const allowed=new Set(Array.isArray(backends)?backends:[]);
  function deny(code,reason,disposition='reject'){return {admitted:false,code,reason,disposition};}
  function reserve(request){
+  if(invalidBudget)return deny('INVALID_MEMORY_BUDGET','Supply a valid allocatable byte budget or explicitly mark it unknown.');
   if(!request||typeof request.id!=='string'||!request.id.trim()||jobs.has(request.id))return deny('INVALID_JOB','Use a unique job identifier.');
   if(!allowed.has(request.backend)||!['wasm','webgpu'].includes(request.backend))return deny('BACKEND_UNAVAILABLE','Select a verified available execution backend.');
   if(request.artifactState!=='verified'&&request.artifactState!=='needs-install')return deny('ARTIFACT_UNVERIFIED','Verify or reinstall pinned model artifacts before execution.');
