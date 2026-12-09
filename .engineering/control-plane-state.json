@@ -1,6 +1,6 @@
 {
   "lease": null,
-  "revision": 4,
+  "revision": 5,
   "schema": 1,
   "tasks": [
     {
@@ -31,8 +31,19 @@
         "run": 48233429384
       },
       "id": "EG94-credential-isolation",
+      "priorEvidence": [
+        {
+          "attempt": 1,
+          "credential-negative": 148062781712,
+          "credential-positive": 148062819796,
+          "decision": "audit",
+          "head": "08fcf6740f463cefa530218c14eba11b081255dd",
+          "reason": "admin bypass prevention not verified",
+          "run": 48233429384
+        }
+      ],
       "priority": 0,
-      "state": "audit"
+      "state": "ready"
     },
     {
       "attempts": 0,
