@@ -5,7 +5,7 @@ import {readFile,writeFile} from 'node:fs/promises';
 import {qualityCases,assessQualityCase} from './private-quality-fixtures.mjs';
 import {extra} from './frozen-extra.mjs';
 const manifest=JSON.parse(await readFile('/model-manifest.json','utf8'));
-assert.equal(manifest.model,'HuggingFaceTB/SmolLM3-3B-ONNX');assert.equal(manifest.revision,'6683eeac9d6cc20643987e2585e0003e6b479476');assert.equal(manifest.license,'Apache-2.0');
+assert.equal(manifest.model,'HuggingFaceTB/SmolLM3-3B-ONNX');assert.equal(manifest.revision,'af50613703fb6f10ffcb21b27ad48edcb8334232');assert.equal(manifest.license,'Apache-2.0');
 env.allowRemoteModels=false;env.allowLocalModels=true;env.localModelPath='/models/';env.useFSCache=false;env.useBrowserCache=false;
 const frozen=qualityCases.filter(c=>c.role!=='coding'),cases=[...frozen,...extra];assert.equal(cases.length,19);assert.equal(new Set(cases.map(c=>c.id)).size,19);
 const evidence={scope:'isolated-cpu-smollm3-review',model:manifest.model,revision:manifest.revision,runtime:'Transformers.js 3.8.1 CPU',network:'docker-none',sha:process.env.GITHUB_SHA,outbound:[],cases:[],passed:false,independentHumanApproval:false,nativeNaturalCompletionVerified:false,productionApproved:false};
