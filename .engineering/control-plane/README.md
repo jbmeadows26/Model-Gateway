@@ -19,3 +19,10 @@ The isolated push workflow runs unit tests on this branch. Live probe is opted i
 4. Build persisted leases and GitHub-backed evidence validation. Only then consider narrowly scoped write automation; owner approval required before modifying existing schedules or deployment.
 
 No automatic merges or production deployment. No Codex. No paid fallback. Owner retains final release approval.
+
+## Agent qualification and persistent orchestration
+
+- Run 48222575011 at f88294433cf8d6d30a2c2967bd4c2c33aaebb61d reproduced the defect, made four real free-model requests, and passed eight unchanged verifier tests. Candidate SHA256: 6700c8f35c044a14ae61c7ee71cf3c37205858486a958cb88075a2987d655abf. The reviewed two-line identity normalization patch was integrated without modifying acceptance criteria. The pre-fix source is kept as pilot_baseline.py only for reproducible qualification.
+- Confirmed budget exhaustion is separately classified from upstream or policy errors. Only trusted proxy events and six distinct zero-cost generation records allow candidate testing after budget exhaustion. All other agent/proxy failures remain blocked. Candidate hash/diff is recorded before verification; passing tests never replace code review.
+- The separate engineering/control-plane-state branch stores the real assignment ledger. ledger.py provides versioned claims, unique lease nonces, stale-owner rejection, bounded retry and expired-lease audit. Its GitHub Contents API adapter uses the current blob SHA as the compare-and-swap precondition. The qualification workflow reads the actual ledger on branch pushes and computes a decision; it cannot write to it. CAS conflict tests use fixtures, not a live GitHub write test.
+- The ledger deliberately has no mark-verified CLI or automatic assignment writes until live GitHub CI/review evidence verification and credential/security gates are complete. The initial ledger contains actual remaining EG94 work only. No issue-comment text is sent to an agent, no event from an untrusted fork can invoke the pilot, and no existing task has been changed.
