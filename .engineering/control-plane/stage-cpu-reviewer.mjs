@@ -26,7 +26,7 @@ const upstreamCard=await(await get(upstream+'/resolve/'+upstreamRevision+'/READM
 function explicitLicense(text){
  const header=text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
  assert(header&&/^license:\s*apache-2\.0\s*$/m.test(header[1]),'explicit Apache license missing');
- const section=text.match(/^## License\s*\r?\n([\s\S]*?)(?=^## |$)/m);
+ const section=text.match(/^## License[ \t]*\r?\n([\s\S]*?)(?=^## |(?![\s\S]))/m);
  assert(section&&/\[Apache 2\.0\]\(https?:\/\/www\.apache\.org\/licenses\/LICENSE-2\.0(?:\.html|\.txt)?\)/i.test(section[1]),'publisher license link missing');
 }
 explicitLicense(card);explicitLicense(upstreamCard);
