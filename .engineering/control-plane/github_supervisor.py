@@ -100,7 +100,19 @@ def publish(api,tracks):
             raise ValueError("unverified publication")
         seen.add(marker);sent+=1
     return sent
-def summary(tracks):
+def collect_all(api):
+    # Independent workstreams must continue when another track cannot be verified.
+    # Never retain exception messages, substitute fake evidence, or publish failed reads.
+    def collect_one(track):
+        try:
+            return True, collect(api,track)
+        except Exception:
+            return False, track[1]
+    with cf.ThreadPoolExecutor(max_workers=4) as pool:
+        rows=list(pool.map(collect_one,TRACKS))
+    return [value for ok,value in rows if ok],[value for ok,value in rows if not ok]
+
+def summary(tracks,unverified=()):
     lines=["# Elephant Gateway engineering supervisor","Exact current PR-head CI only. Green CI is not backlog acceptance.","| Track | PR | Head | CI evidence |","|---|---|---|---|"]
     for t in tracks:
         desc=[]
@@ -109,18 +121,21 @@ def summary(tracks):
             if r.get("jobs") is not None: label+=f" ({r['passed']}/{r['jobs']} jobs successful; skipped included in denominator)"
             desc.append(f"[{label}]({WEB}/actions/runs/{r['id']})")
         lines.append(f"| {t['label']} | [#{t['pr']}]({WEB}/pull/{t['pr']}) | `{t['head'][:12]}` | {'; '.join(desc) or 'No exact-head run observed'} |")
+    if unverified:
+        lines.extend(["","**Incomplete coverage:** "+", ".join(f"PR #{n}" for n in unverified)+". No acceptance evidence was inferred for these tracks."])
     lines+=["","[Central exception inbox]("+WEB+"/issues/96). Source and release writes prohibited. Unfamiliar corrections remain with engineering."]
     return "\n".join(lines)+"\n"
 def main():
     if os.environ.get("GITHUB_REPOSITORY")!=REPO or os.environ.get("GITHUB_EVENT_NAME") not in {"push","schedule","workflow_run","workflow_dispatch"}: raise ValueError("wrong execution scope")
     api=API(os.environ["GH_TOKEN"])
-    with cf.ThreadPoolExecutor(max_workers=4) as pool:
-        tracks=list(pool.map(lambda t:collect(api,t),TRACKS))
-    print(summary(tracks))
-    with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f: f.write(summary(tracks))
+    tracks,unverified=collect_all(api)
+    print(summary(tracks,unverified))
+    with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f: f.write(summary(tracks,unverified))
     print("SUPERVISOR TRACKS:",len(tracks),"TERMINAL TRIAGE:",len(candidates(tracks)))
     if os.environ.get("PUBLISH_INBOX")=="true":
         n=publish(api,tracks);print("SUPERVISOR PUBLISHED:",n)
         assert publish(api,tracks)==0,"duplicate publication"
         print("SUPERVISOR DEDUPLICATION PASS")
+    if unverified:
+        raise RuntimeError("One or more tracks could not be verified; successful independent work preserved")
 if __name__=="__main__": main()
