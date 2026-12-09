@@ -13,6 +13,16 @@ Owner direction, 2026-12-09: maximize safe concurrent execution to clear the bac
 - Resolve actionable audit findings in the same engineering cycle where possible. If a blocker needs external authorization, document the exact missing prerequisite and continue other work; do not repeatedly retry rejected configurations.
 - Before ending a cycle, reconcile actual GitHub outcomes, persist evidence, and advance the next available independent assignment where the current execution permits. Report only verified completion and genuine remaining blockers. No status-only stopping point while actionable authorized work remains.
 
+## Standing engineering instruction — notification-to-action
+
+Owner direction, 2026-12-09: review every engineering notification received, regardless of whether it indicates success, failure, cancellation, a review, a security finding, or another status change. Verify the actual source, determine whether it is actionable, and execute the appropriate authorized action immediately in the same engineering cycle where possible. A notification is not a completed assignment.
+
+- Reconcile the notification against current GitHub run, attempt, head, job and acceptance evidence; deduplicate without discarding genuine new events.
+- On success, validate the required evidence and advance the next eligible task or gate. On failure or cancellation, inspect the cause, audit, correct and retest within existing authorization and retry limits. Do not retry failed model quality to obtain a pass.
+- Review approval, changes requested, dependency and security notifications against current state; resolve actionable work in parallel without relaxing security, spend or release gates.
+- If no action is needed, record the reason. If blocked by an external prerequisite, record the specific blocker, continue other eligible work, and request owner action only when actually necessary.
+- Persist the action, evidence and unresolved disposition; do not merely report a status or wait for the owner to relay CI results. End owner-facing summaries with **Action Required From You**, including direct mobile-friendly steps when needed, or **None**.
+
 ## Current components
 - Pure task policy: select eligible work, serialize selection, reject stale claims, route two failed attempts to audit, require CI and independent reviewer at identical SHA. This is not a distributed lock; caller must persist state with compare-and-swap and verify evidence against GitHub before using it.
 - OpenRouter transport qualification: exact free model (Flint 1.1), live catalog must list all pricing as zero, explicit zero price ceilings, no model/provider fallback, one bounded POST, no code or secret in the prompt, random nonce, require provider usage cost zero and actual response.
