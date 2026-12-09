@@ -95,6 +95,19 @@ jobs:
         env:
           COMPILER: ${{ needs.compile-framework.result }}
           LOCAL: ${{ needs.native-local-agent.result }}
+          COMPILE_ONLY: ${{ contains(github.event.head_commit.message, '[compile-only]') }}
         run: |
           printf '# Agentic pilot terminal disposition\n\nCompiler: %s\n\nNative coding trial: %s\n\nNo repository promotion. No hosted fallback. Full gh-aw runtime integration remains unqualified.\n' "$COMPILER" "$LOCAL" >> "$GITHUB_STEP_SUMMARY"
-          test "$COMPILER" = success && { test "$LOCAL" = success || test "$LOCAL" = skipped; }
+          test "$COMPILER" = success || exit 1
+          case "$COMPILE_ONLY:$LOCAL" in
+            true:skipped)
+              printf '\n**Compile-only preflight; local coding NOT evaluated. Full qualification remains blocked.**\n' >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            false:success)
+              printf '\n**Both isolated pilot checks passed; runtime integration and independent review still required.**\n' >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *)
+              printf '\n**Pilot failed or required coding evidence missing.**\n' >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+              ;;
+          esac
