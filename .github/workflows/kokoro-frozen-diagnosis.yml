@@ -1,0 +1,70 @@
+name: Delivery reset Kokoro frozen WAV diagnosis
+on:
+  push:
+    branches: [engineering/extended-vision-audio-accuracy]
+    paths: ['tests/extended-multimodal/kokoro-frozen-diagnosis.browser.mjs', '.github/workflows/kokoro-frozen-diagnosis.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: kokoro-frozen-diagnosis-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit, firefox]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: c410e593e9e4257d90613b3733286e70fe9b72f3
+          path: qualified-model-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Cheap preflight before model staging
+        run: |
+          node --check tests/extended-multimodal/kokoro-frozen-diagnosis.browser.mjs
+          node --test tests/extended-multimodal/metrics.test.mjs
+      - name: Download archived synthesis and original scores
+        uses: actions/download-artifact@v4
+        with:
+          name: extended-kokoro-quality-${{ matrix.engine }}
+          path: original-kokoro-artifact
+          run-id: '48187377183'
+          github-token: ${{ github.token }}
+      - name: Build pinned isolated browser shell
+        run: |
+          npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+          cd qualified-model-source
+          test "$(git rev-parse HEAD)" = "c410e593e9e4257d90613b3733286e70fe9b72f3"
+          GATEWAY_LOCAL_CANDIDATE=smollm2 node scripts/build-local-lab.mjs
+          mv .local-lab-build ../acceptance-smollm2
+      - name: Independently transcribe original hash-verified WAVs offline
+        env:
+          HOME: /root
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+          GATEWAY_TEST_SHA: ${{ github.sha }}
+        run: |
+          node --check scripts/build-whisper-transcription-candidate.mjs
+          node scripts/build-whisper-transcription-candidate.mjs
+          node tests/extended-multimodal/kokoro-frozen-diagnosis.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kokoro-frozen-diagnosis-${{ matrix.engine }}
+          path: delivery-reset-kokoro-diagnostic-evidence/
+          if-no-files-found: error
+          retention-days: 7
