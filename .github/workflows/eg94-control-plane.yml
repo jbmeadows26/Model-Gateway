@@ -89,10 +89,15 @@ jobs:
     timeout-minutes: 3
     permissions:
       contents: write
+      deployments: read
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Enforce current environment branch and administrator-bypass protection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/environment_gate.py
       - name: Reserve worst-case daily inference calls
         env:
           GH_TOKEN: ${{ github.token }}
@@ -103,10 +108,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: engineering-automation
+    permissions:
+      contents: read
+      deployments: read
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Enforce current environment branch and administrator-bypass protection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/environment_gate.py
       - name: Verify exact current reservation
         env:
           GH_TOKEN: ${{ github.token }}
@@ -144,12 +156,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     environment: engineering-automation
+    permissions:
+      contents: read
+      deployments: read
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
       - name: Build disposable pinned OpenCode pilot
         run: docker build --file .engineering/control-plane/Dockerfile.pilot --tag eg94-pilot:local .engineering/control-plane
+      - name: Enforce current environment branch and administrator-bypass protection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/environment_gate.py
       - name: Verify exact current reservation
         env:
           GH_TOKEN: ${{ github.token }}
@@ -512,3 +531,35 @@ jobs:
           cd direct-reviewer-source
           node tests/gemma4-e4b.browser.mjs
           node -e 'const r=require("./gemma4-e4b-evidence/result.json"); if (!r.passed || r.cases.length!==19 || !r.cases.every(x=>x.verdict.status==="conforms") || r.outbound.length) process.exit(1); console.log("DIRECT REVIEW STRICT SCREEN PASS: 19/19; independent holdout, native completion and security approval remain required")'
+  environment-gate-audit:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-security-gate]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      deployments: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify strict gate against actual environment settings without hosted inference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd .engineering/control-plane
+          python3 - <<'PY'
+          import os, json
+          from ledger import GitHubStore
+          from environment_gate import verify_environment, BASE
+          api=GitHubStore(os.environ["GH_TOKEN"])
+          policy=api.request("GET",BASE)
+          try:
+              verify_environment(api)
+          except ValueError as e:
+              assert policy.get("can_admins_bypass") is not False and "administrator bypass" in str(e), str(e)
+              print("HOSTED INFERENCE BLOCKED:",str(e))
+              print("FAIL-CLOSED AUDIT PASS; environment security acceptance remains blocked")
+          else:
+              assert policy.get("can_admins_bypass") is False
+              print("ACTUAL ENVIRONMENT POLICY GATE PASS; no inference requested")
+          PY
