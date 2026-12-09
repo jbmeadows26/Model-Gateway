@@ -1,6 +1,12 @@
 {
   "schema": 1,
-  "revision": 0,
-  "day": "",
-  "reservations": []
+  "revision": 1,
+  "day": "2026-12-09",
+  "reservations": [
+    {
+      "run": "48226541273:2",
+      "head": "40a1647b5eaef5c9f0a8844543d783327a378315",
+      "count": 6
+    }
+  ]
 }
