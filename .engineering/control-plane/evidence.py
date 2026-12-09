@@ -9,25 +9,33 @@ BASE = "https://api.github.com/repos/" + REPO
 WORKFLOW = ".github/workflows/eg94-control-plane.yml"
 BRANCH = "engineering/control-plane"
 
-def run_evidence(api, run_id, head, required):
-    if type(run_id) is not int or run_id <= 0 or not SHA.fullmatch(head):
+def run_evidence(api, run_id, head, required, attempt=1):
+    if (type(run_id) is not int or run_id <= 0 or not isinstance(head,str) or not SHA.fullmatch(head)
+            or type(attempt) is not int or attempt < 1 or not required or len(set(required))!=len(required)):
         raise ValueError("invalid evidence reference")
     r = api.request("GET",BASE+"/actions/runs/"+str(run_id))
     if (r.get("id") != run_id or r.get("head_sha") != head
             or r.get("head_branch") != BRANCH or r.get("event") != "push"
             or r.get("path","").split("@")[0] != WORKFLOW
             or r.get("status") != "completed" or r.get("conclusion") != "success"
-            or r.get("repository",{}).get("full_name") != REPO):
+            or r.get("repository",{}).get("full_name") != REPO
+            or r.get("head_repository",{}).get("full_name") != REPO
+            or r.get("run_attempt") != attempt):
         raise ValueError("run identity or result mismatch")
     j = api.request("GET",BASE+"/actions/runs/"+str(run_id)+"/jobs?filter=latest&per_page=100")
     jobs = j.get("jobs",[])
-    if j.get("total_count") != len(jobs) or len(jobs)>100:
+    if not isinstance(jobs,list) or not jobs or j.get("total_count") != len(jobs) or len(jobs)>100:
         raise ValueError("incomplete job coverage")
+    if any(type(x.get("id")) is not int or x["id"]<1 or x.get("run_id")!=run_id
+           or x.get("run_attempt")!=attempt or x.get("head_sha")!=head for x in jobs):
+        raise ValueError("job identity mismatch")
+    if len({x["id"] for x in jobs})!=len(jobs):
+        raise ValueError("duplicate job identity")
     for name in required:
         matches = [x for x in jobs if x.get("name")==name]
         if len(matches)!=1 or matches[0].get("conclusion")!="success" or matches[0].get("status")!="completed" or matches[0].get("head_sha")!=head:
             raise ValueError("required job not successful: "+name)
-    return {"run_id":run_id,"head":head,"required_jobs":list(required)}
+    return {"run_id":run_id,"head":head,"attempt":attempt,"required_jobs":list(required)}
 
 def independent_review(api, pr, head, owner):
     if type(pr) is not int or pr != 95 or not SHA.fullmatch(head) or not owner.strip():
