@@ -35,3 +35,10 @@ class Tests(unittest.TestCase):
     def test_success_not_acceptance(self):
         a=FakeAPI();a.run["conclusion"]="success";a.jobs[0]["conclusion"]="success"
         t=collect(a,a.track);self.assertEqual(candidates([t]),[]);self.assertIn("not backlog acceptance",summary([t]))
+
+    def test_real_parallel_executor(self):
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            rows=list(pool.map(lambda _: collect(FakeAPI(),TRACKS[0]),range(4)))
+        self.assertEqual(len(rows),4)
+        self.assertTrue(all(r["runs"][0]["failed_jobs"]==[321] for r in rows))
