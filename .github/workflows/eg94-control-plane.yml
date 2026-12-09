@@ -19,8 +19,26 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Test deterministic policy
-        run: python3 -m unittest discover -s .engineering/control-plane -p 'test_*.py' -v
+      - name: Test deterministic policy and isolated supervisor
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The control-plane queue.py is intentionally a local module. The
+          # supervisor uses concurrent.futures, which needs stdlib queue.
+          # Discover every existing test; run the supervisor in a clean process
+          # and directory, without the control-plane module on sys.path.
+          python3 - <<'PY'
+          import pathlib, subprocess, sys
+          root=pathlib.Path(".engineering/control-plane").resolve()
+          supervisor="test_github_supervisor.py"
+          tests=sorted(p.stem for p in root.glob("test_*.py") if p.name!=supervisor)
+          assert tests and (root/supervisor).is_file()
+          subprocess.run([sys.executable,"-m","unittest","-v",*tests],cwd=root,check=True)
+          PY
+          install -d "$RUNNER_TEMP/eg94-supervisor-unit"
+          cp .engineering/control-plane/{github_supervisor,test_github_supervisor}.py "$RUNNER_TEMP/eg94-supervisor-unit/"
+          cd "$RUNNER_TEMP/eg94-supervisor-unit"
+          python3 -m unittest discover -s . -p 'test_*.py' -v
   credential-negative:
     needs: unit
     if: (github.event_name == 'push' && !contains(github.event.head_commit.message, '[eg94-new-defect]') && (github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-probe]') || contains(github.event.head_commit.message, '[eg94-pilot]') || contains(github.event.head_commit.message, '[eg94-new-defect]'))))) || (github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-queue]'))
