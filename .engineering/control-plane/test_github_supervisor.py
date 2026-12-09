@@ -42,3 +42,33 @@ class Tests(unittest.TestCase):
             rows=list(pool.map(lambda _: collect(FakeAPI(),TRACKS[0]),range(4)))
         self.assertEqual(len(rows),4)
         self.assertTrue(all(r["runs"][0]["failed_jobs"]==[321] for r in rows))
+
+    def test_partial_collection_preserves_independent_work(self):
+        from github_supervisor import collect_all
+        class MixedAPI:
+            def call(self,method,path,query=None,body=None):
+                self.assert_read(method)
+                if path.startswith("/pulls/"):
+                    pr=int(path.split("/")[-1])
+                    if pr==81: raise RuntimeError("PRIVATE ERROR MUST NOT LEAK")
+                    t=next(t for t in TRACKS if t[1]==pr)
+                    return {"number":pr,"state":"open","head":{"sha":"a"*40,"ref":t[2],"repo":{"full_name":REPO}}}
+                if path=="/actions/runs": return {"workflow_runs":[],"total_count":0}
+                raise AssertionError(path)
+            def assert_read(self,method):
+                if method!="GET": raise AssertionError("unexpected write")
+        tracks,failed=collect_all(MixedAPI())
+        self.assertEqual(failed,[81])
+        self.assertEqual([t["pr"] for t in tracks],[t[1] for t in TRACKS if t[1]!=81])
+        self.assertIn("Incomplete coverage",summary(tracks,failed))
+        self.assertIn("PR #81",summary(tracks,failed))
+        self.assertNotIn("PRIVATE ERROR",summary(tracks,failed))
+        self.assertEqual(candidates(tracks),[])
+    def test_all_unavailable_is_not_success(self):
+        from github_supervisor import collect_all
+        class Unavailable:
+            def call(self,*args,**kwargs): raise RuntimeError("unavailable")
+        tracks,failed=collect_all(Unavailable())
+        self.assertEqual(tracks,[])
+        self.assertEqual(failed,[t[1] for t in TRACKS])
+        self.assertIn("Incomplete coverage",summary(tracks,failed))
