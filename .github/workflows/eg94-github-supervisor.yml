@@ -1,0 +1,58 @@
+name: Engineering GitHub supervisor
+on:
+  push:
+    branches: [engineering/supervisor-activation]
+    paths: ['.github/workflows/eg94-github-supervisor.yml']
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+  workflow_run:
+    workflows: ['Delivery reset Kokoro frozen WAV diagnosis','Customer BYOK review transport policy','Device-adaptive admission policy','Advanced PDF isolated candidate','Unified multimodal workspace admission and native evaluation','Selected native video frame regression','Shared qualification artifact integrity pilot','EG94 parallel engineering qualification']
+    types: [completed]
+    branches: ['engineering/extended-vision-audio-accuracy','engineering/independent-document-review','engineering/device-adaptive-resources','engineering/advanced-pdf-processing','engineering/unified-multimodal-workspace','engineering/native-voice-video-frames','engineering/shared-qualification-artifact-integrity','engineering/control-plane']
+permissions: {}
+concurrency:
+  group: eg94-github-supervisor
+  cancel-in-progress: false
+jobs:
+  policy:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && ((github.event_name == 'push' && github.ref == 'refs/heads/engineering/supervisor-activation') || (github.event_name != 'push' && github.ref == format('refs/heads/{0}',github.event.repository.default_branch) && (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository)))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Test supervisor in clean module directory
+        run: |
+          install -d "$RUNNER_TEMP/eg94-supervisor"
+          cp .engineering/control-plane/{github_supervisor,test_github_supervisor}.py "$RUNNER_TEMP/eg94-supervisor/"
+          cd "$RUNNER_TEMP/eg94-supervisor"
+          python3 -m unittest test_github_supervisor -v
+  supervise:
+    needs: policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      issues: write
+    steps:
+      # Trust the supervisor's own workflow revision, never the triggering
+      # workflow's source tree, artifacts, logs, model responses or credentials.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Observe all existing PRs concurrently and publish verified terminal exceptions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_INBOX: 'true'
+        run: |
+          install -d "$RUNNER_TEMP/eg94-supervisor"
+          cp .engineering/control-plane/github_supervisor.py "$RUNNER_TEMP/eg94-supervisor/"
+          python3 -I "$RUNNER_TEMP/eg94-supervisor/github_supervisor.py"
