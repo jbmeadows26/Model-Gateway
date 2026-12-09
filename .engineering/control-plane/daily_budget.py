@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 import json
 import os
 import re
+import sys
 from ledger import GitHubStore, BRANCH, URL, SHA
 
 LIMIT=12
@@ -53,6 +54,18 @@ def main():
     s=json.loads(base64.b64decode(r["content"]))
     day=datetime.now(timezone.utc).date().isoformat()
     run=os.environ["GITHUB_RUN_ID"]+":"+os.environ["GITHUB_RUN_ATTEMPT"]
+    if sys.argv[1:] == ["verify"]:
+        matches=[x for x in s.get("reservations",[]) if x.get("run")==run]
+        if s.get("day")!=day or len(matches)!=1 or matches[0]!={"run":run,"head":os.environ["GITHUB_SHA"],"count":MODES[modes[0]]}:
+            raise ValueError("current run attempt lacks a valid reservation")
+        if sum(x["count"] for x in s["reservations"])>LIMIT:
+            raise ValueError("daily reservation limit exceeded")
+        with open(os.environ["GITHUB_ENV"],"a") as out:
+            out.write("EG94_BUDGET_DAY="+day+"\n")
+        print("Current run/attempt reservation verified; no extra requests allocated")
+        return
+    if sys.argv[1:]:
+        raise ValueError("invalid budget command")
     out=reserve(s,day,run,os.environ["GITHUB_SHA"],MODES[modes[0]])
     api.request("PUT",BUDGET_URL,{"branch":BRANCH,"sha":r["sha"],
         "message":"EG94: reserve bounded inference capacity",
