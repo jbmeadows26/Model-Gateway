@@ -29,12 +29,12 @@ export async function verifyInstalledPdf({packageRoot='node_modules/pdfjs-dist',
   }
   verifyReleaseBytes(zip);
   const path=join(dir,'release.zip');await writeFile(path,zip);
-  const listing=execFileSync('unzip',['-Z1',path],{encoding:'utf8',maxBuffer:1024*1024}).split(/\r?\n/);
+  // Use the runner's Python standard library; never extract archive paths to disk.
+  const extract=`import sys,zipfile\nwith zipfile.ZipFile(sys.argv[1]) as z:\n    matches=[i for i in z.infolist() if i.filename==sys.argv[2]]\n    if len(matches)!=1 or not 0<matches[0].file_size<=32*1024*1024:\n        raise ValueError('Missing, ambiguous or oversized official module')\n    with z.open(matches[0]) as f:\n        data=f.read(32*1024*1024+1)\n    if len(data)!=matches[0].file_size: raise ValueError('Archive member length mismatch')\n    sys.stdout.buffer.write(data)\n`;
   const modules={};
   for(const name of ['pdf.mjs','pdf.worker.mjs']){
    const member='build/'+name;
-   if(listing.filter(x=>x===member).length!==1)throw Error('Official module missing or ambiguous: '+member);
-   const official=execFileSync('unzip',['-p',path,member],{maxBuffer:32*1024*1024});
+   const official=execFileSync('python3',['-I','-c',extract,path,member],{maxBuffer:32*1024*1024});
    modules[name]=compareModule(official,await readFile(join(packageRoot,'legacy','build',name)));
   }
   const report={release:PDF_RELEASE,modules,packageDependencies:pkg.dependencies??{},optionalDependencies:pkg.optionalDependencies??{},integrityVerified:true,securityAuditApproved:false,redistributionApproved:false};
