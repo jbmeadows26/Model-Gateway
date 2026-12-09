@@ -28,6 +28,11 @@ export async function selectedVideoFrames(file,{consent,signal,timestamps,consum
  const combined=AbortSignal.any([signal,AbortSignal.timeout(videoLimits.deadlineMs)]);
  const url=env.URL.createObjectURL(file);
  try{
+  // WebKit may decode detached media without presenting drawable frames.
+  // Attach a bounded local video element for the lifetime of the operation.
+  // No autoplay, audio, external source, or retained media after cleanup.
+  video.width=1;video.height=1;video.setAttribute('aria-hidden','true');
+  env.document.body.appendChild(video);
   if(!video.canPlayType(file.type))throw Error('Video container unsupported by this browser');
   await wait(video,'loadedmetadata',combined,()=>{video.src=url;video.load();});
   const times=validateTimestamps(timestamps,video.duration),width=video.videoWidth,height=video.videoHeight;
@@ -68,5 +73,5 @@ export async function selectedVideoFrames(file,{consent,signal,timestamps,consum
    combined.throwIfAborted();receipts.push(metadata);
   }
   return receipts;
- }finally{video.pause();video.removeAttribute('src');video.load();env.URL.revokeObjectURL(url);canvas.width=canvas.height=0;}
+ }finally{video.pause();video.removeAttribute('src');video.load();env.URL.revokeObjectURL(url);video.remove();canvas.width=canvas.height=0;}
 }
