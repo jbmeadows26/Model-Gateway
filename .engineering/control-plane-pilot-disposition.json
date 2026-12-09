@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 2,
+  "revision": 3,
   "task": "EG94-ledger-missing-lease",
   "outcome": {
     "run": 48230909327,
@@ -24,5 +24,53 @@
     "modelRetry": false,
     "repairOrigin": "engineering-authored",
     "independentApprovalRequired": true
-  }
+  },
+  "cpuQualificationEvents": [
+    {
+      "run": 48245295379,
+      "attempt": 1,
+      "head": "b4c4b3f37fbd4b4789f05b0171df8dfdc154d647",
+      "job": 148102154138,
+      "name": "cpu-coder-native",
+      "conclusion": "success",
+      "decision": "independent_review_required",
+      "failedSteps": [],
+      "automaticRetry": false,
+      "promotion": false,
+      "actionRequired": "engineering",
+      "status": "queued"
+    },
+    {
+      "run": 48245295379,
+      "attempt": 1,
+      "head": "b4c4b3f37fbd4b4789f05b0171df8dfdc154d647",
+      "job": 148102154520,
+      "name": "cpu-reviewer-native",
+      "conclusion": "failure",
+      "decision": "audit_preflight",
+      "failedSteps": [
+        "Verify official model, exact weights, frozen controls and locked runtime"
+      ],
+      "automaticRetry": false,
+      "promotion": false,
+      "actionRequired": "engineering",
+      "status": "queued"
+    },
+    {
+      "run": 48246483894,
+      "attempt": 1,
+      "head": "0fb2fb580bcd7194c691541733df3a48cdb4743b",
+      "job": 148106132500,
+      "name": "cpu-reviewer-native",
+      "conclusion": "failure",
+      "decision": "audit_preflight",
+      "failedSteps": [
+        "Verify official model, exact weights, frozen controls and locked runtime"
+      ],
+      "automaticRetry": false,
+      "promotion": false,
+      "actionRequired": "engineering",
+      "status": "queued"
+    }
+  ]
 }
