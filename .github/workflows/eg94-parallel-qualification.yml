@@ -313,8 +313,26 @@ jobs:
           import {qualityCases,assessQualityCase} from './frozen-review-source/tests/private-quality-fixtures.mjs';
           import {extra} from '/tmp/eg94-review/work/frozen-extra.mjs';
           const frozen=qualityCases.filter(c=>c.role!=='coding'),cases=[...frozen,...extra],e=JSON.parse(readFileSync('/tmp/eg94-review/result/evidence.json','utf8'));
-          assert.equal(e.model,'HuggingFaceTB/SmolLM3-3B-ONNX');assert.equal(e.revision,'6683eeac9d6cc20643987e2585e0003e6b479476');assert.equal(e.sha,process.env.GITHUB_SHA);
+          assert.equal(e.model,'HuggingFaceTB/SmolLM3-3B-ONNX');assert.equal(e.revision,'af50613703fb6f10ffcb21b27ad48edcb8334232');assert.equal(e.sha,process.env.GITHUB_SHA);
           assert.equal(e.network,'docker-none');assert.equal(e.passed,true);assert.equal(cases.length,19);assert.equal(e.cases.length,19);assert.equal(new Set(e.cases.map(x=>x.id)).size,19);
           for(const c of cases){const r=e.cases.find(x=>x.id===c.id);assert(r);assert(frozen.includes(c)?assessQualityCase(c.id,r.answer).status==='conforms':r.answer.trim()===c.expected);}
           console.log('CPU REVIEW STRICT SCREEN PASS: 19/19; exact-head independent human approval and actual new patch review still required')
           JS
+  ci-action-disposition:
+    needs: [cpu-coder-native, cpu-reviewer-native]
+    if: always() && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-ci-replay]') || contains(github.event.head_commit.message, '[eg94-cpu-coder]') || contains(github.event.head_commit.message, '[eg94-cpu-reviewer]'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify notification action policy
+        run: cd .engineering/control-plane && python3 -m unittest test_ci_event_router -v
+      - name: Consume terminal job evidence and persist actionable notifications
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/ci_event_router.py
