@@ -12,8 +12,9 @@ imports:
   - shared/eg94-local-engine.md
 network:
   allowed: []
-tools:
-  github: false
+safe-outputs:
+  create-issue: false
+  staged: true
 timeout-minutes: 15
 max-turns: 1
 ---
