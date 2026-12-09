@@ -1,0 +1,150 @@
+"""Persisted assignment ledger; compare-and-swap via GitHub Contents API.
+No agent access to token. Remote writes are explicit administrative operations,
+not enabled in the qualification workflow.
+"""
+import base64
+import copy
+import json
+import os
+import re
+import secrets
+import sys
+import time
+from urllib.request import Request, build_opener
+from urllib.error import HTTPError
+from probe import NoRedirect
+
+REPO = "jbmeadows26/Model-Gateway"
+BRANCH = "engineering/control-plane-state"
+PATH = ".engineering/control-plane-state.json"
+URL = "https://api.github.com/repos/" + REPO + "/contents/" + PATH
+SHA = re.compile(r"[0-9a-f]{40}")
+MAX_ATTEMPTS = 2
+LEASE_SECONDS = 900
+
+class Conflict(RuntimeError):
+    pass
+
+def validate(s):
+    if s.get("schema") != 1 or type(s.get("revision")) is not int or s["revision"] < 0:
+        raise ValueError("invalid ledger schema")
+    if not isinstance(s.get("tasks"), list) or len(s["tasks"]) > 100:
+        raise ValueError("invalid task list")
+    by_id = {}
+    for t in s["tasks"]:
+        if (not isinstance(t.get("id"), str) or not t["id"] or t["id"] in by_id
+                or type(t.get("priority")) is not int
+                or type(t.get("attempts")) is not int or not 0 <= t["attempts"] <= MAX_ATTEMPTS
+                or t.get("state") not in {"ready","running","audit","verified"}
+                or not isinstance(t.get("dependencies"),list)):
+            raise ValueError("invalid task")
+        by_id[t["id"]] = t
+    for t in by_id.values():
+        if any(d not in by_id or d == t["id"] for d in t["dependencies"]):
+            raise ValueError("invalid dependency")
+    running = [t["id"] for t in by_id.values() if t["state"] == "running"]
+    lease = s.get("lease")
+    if lease is None:
+        if running:
+            raise ValueError("running without lease")
+    elif (not isinstance(lease,dict) or running != [lease.get("task")]
+          or not isinstance(lease.get("owner"),str) or not lease["owner"].strip()
+          or not isinstance(lease.get("nonce"),str) or not lease["nonce"]
+          or not isinstance(lease.get("head"),str) or not SHA.fullmatch(lease["head"])
+          or type(lease.get("expires")) is not int):
+        raise ValueError("invalid lease")
+    return by_id
+
+def plan(s, now):
+    by_id = validate(s)
+    lease = s["lease"]
+    if lease:
+        return {"action":"audit_expired" if now >= lease["expires"] else "busy",
+                "task":lease["task"]}
+    ready = [t for t in by_id.values() if t["state"] == "ready" and t["attempts"] < MAX_ATTEMPTS
+             and all(by_id[d]["state"] == "verified" for d in t["dependencies"])]
+    if not ready:
+        return {"action":"idle_or_blocked"}
+    return {"action":"claimable","task":min(ready,key=lambda t:(t["priority"],t["id"]))["id"]}
+
+def claim(s, owner, head, now):
+    p = plan(s, now)
+    if p["action"] != "claimable" or not owner.strip() or not SHA.fullmatch(head):
+        raise ValueError("claim blocked")
+    out = copy.deepcopy(s)
+    by_id = validate(out)
+    t = by_id[p["task"]]
+    t["state"] = "running"
+    t["attempts"] += 1
+    out["lease"] = {"task":t["id"],"owner":owner,"head":head,
+                    "nonce":secrets.token_hex(16),"expires":now+LEASE_SECONDS}
+    out["revision"] += 1
+    validate(out)
+    return out
+
+def fail(s, owner, nonce, head, now):
+    validate(s)
+    lease = s["lease"]
+    if not lease or (owner,nonce,head) != (lease["owner"],lease["nonce"],lease["head"]):
+        raise ValueError("stale lease")
+    out = copy.deepcopy(s)
+    t = validate(out)[lease["task"]]
+    t["state"] = "audit" if now >= lease["expires"] or t["attempts"] >= MAX_ATTEMPTS else "ready"
+    out["lease"] = None
+    out["revision"] += 1
+    validate(out)
+    return out
+
+def expire(s, now):
+    validate(s)
+    l = s["lease"]
+    if not l or now < l["expires"]:
+        raise ValueError("lease not expired")
+    return fail(s,l["owner"],l["nonce"],l["head"],now)
+
+class GitHubStore:
+    def __init__(self, token):
+        if not token:
+            raise ValueError("missing GitHub token")
+        self.token = token
+    def request(self, method, url, body=None):
+        req = Request(url,method=method,headers={
+            "Authorization":"Bearer "+self.token,"Accept":"application/vnd.github+json",
+            "X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json"},
+            data=None if body is None else json.dumps(body).encode())
+        try:
+            with build_opener(NoRedirect()).open(req,timeout=20) as r:
+                data = r.read(1_000_001)
+                if len(data)>1_000_000:
+                    raise ValueError("oversized ledger")
+                return json.loads(data)
+        except HTTPError as exc:
+            if exc.code in (409,422):
+                raise Conflict("ledger write rejected; reload before retry") from None
+            raise RuntimeError("GitHub HTTP "+str(exc.code)) from None
+    def load(self):
+        r = self.request("GET",URL+"?ref=engineering%2Fcontrol-plane-state")
+        if r.get("encoding") != "base64" or not SHA.fullmatch(r.get("sha","")):
+            raise ValueError("invalid ledger object")
+        s = json.loads(base64.b64decode(r["content"]))
+        validate(s)
+        return s,r["sha"]
+    def save(self, previous, sha, updated):
+        validate(previous)
+        validate(updated)
+        if not SHA.fullmatch(sha) or updated["revision"] != previous["revision"]+1:
+            raise ValueError("invalid revision")
+        # Contents API checks the supplied blob SHA, including concurrent updates.
+        self.request("PUT",URL,{"branch":BRANCH,"sha":sha,
+            "message":"EG94: assignment ledger revision "+str(updated["revision"]),
+            "content":base64.b64encode((json.dumps(updated,sort_keys=True,indent=2)+"\n").encode()).decode()})
+
+def main():
+    # Deliberately only read-only planning; no CLI write or mark-verified operation.
+    if sys.argv[1:] != ["plan"]:
+        raise SystemExit("only read-only planning is enabled")
+    s,sha = GitHubStore(os.environ.get("GH_TOKEN","")).load()
+    print(json.dumps({"ledger_blob":sha,"revision":s["revision"],"decision":plan(s,int(time.time()))}))
+
+if __name__ == "__main__":
+    main()
