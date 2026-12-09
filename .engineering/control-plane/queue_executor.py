@@ -6,7 +6,7 @@ import json
 import os
 import time
 from urllib.parse import quote
-from ledger import GitHubStore,REPO,SHA,validate,plan,claim
+from ledger import GitHubStore,REPO,SHA,MAX_ATTEMPTS,validate,plan,claim
 from evidence import independent_review
 
 BASE="https://api.github.com/repos/"+REPO
@@ -78,6 +78,28 @@ def finish(s,lease,outcome,now):
     validate(out)
     return out
 
+def reopen_credential_audit(s, result):
+    """Reopen only an audited credential task after fresh verified controls.
+    Preserve its original failure; never reset attempt counts or other tasks.
+    """
+    by=validate(s)
+    if set(by)!=SCOPE or s["lease"] is not None:
+        raise ValueError("credential recheck scope or active lease")
+    task=by["EG94-credential-isolation"]
+    if task["state"]!="audit" or task["attempts"]>=MAX_ATTEMPTS:
+        return None
+    if result.get("decision")!="verified":
+        return None
+    if not isinstance(task.get("evidence"),dict) or task["evidence"].get("decision")!="audit":
+        raise ValueError("missing prior audit evidence")
+    out=copy.deepcopy(s)
+    row=validate(out)["EG94-credential-isolation"]
+    row.setdefault("priorEvidence",[]).append(row["evidence"])
+    row["state"]="ready"
+    out["revision"]+=1
+    validate(out)
+    return out
+
 def main():
     if os.environ.get("GITHUB_REF")!="refs/heads/engineering/control-plane" or os.environ.get("GITHUB_EVENT_NAME")!="push":
         raise ValueError("wrong workflow scope")
@@ -86,6 +108,16 @@ def main():
         raise ValueError("invalid head")
     api=GitHubStore(os.environ["GH_TOKEN"])
     jobs=current_jobs(api,run,head,attempt)
+    event=json.load(open(os.environ["GITHUB_EVENT_PATH"]))
+    if "[eg94-recheck-credential]" in event["head_commit"]["message"]:
+        result=credentials(api,jobs,head)
+        s,blob=api.load()
+        reopened=reopen_credential_audit(s,result)
+        if reopened is not None:
+            api.save(s,blob,reopened)
+            print("CREDENTIAL AUDIT REOPENED:",json.dumps(result))
+        else:
+            print("CREDENTIAL RECHECK:",json.dumps(result))
     for _ in range(3):
         s,blob=api.load()
         if set(validate(s))!=SCOPE:
