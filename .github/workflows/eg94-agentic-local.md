@@ -15,6 +15,11 @@ network:
 safe-outputs:
   create-issue: false
   staged: true
+  threat-detection:
+    engine: false
+    steps:
+      - name: Deny all publication until independent detector is qualified
+        run: exit 1
 timeout-minutes: 15
 max-turns: 1
 ---
