@@ -42,5 +42,19 @@ def main():
         if after.returncode!=0 or "Ran 6 tests" not in after.stderr or not after.stderr.rstrip().endswith("OK"):
             raise ValueError("unchanged regression failed")
     result={"failedRun":actual["run"],"failedJob":actual["job"],"failedHead":actual["head"],"repairHead":os.environ["GITHUB_SHA"],"repairSha256":hashlib.sha256(corrected.encode()).hexdigest(),"tests":"6/6","baseline":"1 expected failure","modelPromotion":False,"modelRetry":False,"repairOrigin":"engineering-authored","independentApprovalRequired":True}
+    remote=api.request("GET",STATE+"?ref=engineering%2Fcontrol-plane-state")
+    if remote.get("encoding")!="base64" or not SHA.fullmatch(remote.get("sha","")):
+        raise ValueError("invalid persisted pilot disposition")
+    state=json.loads(base64.b64decode(remote["content"]))
+    if (state.get("schema")!=1 or state.get("task")!=AUDIT["assignment"]
+        or type(state.get("revision")) is not int or state.get("outcome")!=actual):
+        raise ValueError("historical rejection was not preserved")
+    if state.get("repair")!=result:
+        if state.get("repair") is not None:
+            raise ValueError("prior repair evidence already recorded")
+        updated={**state,"revision":state["revision"]+1,"repair":result}
+        api.request("PUT",STATE,{"branch":BRANCH,"sha":remote["sha"],
+            "message":"EG94: persist verified deterministic audit repair; model rejection unchanged",
+            "content":base64.b64encode((json.dumps(updated,indent=2)+"\n").encode()).decode()})
     print("AUDIT REPAIR PASS:",json.dumps(result))
 if __name__=="__main__": main()
