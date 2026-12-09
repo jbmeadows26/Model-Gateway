@@ -1,0 +1,105 @@
+name: EG94 parallel engineering qualification
+on:
+  push:
+    branches: [engineering/control-plane]
+    paths: ['.github/workflows/eg94-parallel-qualification.yml']
+permissions:
+  contents: read
+concurrency:
+  group: eg94-parallel-qualification
+  cancel-in-progress: false
+jobs:
+  qwen3-real-assignment:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-parallel]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 99896b6e807f4cb3ce6c2dc1d6af90510e5807e0
+          path: coder-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: c410e593e9e4257d90613b3733286e70fe9b72f3
+          path: qualified-model-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 6b1b14820d6fd706a9e28d3000085b23a4cd3fde
+          path: actual-defect-source
+          persist-credentials: false
+      - name: Reuse qualified runtime and exact coding source
+        run: |
+          test "$(git -C coder-source rev-parse HEAD)" = 99896b6e807f4cb3ce6c2dc1d6af90510e5807e0
+          test "$(git -C actual-defect-source rev-parse HEAD)" = 6b1b14820d6fd706a9e28d3000085b23a4cd3fde
+          cd qualified-model-source
+          test "$(git rev-parse HEAD)" = c410e593e9e4257d90613b3733286e70fe9b72f3
+          GATEWAY_LOCAL_CANDIDATE=smollm2 node scripts/build-local-lab.mjs
+          mv .local-lab-build ../coder-source/acceptance-smollm2
+          cd ../coder-source
+          npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+          node --test tests/qwen3-coding-fixtures.test.mjs
+          node scripts/build-qwen3-coding-candidate.mjs
+      - name: Native offline coding on all original controls and actual new defect
+        env:
+          HOME: /root
+          LOCAL_QA_ENGINE: chromium
+          GATEWAY_TEST_SHA: ${{ github.sha }}
+        run: |
+          node --check .engineering/control-plane/qwen3-engineering.mjs
+          node .engineering/control-plane/stage-qwen3-engineering.mjs coder-source/tests/qwen3-private-coding.browser.mjs
+          cd coder-source
+          node --check tests/qwen3-private-coding.browser.mjs
+          node tests/qwen3-private-coding.browser.mjs
+      - name: Check native generated patch against real baseline and unchanged admission checks
+        run: node .engineering/control-plane/qwen3-engineering.mjs verify actual-defect-source/.engineering/control-plane/stage-evidence-review.mjs coder-source/qwen3-coding-evidence/chromium.json
+  browser-dependency-lock:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-parallel]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+    steps:
+      - name: Resolve exact browser tooling dependency integrity without executing install scripts
+        run: |
+          mkdir /tmp/eg94-browser-lock
+          cd /tmp/eg94-browser-lock
+          printf '%s\n' '{"name":"eg94-browser-tools","version":"1.0.0","private":true,"dependencies":{"playwright":"1.64.0","@litert-lm/core":"0.20.1","esbuild":"0.28.2"}}' > package.json
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          node -e 'const p=require("./package-lock.json"); if(p.lockfileVersion!==3) process.exit(1); for(const [k,v] of Object.entries(p.packages)){if(k && (!v.resolved?.startsWith("https://registry.npmjs.org/") || !/^sha512-/.test(v.integrity||""))) throw Error("unlocked package "+k)} console.log("LOCKED PACKAGES:",Object.keys(p.packages).length-1)'
+          echo "BROWSER_LOCK_BASE64: $(base64 -w0 package-lock.json)"
+  environment-policy-evidence:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-parallel]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      deployments: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Read exact environment rule and review evidence without credentials or writes to settings
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd .engineering/control-plane
+          python3 - <<'PY'
+          import json,os
+          from ledger import GitHubStore,REPO
+          api=GitHubStore(os.environ["GH_TOKEN"])
+          base="https://api.github.com/repos/"+REPO+"/environments/engineering-automation"
+          p=api.request("GET",base)
+          q=api.request("GET",base+"/deployment-branch-policies?per_page=100")
+          print("ENVIRONMENT_POLICY:",json.dumps({"policy":p.get("deployment_branch_policy"),"adminBypassFieldPresent":"can_admins_bypass" in p,"adminBypass":p.get("can_admins_bypass"),"branchRules":[{"name":x.get("name"),"type":x.get("type")} for x in q.get("branch_policies",[])],"protectionRuleTypes":[x.get("type") for x in p.get("protection_rules",[])]}))
+          reviews=api.request("GET","https://api.github.com/repos/"+REPO+"/pulls/95/reviews?per_page=100")
+          print("REVIEW_RECORD_COUNT:",len(reviews))
+          PY
