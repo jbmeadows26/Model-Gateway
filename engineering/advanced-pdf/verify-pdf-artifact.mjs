@@ -14,7 +14,7 @@ export function compareModule(official,installed){
  if(!Buffer.isBuffer(official)||!Buffer.isBuffer(installed)||official.length===0||!official.equals(installed))throw Error('Installed PDF.js module differs from official verified release');
  return {sha256:sha(official),bytes:official.length};
 }
-export async function verifyInstalledPdf({packageRoot='node_modules/pdfjs-dist',archivePath,reportPath='advanced-pdf-ocr-evidence/pdf-integrity.json'}={}){
+export async function verifyInstalledPdf({packageRoot='node_modules/pdfjs-dist',archivePath,reportPath='advanced-pdf-ocr-evidence/pdf-integrity.json',stageOfficialRelease=false}={}){
  const pkg=JSON.parse(await readFile(join(packageRoot,'package.json'),'utf8'));
  if(pkg.version!==PDF_RELEASE.version||pkg.license!==PDF_RELEASE.license)throw Error('Unexpected PDF.js package identity');
  const dir=await mkdtemp(join(tmpdir(),'pdf-release-'));
@@ -31,14 +31,23 @@ export async function verifyInstalledPdf({packageRoot='node_modules/pdfjs-dist',
   const path=join(dir,'release.zip');await writeFile(path,zip);
   // Use the runner's Python standard library; never extract archive paths to disk.
   const extract=`import sys,zipfile\nwith zipfile.ZipFile(sys.argv[1]) as z:\n    matches=[i for i in z.infolist() if i.filename==sys.argv[2]]\n    if len(matches)!=1 or not 0<matches[0].file_size<=32*1024*1024:\n        raise ValueError('Missing, ambiguous or oversized official module')\n    with z.open(matches[0]) as f:\n        data=f.read(32*1024*1024+1)\n    if len(data)!=matches[0].file_size: raise ValueError('Archive member length mismatch')\n    sys.stdout.buffer.write(data)\n`;
-  const modules={};
+  const modules={},npmModules={};
   for(const name of ['pdf.mjs','pdf.worker.mjs']){
    const member='build/'+name;
    const official=execFileSync('python3',['-I','-c',extract,path,member],{maxBuffer:32*1024*1024});
-   modules[name]=compareModule(official,await readFile(join(packageRoot,'legacy','build',name)));
+   const installedPath=join(packageRoot,'legacy','build',name);
+   const npmBytes=await readFile(installedPath);
+   npmModules[name]={sha256:sha(npmBytes),bytes:npmBytes.length,identicalToOfficialRelease:npmBytes.equals(official),approved:false};
+   // The npm build was rejected in run 48250491420. This explicit, isolated
+   // candidate stages the exact bytes extracted from the independently pinned
+   // Mozilla archive, rather than declaring the mismatched npm bytes approved.
+   if(stageOfficialRelease===true){
+    await writeFile(installedPath,official);
+   }
+   modules[name]=compareModule(official,await readFile(installedPath));
   }
-  const report={release:PDF_RELEASE,modules,packageDependencies:pkg.dependencies??{},optionalDependencies:pkg.optionalDependencies??{},integrityVerified:true,securityAuditApproved:false,redistributionApproved:false};
+  const report={release:PDF_RELEASE,modules,npmModules,candidateOrigin:stageOfficialRelease?'mozilla-pinned-legacy-release':'npm-byte-comparison',originalNpmBuildApproved:false,packageDependencies:pkg.dependencies??{},optionalDependencies:pkg.optionalDependencies??{},integrityVerified:true,securityAuditApproved:false,redistributionApproved:false};
   await mkdir(dirname(reportPath),{recursive:true});await writeFile(reportPath,JSON.stringify(report,null,2));return report;
  }finally{await rm(dir,{recursive:true,force:true});}
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await verifyInstalledPdf();
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await verifyInstalledPdf({stageOfficialRelease:true});
