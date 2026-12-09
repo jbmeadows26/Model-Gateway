@@ -26,6 +26,8 @@ class Conflict(RuntimeError):
     pass
 
 def validate(s):
+    if "lease" not in s:
+        raise ValueError("missing lease field")
     if s.get("schema") != 1 or type(s.get("revision")) is not int or s["revision"] < 0:
         raise ValueError("invalid ledger schema")
     if not isinstance(s.get("tasks"), list) or len(s["tasks"]) > 100:
