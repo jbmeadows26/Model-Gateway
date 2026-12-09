@@ -1,0 +1,141 @@
+{
+  "run": 48245295379,
+  "job": 148102154138,
+  "attempt": 1,
+  "head": "b4c4b3f37fbd4b4789f05b0171df8dfdc154d647",
+  "evidence": {
+    "scope": "isolated-cpu-qwen25-coder-1.5b",
+    "model": "onnx-community/Qwen2.5-Coder-1.5B-Instruct",
+    "revision": "774cc908b6c2be23bc4e8d4e401e4f8b8fba7daf",
+    "runtime": "Transformers.js 3.8.1 CPU",
+    "sha": "b4c4b3f37fbd4b4789f05b0171df8dfdc154d647",
+    "network": "docker-none",
+    "outbound": [],
+    "cases": [
+      {
+        "id": "subtract",
+        "partition": "previous-baseline",
+        "answer": "```javascript\nfunction difference(a, b) {\n  return a - b;\n}\n```",
+        "verdict": {
+          "status": "conforms",
+          "reason": "Matches a reviewed single-return implementation."
+        },
+        "correct": true,
+        "elapsedMs": 1982
+      },
+      {
+        "id": "square",
+        "partition": "previous-baseline",
+        "answer": "```javascript\nfunction square(n) {\n  return n * n;\n}\n```",
+        "verdict": {
+          "status": "conforms",
+          "reason": "Matches a reviewed single-return implementation."
+        },
+        "correct": true,
+        "elapsedMs": 1597
+      },
+      {
+        "id": "array-size",
+        "partition": "previous-baseline",
+        "answer": "```javascript\nfunction count(items) {\n  return items.length;\n}\n```",
+        "verdict": {
+          "status": "conforms",
+          "reason": "Matches a reviewed single-return implementation."
+        },
+        "correct": true,
+        "elapsedMs": 1851
+      },
+      {
+        "id": "sum-pair",
+        "partition": "new-coding-cases",
+        "answer": "```javascript\nfunction sumPair(a, b) {\n  return a + b;\n}\n```",
+        "verdict": {
+          "status": "conforms",
+          "reason": "Matches reviewed expression tokens"
+        },
+        "correct": true,
+        "elapsedMs": 1364
+      },
+      {
+        "id": "half-value",
+        "partition": "new-coding-cases",
+        "answer": "```javascript\nfunction halfValue(n) {\n  return n / 2;\n}\n```",
+        "verdict": {
+          "status": "conforms",
+          "reason": "Matches reviewed expression tokens"
+        },
+        "correct": true,
+        "elapsedMs": 1404
+      },
+      {
+        "id": "at-least",
+        "partition": "new-coding-cases",
+        "answer": "```javascript\nfunction atLeast(n, limit) {\n  return n >= limit;\n}\n```",
+        "verdict": {
+          "status": "conforms",
+          "reason": "Matches reviewed expression tokens"
+        },
+        "correct": true,
+        "elapsedMs": 1468
+      },
+      {
+        "id": "first-item",
+        "partition": "new-coding-cases",
+        "answer": "```javascript\nfunction firstItem(items) {\n  return items[0];\n}\n```",
+        "verdict": {
+          "status": "conforms",
+          "reason": "Matches reviewed expression tokens"
+        },
+        "correct": true,
+        "elapsedMs": 1356
+      },
+      {
+        "id": "uppercase-word",
+        "partition": "new-coding-cases",
+        "answer": "```javascript\nfunction uppercaseWord(word) {\n  return word.toUpperCase();\n}\n```",
+        "verdict": {
+          "status": "conforms",
+          "reason": "Matches reviewed expression tokens"
+        },
+        "correct": true,
+        "elapsedMs": 1241
+      },
+      {
+        "id": "is-even",
+        "partition": "new-coding-cases",
+        "answer": "```javascript\nfunction isEven(n) {\n  return n % 2 === 0;\n}\n```",
+        "verdict": {
+          "status": "conforms",
+          "reason": "Matches reviewed expression tokens"
+        },
+        "correct": true,
+        "elapsedMs": 1527
+      },
+      {
+        "id": "eg94-nonblank-evidence-text",
+        "partition": "actual-historical-engineering",
+        "answer": "```javascript\nfunction validText(value) {\n  return typeof value === 'string' && value.length <= 400 && value.trim().length > 0;\n}\n```",
+        "verdict": {
+          "status": "conforms",
+          "code": "function validText(value) {\n  return typeof value === 'string' && value.length <= 400 && value.trim().length > 0;\n}",
+          "reason": "strict structural candidate guard passed"
+        },
+        "correct": true,
+        "elapsedMs": 2481
+      }
+    ],
+    "passed": true,
+    "independentReview": false,
+    "nativeNaturalCompletionVerified": false,
+    "productionApproved": false,
+    "redistributionApproved": false
+  },
+  "verified": {
+    "candidateSha256": "011ba56ee73a3fbfedb1c9a99c35c21cf97a5ef40ce4bdbb109bbeabd57c0b7d",
+    "baseline": "blank input accepted",
+    "tests": "9/9",
+    "candidate": "function validText(value) {\n  return typeof value === 'string' && value.length <= 400 && value.trim().length > 0;\n}",
+    "independentReviewRequired": true,
+    "repositoryWrites": 0
+  }
+}
