@@ -203,3 +203,55 @@ jobs:
           assert isinstance(api.request("GET",API_BASE+"/pulls/95/reviews?per_page=100"),list)
           print("SCOPED TRANSPORT VERIFIED: current environment, ledger and evidence reads; prohibited writes rejected by tests")
           PY
+  cpu-coder-native:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-cpu-coder]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 99896b6e807f4cb3ce6c2dc1d6af90510e5807e0
+          path: frozen-fixture-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 6b1b14820d6fd706a9e28d3000085b23a4cd3fde
+          path: historical-defect
+          persist-credentials: false
+      - name: Stage locked tooling and hash-verified model without passing any credentials
+        run: |
+          set -eu
+          test "$(git -C frozen-fixture-source rev-parse HEAD)" = 99896b6e807f4cb3ce6c2dc1d6af90510e5807e0
+          test "$(git -C historical-defect rev-parse HEAD)" = 6b1b14820d6fd706a9e28d3000085b23a4cd3fde
+          mkdir -p /tmp/eg94-cpu/work /tmp/eg94-cpu/models/coder /tmp/eg94-cpu/result
+          cp .engineering/control-plane/cpu-tools/package*.json /tmp/eg94-cpu/work/
+          cp .engineering/control-plane/{cpu-coder-run.mjs,qwen3-engineering.mjs,qwen3-engineering.json,cpu-coder-manifest.json} /tmp/eg94-cpu/work/
+          cp frozen-fixture-source/tests/{qwen3-coding-fixtures.mjs,private-quality-fixtures.mjs} /tmp/eg94-cpu/work/
+          node .engineering/control-plane/stage-cpu-coder.mjs .engineering/control-plane/cpu-coder-manifest.json /tmp/eg94-cpu/models/coder
+          IMAGE=mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+          docker pull "$IMAGE"
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v /tmp/eg94-cpu/work:/work -w /work "$IMAGE" sh -ec 'sha256sum package-lock.json > /tmp/lock.sha; npm ci --ignore-scripts --no-audit --no-fund; sha256sum -c /tmp/lock.sha; node -e "import(\"@huggingface/transformers\").then(()=>console.log(\"LOCKED CPU RUNTIME LOADED\"))"'
+      - name: Genuine offline inference with no credentials or repository write access
+        run: |
+          IMAGE=mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" --memory 6g --cpus 2 --pids-limit 256 --tmpfs /tmp:rw,nosuid,nodev,size=512m -e HOME=/tmp -e GITHUB_SHA="$GITHUB_SHA" -v /tmp/eg94-cpu/work:/work:ro -v /tmp/eg94-cpu/models:/models:ro -v /tmp/eg94-cpu/work/cpu-coder-manifest.json:/model-manifest.json:ro -v /tmp/eg94-cpu/result:/result:rw -w /work "$IMAGE" node cpu-coder-run.mjs
+      - name: Independently verify actual native candidate against historical real defect
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          import {gradeCoding,codingCases} from './frozen-fixture-source/tests/qwen3-coding-fixtures.mjs';
+          import {verifyCandidate} from './.engineering/control-plane/qwen3-engineering.mjs';
+          const e=JSON.parse(readFileSync('/tmp/eg94-cpu/result/evidence.json','utf8'));
+          assert.equal(e.model,'onnx-community/Qwen2.5-Coder-1.5B-Instruct');assert.equal(e.revision,'774cc908b6c2be23bc4e8d4e401e4f8b8fba7daf');
+          assert.equal(e.sha,process.env.GITHUB_SHA);assert.equal(e.network,'docker-none');assert.equal(e.passed,true);assert.equal(e.cases.length,10);
+          assert.equal(new Set(e.cases.map(x=>x.id)).size,10);
+          for(const c of codingCases){const row=e.cases.find(x=>x.id===c.id);assert(row);assert.equal(gradeCoding(c.id,row.answer).status,'conforms');}
+          const row=e.cases.find(x=>x.id==='eg94-nonblank-evidence-text');assert(row);
+          console.log('LARGER CPU CANDIDATE VERIFIED:',JSON.stringify(verifyCandidate('historical-defect/.engineering/control-plane/stage-evidence-review.mjs',row.answer)));
+          JS
