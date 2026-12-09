@@ -1,5 +1,6 @@
 """Canonical identity and coverage, not an authority for model promotion."""
 from collections import Counter
+import re
 from artifact_pilot import HEAD, REPO, require, select
 
 # Explicit checkpoint identity, not provider name or capability count. Only
@@ -58,7 +59,42 @@ def verify_isolation(key, run, jobs):
     return {"candidate":key,"state":"rejected-isolation-only","source_run":run_id,
             "source_attempt":1,"historical_failure_run":failure_id,"actual_native_execution":False}
 
+def verified_source(key, source, contracts, engines):
+    """Validate canonical handoff against actual adapter receipts, not coverage labels.
+    Receipts remain historical evidence, never qualification or release approval.
+    """
+    contract=contracts.get(key)
+    if contract is None or source is None:
+        return False
+    if (source.get("source_run")!=contract["run"]
+            or source.get("source_attempt")!=contract.get("attempt",1)
+            or source.get("model")!=contract["model"]
+            or source.get("revision")!=contract["revision"]
+            or source.get("qualification")!="not-determined"):
+        return False
+    results=source.get("results")
+    expected=set(contract.get("engines",engines))
+    if not isinstance(results,list) or len(results)!=len(expected):
+        return False
+    if not all(isinstance(r,dict) and r.get("candidate")==key
+               and r.get("state")=="artifact-fixtures-verified"
+               and type(r.get("artifact_id")) is int and r["artifact_id"]>0
+               and isinstance(r.get("archive_sha256"),str)
+               and re.fullmatch(r"[a-f0-9]{64}",r["archive_sha256"])
+               and type(r.get("fixtures")) is int and r["fixtures"]>0
+               for r in results):
+        return False
+    if {r.get("engine") for r in results}!=expected or len({r["artifact_id"] for r in results})!=len(results):
+        return False
+    for field in ("runtime_version","weight_sha256"):
+        present=[r[field] for r in results if r.get(field) is not None]
+        if present and (len(present)!=len(results) or len(set(present))!=1):
+            return False
+    return True
+
 def inventory(registry, coverage, reports, isolation):
+    from artifact_portfolio import CONTRACTS, ENGINES
+    contracts={c["candidate"]:c for c in CONTRACTS}
     keys=set(registry["candidates"])
     require(keys==set(IDENTITIES),"unmapped or removed registry candidate")
     rows=[]
@@ -73,6 +109,9 @@ def inventory(registry, coverage, reports, isolation):
         else:
             state=cov["state"]
             source=matches[0] if len(matches)==1 else None
+            if state=="artifact-fixtures-verified" and not verified_source(key,source,contracts,ENGINES):
+                state="blocked"
+                source=None
         rows.append({"candidate":key,"canonical_checkpoint":model,"capability":capability,
                      "evidence_state":state,"source_head":HEAD,
                      "source_run":source.get("source_run") if source else None,

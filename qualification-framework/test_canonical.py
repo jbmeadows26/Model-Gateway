@@ -7,9 +7,17 @@ class Canonical(unittest.TestCase):
         registry={"candidates":{k:{} for k in IDENTITIES}}
         coverage=[{"candidate":k,"state":"artifact-fixtures-verified"} for k in IDENTITIES]
         return registry,coverage
+    def reports(self):
+        from artifact_portfolio import CONTRACTS, ENGINES
+        return [dict(candidate=c["candidate"],source_run=c["run"],source_attempt=c.get("attempt",1),
+                     model=c["model"],revision=c["revision"],qualification="not-determined",
+                     results=[dict(candidate=c["candidate"],engine=e,state="artifact-fixtures-verified",
+                                   artifact_id=100*i+j+1,archive_sha256="a"*64,fixtures=1)
+                              for j,e in enumerate(c.get("engines",ENGINES))])
+                for i,c in enumerate(CONTRACTS)]
     def test_modalities_do_not_inflate_checkpoint_count(self):
         registry,coverage=self.setup_data()
-        result=inventory(registry,coverage,[],[])
+        result=inventory(registry,coverage,self.reports(),[])
         self.assertEqual(result["registered_capabilities"],25)
         self.assertEqual(result["distinct_checkpoint_candidates"],21)
         self.assertEqual(result["distinct_checkpoints_with_verified_artifact_fixtures"],18)
@@ -33,3 +41,36 @@ class Canonical(unittest.TestCase):
         self.assertEqual(result["historical_failure_run"],failure_id)
         jobs[1]["conclusion"]="success"
         with self.assertRaises(ValueError):verify_isolation(key,run,jobs)
+
+    def test_coverage_labels_cannot_replace_artifact_receipts(self):
+        registry,coverage=self.setup_data()
+        result=inventory(registry,coverage,[],[])
+        self.assertEqual(result["distinct_checkpoints_with_verified_artifact_fixtures"],0)
+        self.assertEqual(result["evidence_state_counts"]["blocked"],21)
+        self.assertFalse(result["qualification_count_authoritative"])
+
+    def test_receipt_identity_and_engine_provenance(self):
+        import copy
+        registry,coverage=self.setup_data()
+        reports=self.reports()
+        key="bge-private-retrieval"
+        def state(data):
+            return next(r for r in inventory(registry,coverage,data,[])["rows"] if r["candidate"]==key)["evidence_state"]
+        self.assertEqual(state(reports),"artifact-fixtures-verified")
+        for mutate in (
+            lambda r:r.update(source_run=r["source_run"]+1),
+            lambda r:r.update(source_attempt=99),
+            lambda r:r.update(model="unrelated"),
+            lambda r:r.update(revision="b"*40),
+            lambda r:r.update(qualification="qualified"),
+            lambda r:r["results"][0].update(archive_sha256="invalid"),
+            lambda r:r["results"][0].update(candidate="other"),
+            lambda r:r["results"][0].update(artifact_id=r["results"][1]["artifact_id"]),
+            lambda r:r["results"][0].update(engine=r["results"][1]["engine"]),
+            lambda r:r["results"][0].update(weight_sha256="b"*64),
+            lambda r:r["results"].pop(),
+        ):
+            altered=copy.deepcopy(reports)
+            mutate(next(r for r in altered if r["candidate"]==key))
+            self.assertEqual(state(altered),"blocked")
+        self.assertEqual(state(reports+[copy.deepcopy(next(r for r in reports if r["candidate"]==key))]),"blocked")
