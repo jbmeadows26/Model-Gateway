@@ -230,7 +230,8 @@ jobs:
           test "$(git -C historical-defect rev-parse HEAD)" = 6b1b14820d6fd706a9e28d3000085b23a4cd3fde
           mkdir -p /tmp/eg94-cpu/work /tmp/eg94-cpu/models/coder /tmp/eg94-cpu/result
           cp .engineering/control-plane/cpu-tools/package*.json /tmp/eg94-cpu/work/
-          cp .engineering/control-plane/{cpu-coder-run.mjs,qwen3-engineering.mjs,qwen3-engineering.json,cpu-coder-manifest.json} /tmp/eg94-cpu/work/
+          node --test .engineering/control-plane/cpu-output-adapter.test.mjs
+          cp .engineering/control-plane/{cpu-coder-run.mjs,cpu-output-adapter.mjs,qwen3-engineering.mjs,qwen3-engineering.json,cpu-coder-manifest.json} /tmp/eg94-cpu/work/
           cp frozen-fixture-source/tests/{qwen3-coding-fixtures.mjs,private-quality-fixtures.mjs} /tmp/eg94-cpu/work/
           node .engineering/control-plane/stage-cpu-coder.mjs .engineering/control-plane/cpu-coder-manifest.json /tmp/eg94-cpu/models/coder
           IMAGE=mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
@@ -282,7 +283,8 @@ jobs:
           test "$(git -C historical-repair rev-parse HEAD)" = 584d0aabaf599454c3691322a4261878a3a4cc56
           mkdir -p /tmp/eg94-review/work /tmp/eg94-review/models/reviewer /tmp/eg94-review/result
           cp .engineering/control-plane/cpu-tools/package*.json /tmp/eg94-review/work/
-          cp .engineering/control-plane/cpu-reviewer-run.mjs /tmp/eg94-review/work/
+          node --test .engineering/control-plane/cpu-output-adapter.test.mjs
+          cp .engineering/control-plane/{cpu-reviewer-run.mjs,cpu-output-adapter.mjs} /tmp/eg94-review/work/
           cp frozen-review-source/tests/private-quality-fixtures.mjs /tmp/eg94-review/work/
           node .engineering/control-plane/stage-direct-review.mjs frozen-review-source/tests/gemma4-e4b.browser.mjs historical-repair/.engineering/control-plane/ledger.py
           node --input-type=module <<'JS'
