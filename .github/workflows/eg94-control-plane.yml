@@ -126,3 +126,19 @@ jobs:
               outcome=os.environ[var]
               print(json.dumps({'job':name,'result':outcome,'decision':route('completed',outcome,name,int(os.environ['GITHUB_RUN_ATTEMPT']))}))
           PY
+  known-remediation:
+    needs: [unit, evidence]
+    if: github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-remediation]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Route recorded failed CI and verify known correction
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/remediation_live.py
