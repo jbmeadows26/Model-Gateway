@@ -1,0 +1,118 @@
+"""Bounded live dispatch of the existing EG94 administrative queue.
+Only the state branch is written. No model, inference, source edit, merge or deployment.
+"""
+import copy
+import json
+import os
+import time
+from urllib.parse import quote
+from ledger import GitHubStore,REPO,SHA,validate,plan,claim
+from evidence import independent_review
+
+BASE="https://api.github.com/repos/"+REPO
+SCOPE={"EG94-credential-isolation","EG94-security-audit","EG94-event-routing"}
+
+def current_jobs(api,run,head,attempt):
+    r=api.request("GET",BASE+"/actions/runs/"+str(run))
+    if (r.get("id")!=run or r.get("head_sha")!=head or r.get("run_attempt")!=attempt
+        or r.get("head_branch")!="engineering/control-plane" or r.get("event")!="push"
+        or r.get("path","").split("@")[0]!=".github/workflows/eg94-control-plane.yml"
+        or r.get("repository",{}).get("full_name")!=REPO):
+        raise ValueError("wrong qualification run")
+    j=api.request("GET",BASE+"/actions/runs/"+str(run)+"/jobs?filter=latest&per_page=100")
+    if j.get("total_count")!=len(j.get("jobs",[])) or len(j["jobs"])>100:
+        raise ValueError("incomplete jobs")
+    return j["jobs"]
+
+def credentials(api,jobs,head):
+    result={"decision":"audit","reason":"credential isolation not verified","head":head}
+    required=("credential-negative","credential-positive")
+    for name in required:
+        hits=[j for j in jobs if j.get("name")==name]
+        if len(hits)!=1 or hits[0].get("head_sha")!=head or hits[0].get("status")!="completed" or hits[0].get("conclusion")!="success":
+            return result
+        result[name]=hits[0]["id"]
+    env=BASE+"/environments/engineering-automation"
+    try:
+        policy=api.request("GET",env)
+        if policy.get("name")!="engineering-automation":
+            raise ValueError("wrong environment")
+        cfg=policy.get("deployment_branch_policy") or {}
+        if cfg.get("custom_branch_policies") is not True or cfg.get("protected_branches") is not False:
+            raise ValueError("branch policy not exclusive")
+        if policy.get("can_admins_bypass") is not False:
+            raise ValueError("admin bypass prevention not verified")
+        rules=api.request("GET",env+"/deployment-branch-policies?per_page=100")
+        rows=rules.get("branch_policies",[])
+        if rules.get("total_count")!=1 or len(rows)!=1 or rows[0].get("name")!="engineering/control-plane" or rows[0].get("type")!="branch":
+            raise ValueError("exact branch restriction not verified")
+    except (ValueError,RuntimeError) as e:
+        result["reason"]=str(e)
+        return result
+    # This is the narrowly scoped credential-isolation task, NOT account-wide billing approval.
+    return {**result,"decision":"verified","reason":"current negative/positive controls and exclusive environment branch rule verified","accountWideCutoffVerified":False}
+
+def security(api,head):
+    result={"decision":"audit","reason":"independent security and supply-chain approval outstanding","head":head}
+    try:
+        result["review"]=independent_review(api,95,head,"jbmeadows26")
+    except ValueError as e:
+        result["reviewBlocker"]=str(e)
+    return result
+
+def finish(s,lease,outcome,now):
+    validate(s)
+    if s["lease"]!=lease or now>=lease["expires"]:
+        raise ValueError("stale or expired dispatch")
+    task=lease["task"]
+    if task not in SCOPE or outcome.get("head")!=lease["head"] or outcome.get("decision") not in ("audit","verified"):
+        raise ValueError("invalid assignment disposition")
+    if outcome["decision"]=="verified" and task!="EG94-credential-isolation":
+        raise ValueError("independent acceptance required")
+    out=copy.deepcopy(s)
+    t=validate(out)[task]
+    t["state"]=outcome["decision"]
+    t["evidence"]=outcome
+    out["lease"]=None
+    out["revision"]+=1
+    validate(out)
+    return out
+
+def main():
+    if os.environ.get("GITHUB_REF")!="refs/heads/engineering/control-plane" or os.environ.get("GITHUB_EVENT_NAME")!="push":
+        raise ValueError("wrong workflow scope")
+    head=os.environ["GITHUB_SHA"];run=int(os.environ["GITHUB_RUN_ID"]);attempt=int(os.environ["GITHUB_RUN_ATTEMPT"])
+    if not SHA.fullmatch(head):
+        raise ValueError("invalid head")
+    api=GitHubStore(os.environ["GH_TOKEN"])
+    jobs=current_jobs(api,run,head,attempt)
+    for _ in range(3):
+        s,blob=api.load()
+        if set(validate(s))!=SCOPE:
+            raise ValueError("assignment scope changed; no dispatch")
+        p=plan(s,int(time.time()))
+        if p["action"]!="claimable":
+            print("QUEUE STOP:",json.dumps(p));return
+        task=p["task"]
+        leased=claim(s,"eg94-ci-"+str(run)+":"+str(attempt),head,int(time.time()))
+        api.save(s,blob,leased)
+        saved,blob=api.load()
+        if saved!=leased:
+            raise ValueError("claim not persisted")
+        if task=="EG94-credential-isolation":
+            result=credentials(api,jobs,head)
+        elif task=="EG94-security-audit":
+            result=security(api,head)
+        else:
+            result={"decision":"audit","reason":"cross-workflow activation awaits independent approval","head":head}
+        result.update({"run":run,"attempt":attempt})
+        updated=finish(saved,leased["lease"],result,int(time.time()))
+        api.save(saved,blob,updated)
+        check,_=api.load()
+        if check!=updated:
+            raise ValueError("disposition not persisted")
+        print("QUEUE DISPOSITION:",json.dumps({"task":task,"revision":updated["revision"],**result}))
+    print("QUEUE STOP: bounded administrative dispatch complete")
+
+if __name__=="__main__":
+    main()
