@@ -2,7 +2,7 @@ name: EG94 parallel engineering qualification
 on:
   push:
     branches: [engineering/control-plane]
-    paths: ['.github/workflows/eg94-parallel-qualification.yml']
+    paths: ['.github/workflows/eg94-parallel-qualification.yml', '.engineering/control-plane/cpu-model-preflight.mjs']
 permissions:
   contents: read
 concurrency:
