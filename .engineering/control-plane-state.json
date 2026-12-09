@@ -1,14 +1,20 @@
 {
-  "lease": null,
-  "revision": 2,
+  "lease": {
+    "expires": 1796793717,
+    "head": "08fcf6740f463cefa530218c14eba11b081255dd",
+    "nonce": "4d87b210b845ef903dc57c9ef264500b",
+    "owner": "eg94-ci-48233429384:1",
+    "task": "EG94-security-audit"
+  },
+  "revision": 3,
   "schema": 1,
   "tasks": [
     {
-      "attempts": 0,
+      "attempts": 1,
       "dependencies": [],
       "id": "EG94-security-audit",
       "priority": 0,
-      "state": "ready"
+      "state": "running"
     },
     {
       "attempts": 1,
