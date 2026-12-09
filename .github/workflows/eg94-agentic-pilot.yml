@@ -25,6 +25,18 @@ jobs:
         run: |
           set -eu
           gh aw version
+          # The upstream setup action used gh extension install in the prior run.
+          # Explicitly verify that installed binary against the immutable release manifest.
+          curl --fail --silent --show-error --location --max-time 60 https://github.com/github/gh-aw/releases/download/v1.4.8/checksums.txt -o "$RUNNER_TEMP/eg94-ghaw-checksums.txt"
+          python3 - <<'PY'
+          import hashlib, pathlib, os, re
+          manifest=pathlib.Path(os.environ["RUNNER_TEMP"])/"eg94-ghaw-checksums.txt"
+          matches=[m.group(1) for l in manifest.read_text().splitlines() if (m:=re.fullmatch(r"([a-fA-F0-9]{64})\s+\*?(?:\./)?linux-amd64",l))]
+          assert len(matches)==1, "missing or ambiguous compiler checksum"
+          binary=pathlib.Path.home()/".local/share/gh/extensions/gh-aw/gh-aw"
+          assert binary.is_file() and hashlib.sha256(binary.read_bytes()).hexdigest()==matches[0].lower()
+          print("GH-AW RELEASE BINARY CHECKSUM VERIFIED:",matches[0].lower())
+          PY
           gh aw compile .github/workflows/eg94-agentic-local.md
           test -s .github/workflows/eg94-agentic-local.lock.yml
           sha256sum .github/workflows/eg94-agentic-local.lock.yml
@@ -38,8 +50,15 @@ jobs:
           # Hosted inference / detector credential references block activation.
           deny=r'(?:secrets\.(?:COPILOT_GITHUB_TOKEN|OPENAI_API_KEY|ANTHROPIC_API_KEY|CODEX_API_KEY|GEMINI_API_KEY|GOOGLE_API_KEY)|copilot-requests:\s*write)'
           matches=[(n, m.group(0)) for n,line in enumerate(s.splitlines(),1) for m in re.finditer(deny,line,re.I)]
+          lines=s.splitlines()
           for n,ref in matches:
               print(f'Blocked generated reference at line {n}: {ref}')
+              # Compiler output contains symbolic references, never resolved credentials.
+              # Only emit the generated line and nearby job/step names for diagnosis.
+              job=next((l.strip() for l in reversed(lines[:n]) if re.fullmatch(r'  [a-zA-Z0-9_-]+:',l)), 'unknown job')
+              step=next((l.strip() for l in reversed(lines[:n]) if re.match(r'\s*- name:',l)), 'unknown step')
+              print('CONTEXT:',job,step)
+              print('EXPRESSION:',lines[n-1].strip()[:600])
           assert not matches, 'hosted inference credential reference: activation denied'
           print('GH-AW COMPILE PREFLIGHT PASS; compiled lock is not activated; complete runtime review remains required')
           PY
