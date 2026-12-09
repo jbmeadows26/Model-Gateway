@@ -50,7 +50,8 @@ def verify(task, owner, head, *, reviewer, reviewed_head, ci_head,
     if (task.state != "running" or not owner or task.owner != owner
             or not SHA.fullmatch(head) or task.head != head
             or reviewed_head != head or ci_head != head
-            or not reviewer.strip() or reviewer == owner
+            or not reviewer.strip()
+            or reviewer.strip().lower() == owner.strip().lower()
             or ci_pass is not True or review_pass is not True
             or real_evidence is not True or not evidence_id.strip()):
         raise ValueError("acceptance gate blocked")
