@@ -1,0 +1,38 @@
+name: EG94 isolated control plane
+on:
+  push:
+    branches: [engineering/control-plane]
+    paths:
+      - '.engineering/control-plane/**'
+      - '.github/workflows/eg94-control-plane.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: eg94-control-plane
+  cancel-in-progress: false
+jobs:
+  unit:
+    if: github.ref == 'refs/heads/engineering/control-plane'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test deterministic policy
+        run: python3 -m unittest discover -s .engineering/control-plane -p 'test_*.py' -v
+  probe:
+    needs: unit
+    if: github.ref == 'refs/heads/engineering/control-plane' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-probe]')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: engineering-automation
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: One free inference qualification request
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: python3 .engineering/control-plane/probe.py
