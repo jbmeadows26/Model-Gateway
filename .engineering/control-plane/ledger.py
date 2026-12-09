@@ -118,12 +118,44 @@ def expire(s, now):
         raise ValueError("lease not expired")
     return fail(s,l["owner"],l["nonce"],l["head"],now)
 
+STATE_URLS = frozenset(URL.replace("control-plane-state.json",name) for name in (
+    "control-plane-state.json","control-plane-budget.json",
+    "control-plane-pilot-disposition.json","control-plane-lock-test.json"))
+API_BASE = "https://api.github.com/repos/" + REPO
+
+def authorize_request(method,url,body):
+    """Scope the trusted client, not the underlying GitHub token permission."""
+    if method == "PUT":
+        if (url not in STATE_URLS or not isinstance(body,dict)
+            or set(body)!={"branch","sha","message","content"}
+            or body["branch"]!=BRANCH or not isinstance(body["sha"],str)
+            or not SHA.fullmatch(body["sha"])
+            or not isinstance(body["message"],str) or not body["message"].startswith("EG94:")
+            or not isinstance(body["content"],str) or len(body["content"])>1_000_000):
+            raise ValueError("state write outside permitted scope")
+        return
+    if method != "GET" or body is not None:
+        raise ValueError("GitHub method denied")
+    if url in {u+"?ref=engineering%2Fcontrol-plane-state" for u in STATE_URLS}:
+        return
+    if not url.startswith(API_BASE+"/"):
+        raise ValueError("GitHub URL outside permitted repository")
+    path=url[len(API_BASE):]
+    if (re.fullmatch(r"/actions/runs/[0-9]+(?:/jobs\?filter=latest&per_page=100)?",path)
+        or re.fullmatch(r"/pulls/[0-9]+(?:/reviews\?per_page=100)?",path)
+        or re.fullmatch(r"/contents/\.engineering/control-plane/ledger\.py\?ref=[0-9a-f]{40}",path)
+        or path in {"/environments/engineering-automation",
+                    "/environments/engineering-automation/deployment-branch-policies?per_page=100"}):
+        return
+    raise ValueError("GitHub read outside permitted scope")
+
 class GitHubStore:
     def __init__(self, token):
         if not token:
             raise ValueError("missing GitHub token")
         self.token = token
     def request(self, method, url, body=None):
+        authorize_request(method,url,body)
         req = Request(url,method=method,headers={
             "Authorization":"Bearer "+self.token,"Accept":"application/vnd.github+json",
             "X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json"},
