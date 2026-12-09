@@ -36,3 +36,19 @@ jobs:
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: python3 .engineering/control-plane/probe.py
+  coding-pilot:
+    needs: unit
+    if: github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-pilot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment: engineering-automation
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build disposable pinned OpenCode pilot
+        run: docker build --file .engineering/control-plane/Dockerfile.pilot --tag eg94-pilot:local .engineering/control-plane
+      - name: Run bounded free-only agent and separate verifier
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: python3 .engineering/control-plane/pilot.py
