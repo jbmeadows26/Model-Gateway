@@ -359,3 +359,19 @@ jobs:
         run: node .engineering/control-plane/local-engineering.browser.mjs reviewer qualified-reviewer-source/acceptance-gemma4-e2b /tmp/eg94-local-review.json /tmp/eg94-local-draft.json
       - name: Verify unchanged real defect tests and model review
         run: python3 .engineering/control-plane/verify_local_engineering.py /tmp/eg94-local-draft.json /tmp/eg94-local-review.json
+  pilot-disposition:
+    needs: [unit, existing-model-engineering]
+    if: always() && !cancelled() && needs.unit.result == 'success' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-finalize]') || contains(github.event.head_commit.message, '[eg94-existing-models]'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Persist actual engineering pilot disposition automatically
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/pilot_disposition.py
