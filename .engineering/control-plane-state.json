@@ -1,20 +1,22 @@
 {
-  "lease": {
-    "expires": 1796793717,
-    "head": "08fcf6740f463cefa530218c14eba11b081255dd",
-    "nonce": "4d87b210b845ef903dc57c9ef264500b",
-    "owner": "eg94-ci-48233429384:1",
-    "task": "EG94-security-audit"
-  },
-  "revision": 3,
+  "lease": null,
+  "revision": 4,
   "schema": 1,
   "tasks": [
     {
       "attempts": 1,
       "dependencies": [],
+      "evidence": {
+        "attempt": 1,
+        "decision": "audit",
+        "head": "08fcf6740f463cefa530218c14eba11b081255dd",
+        "reason": "independent security and supply-chain approval outstanding",
+        "reviewBlocker": "no independent authorized approval for exact head",
+        "run": 48233429384
+      },
       "id": "EG94-security-audit",
       "priority": 0,
-      "state": "running"
+      "state": "audit"
     },
     {
       "attempts": 1,
