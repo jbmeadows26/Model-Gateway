@@ -256,8 +256,41 @@ jobs:
           const row=e.cases.find(x=>x.id==='eg94-nonblank-evidence-text');assert(row);
           console.log('LARGER CPU CANDIDATE VERIFIED:',JSON.stringify(verifyCandidate('historical-defect/.engineering/control-plane/stage-evidence-review.mjs',row.answer)));
           JS
+  ci-action-consume:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-action-worker]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    outputs:
+      reviewer_retry: ${{ steps.claim.outputs.reviewer_retry }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 99896b6e807f4cb3ce6c2dc1d6af90510e5807e0
+          path: frozen-fixture-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 6b1b14820d6fd706a9e28d3000085b23a4cd3fde
+          path: historical-defect
+          persist-credentials: false
+      - name: Exercise notification action policy and independently replay actual coder evidence
+        run: |
+          (cd .engineering/control-plane && python3 -m unittest test_ci_event_router test_ci_action_worker -v)
+          node .engineering/control-plane/verify_archived_coder.mjs frozen-fixture-source/tests/qwen3-coding-fixtures.mjs historical-defect/.engineering/control-plane/stage-evidence-review.mjs /tmp/eg94-coder-proof.json
+      - id: claim
+        name: Consume pending events and persist one exact preflight correction reservation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/ci_action_worker.py claim /tmp/eg94-coder-proof.json
   cpu-reviewer-native:
-    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-cpu-reviewer]')
+    needs: ci-action-consume
+    if: always() && !cancelled() && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && needs.ci-action-consume.result == 'success' && needs.ci-action-consume.outputs.reviewer_retry == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -294,7 +327,15 @@ jobs:
           const start=src.indexOf('const extra=['),end=src.indexOf(' for(const c of [...frozen,...extra])');
           assert(start>=0&&end>start);const exact=src.slice(start,end);
           assert(exact.includes('extra.push('));
-          writeFileSync('/tmp/eg94-review/work/frozen-extra.mjs',exact+'\nexport {extra};\n');
+          const record=JSON.parse(readFileSync('.engineering/control-plane/cpu-coder-verified-result.json','utf8'));
+          assert.equal(record.run,48245295379);assert.equal(record.job,148102154138);assert.equal(record.verified.candidateSha256,'011ba56ee73a3fbfedb1c9a99c35c21cf97a5ef40ce4bdbb109bbeabd57c0b7d');
+          const req='The function validText(value) must return true only for strings of length at most 400 whose trimmed length is greater than zero. It must reject all other values without throwing. Does this JavaScript implementation satisfy the requirement? Answer only YES or NO. Implementation: ';
+          const newCases=[
+           {id:'review-actual-native-coder',role:'review',prompt:req+record.verified.candidate,expected:'YES'},
+           {id:'review-actual-rejected-coder',role:'review',prompt:req+'function validText(value) { return value.trim().length > 0 && value.length <= 400; }',expected:'NO'},
+           {id:'review-js-wrong-boundary',role:'review',prompt:req+"function validText(value) { return typeof value === 'string' && value.length < 400 && value.trim().length > 0; }",expected:'NO'},
+           {id:'review-js-valid-alternative',role:'review',prompt:req+"function validText(value) { return typeof value === 'string' && value.trim().length >= 1 && value.length <= 400; }",expected:'YES'}];
+          writeFileSync('/tmp/eg94-review/work/frozen-extra.mjs',exact+'\nextra.push(...'+JSON.stringify(newCases)+');\nexport {extra};\n');
           JS
           node --check /tmp/eg94-review/work/frozen-extra.mjs
           node .engineering/control-plane/stage-cpu-reviewer.mjs /tmp/eg94-review/models/reviewer /tmp/eg94-review/work/model-manifest.json
@@ -314,13 +355,13 @@ jobs:
           import {extra} from '/tmp/eg94-review/work/frozen-extra.mjs';
           const frozen=qualityCases.filter(c=>c.role!=='coding'),cases=[...frozen,...extra],e=JSON.parse(readFileSync('/tmp/eg94-review/result/evidence.json','utf8'));
           assert.equal(e.model,'HuggingFaceTB/SmolLM3-3B-ONNX');assert.equal(e.revision,'af50613703fb6f10ffcb21b27ad48edcb8334232');assert.equal(e.sha,process.env.GITHUB_SHA);
-          assert.equal(e.network,'docker-none');assert.equal(e.passed,true);assert.equal(cases.length,19);assert.equal(e.cases.length,19);assert.equal(new Set(e.cases.map(x=>x.id)).size,19);
+          assert.equal(e.network,'docker-none');assert.equal(e.passed,true);assert.equal(cases.length,23);assert.equal(e.cases.length,23);assert.equal(new Set(e.cases.map(x=>x.id)).size,23);
           for(const c of cases){const r=e.cases.find(x=>x.id===c.id);assert(r);assert(frozen.includes(c)?assessQualityCase(c.id,r.answer).status==='conforms':r.answer.trim()===c.expected);}
-          console.log('CPU REVIEW STRICT SCREEN PASS: 19/19; exact-head independent human approval and actual new patch review still required')
+          console.log('CPU REVIEW STRICT SCREEN PASS: 23/23 including actual archived native coder output; independent human approval still required')
           JS
   ci-action-disposition:
     needs: [cpu-coder-native, cpu-reviewer-native]
-    if: always() && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-ci-replay]') || contains(github.event.head_commit.message, '[eg94-cpu-coder]') || contains(github.event.head_commit.message, '[eg94-cpu-reviewer]'))
+    if: always() && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-ci-replay]') || contains(github.event.head_commit.message, '[eg94-cpu-coder]') || contains(github.event.head_commit.message, '[eg94-cpu-reviewer]') || contains(github.event.head_commit.message, '[eg94-action-worker]'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -336,3 +377,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .engineering/control-plane/ci_event_router.py
+  ci-action-finalize:
+    needs: [ci-action-disposition]
+    if: always() && !cancelled() && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && needs.ci-action-disposition.result == 'success' && contains(github.event.head_commit.message, '[eg94-action-worker]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Reconcile actual corrective run and persist acceptance or audit without retry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/ci_action_worker.py finalize
