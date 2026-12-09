@@ -23,7 +23,7 @@ function runWorker(c,payload,signal,progress){
 }
 export function mountSpecialists({begin,complete,fail}){
  const group=document.createElement('section');group.setAttribute('aria-label','Isolated multimodal evaluation');
- const title=document.createElement('p');title.textContent='QA-only local image and speech evaluation — not production-approved or redistribution-approved. Close installers before evaluation. Online shell required; no hosted inference.';
+ const title=document.createElement('p');title.textContent='QA-only local image and speech evaluation — not production-approved or redistribution-approved. Close installers before evaluation. Verified installed shell required; no hosted inference.';
  const task=document.createElement('select');task.id='unified-media-task';task.setAttribute('aria-label','Evaluation task');
  for(const c of candidates){task.add(new Option(c.label,c.task));const a=document.createElement('a');a.href=c.scope;a.target='_blank';a.rel='noopener';a.textContent='Install '+c.label+' (browser storage download)';group.append(a,document.createTextNode(' '));}
  const file=document.createElement('input');file.id='unified-media-file';file.type='file';file.setAttribute('aria-label','Local evaluation attachment');
@@ -41,7 +41,7 @@ export function mountSpecialists({begin,complete,fail}){
   run.disabled=task.disabled=file.disabled=true;cancel.disabled=false;status.dataset.state='running';status.textContent='Checking local evaluation prerequisites…';
   const deadline=setTimeout(()=>active.abort(Error('Evaluation time budget exceeded.')),240000);
   try{
-   if(!c||c.manifest.productionApproved!==false||c.manifest.redistributionApproved!==false||navigator.onLine===false)throw Error('Isolated online evaluation only.');
+   if(!c||c.manifest.productionApproved!==false||c.manifest.redistributionApproved!==false)throw Error('Isolated evaluation only.');
    // Cross-tab lease integration is not complete; isolated QA uses the common
    // origin-wide exclusive lock while a worker is active. No lock fallback.
    if(typeof navigator.locks?.request!=='function')throw Error('Resource coordination unavailable.');

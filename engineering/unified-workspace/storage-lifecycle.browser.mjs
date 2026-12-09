@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import assert from 'node:assert/strict';
 const engine=process.env.LOCAL_QA_ENGINE,engines={chromium,webkit,firefox};
 assert(Object.hasOwn(engines,engine));
-const workerSource="self.onmessage=async({data:{name,key}})=>{try{const names=await caches.keys();const c=await caches.open(name),r=await c.match(key);self.postMessage({names,keys:(await c.keys()).map(x=>x.url),value:r?await r.text():null,origin:self.location.origin});}catch(e){self.postMessage({error:String(e)});}};";
+const workerSource="self.onmessage=async({data:{name,key}})=>{try{const names=await caches.keys();if(!names.includes(name)){self.postMessage({names,keys:[],value:null,origin:self.location.origin});return;}const c=await caches.open(name),r=await c.match(key);self.postMessage({names,keys:(await c.keys()).map(x=>x.url),value:r?await r.text():null,origin:self.location.origin});}catch(e){self.postMessage({error:String(e)});}};";
 const server=createServer((req,res)=>{const p=new URL(req.url,'http://localhost').pathname;if(req.method!=='GET'){res.writeHead(403).end();return;}
  if(p==='/worker.js'){res.writeHead(200,{'Content-Type':'text/javascript','Cache-Control':'no-store'}).end(workerSource);return;}
  if(p==='/sw.js'){res.writeHead(200,{'Content-Type':'text/javascript','Cache-Control':'no-store'}).end("self.addEventListener('install',e=>e.waitUntil(self.skipWaiting()));self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));");return;}

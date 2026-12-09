@@ -45,6 +45,11 @@ jobs:
           ref: c410e593e9e4257d90613b3733286e70fe9b72f3
           path: qualified-model-source
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 0a954c03512ff140368130615a8f41e5c8ef205e
+          path: verified-resource-source
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -61,7 +66,11 @@ jobs:
           node scripts/build-smolvlm-vision-candidate.mjs
           node scripts/build-whisper-transcription-candidate.mjs
           node scripts/stage-private-dual-preview.mjs
+          test "$(git -C verified-resource-source rev-parse HEAD)" = "0a954c03512ff140368130615a8f41e5c8ef205e"
           node scripts/stage-unified-multimodal-preview.mjs
+          node --check private-dual-preview/local-vision/lab.mjs
+          node --check private-dual-preview/local-speech/lab.mjs
+          node --check private-dual-preview/private-dual-offline-sw.js
       - name: Run real image and speech inference through the same workspace
         env:
           HOME: /root
