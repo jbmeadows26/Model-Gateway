@@ -411,3 +411,60 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .engineering/control-plane/queue_executor.py
+  independent-evidence-review:
+    needs: unit
+    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-evidence-review]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: d305f3eb82c25ecf7b94f36000d49e59e0c38302
+          path: reviewer-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: c410e593e9e4257d90613b3733286e70fe9b72f3
+          path: qualified-model-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 88e000707e664babe143e73d2d07ca1c15908d09
+          path: historical-baseline
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 584d0aabaf599454c3691322a4261878a3a4cc56
+          path: historical-repair
+          persist-credentials: false
+      - name: Observe actual baseline and repaired ledger behavior
+        run: python3 .engineering/control-plane/prepare_evidence_review.py historical-baseline historical-repair /tmp/eg94-review-cases.json
+      - name: Stage prior-qualified model shell and pinned NLI package
+        run: |
+          cd qualified-model-source
+          test "$(git rev-parse HEAD)" = c410e593e9e4257d90613b3733286e70fe9b72f3
+          GATEWAY_LOCAL_CANDIDATE=smollm2 node scripts/build-local-lab.mjs
+          mv .local-lab-build ../reviewer-source/acceptance-smollm2
+          cd ../reviewer-source
+          test "$(git rev-parse HEAD)" = d305f3eb82c25ecf7b94f36000d49e59e0c38302
+          npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+          node scripts/build-deberta-nli-candidate.mjs
+      - name: Native offline independent evidence review
+        env:
+          HOME: /root
+          LOCAL_QA_ENGINE: chromium
+          GATEWAY_TEST_SHA: ${{ github.sha }}
+        run: |
+          node .engineering/control-plane/stage-evidence-review.mjs reviewer-source/tests/deberta-private-nli.browser.mjs /tmp/eg94-review-cases.json
+          cd reviewer-source
+          node --check tests/deberta-private-nli.browser.mjs
+          node tests/deberta-private-nli.browser.mjs
+          node -e 'const r=require("./deberta-nli-evidence/chromium.json"); if (!r.passed || r.cases.length!==14 || !r.cases.every(x=>x.correct) || r.outbound.length) process.exit(1); console.log("INDEPENDENT EVIDENCE REVIEW PASS: 6/6 original; 8/8 engineering claims; raw code review not certified")'
