@@ -18,7 +18,11 @@ PROMPT = ("Fix the existing independent-review defect in /work/queue.py. "
           "GitHub usernames are case insensitive; surrounding whitespace must not "
           "allow an owner to review their own work. Preserve all other acceptance "
           "rules. Make the smallest code change using editing tools. Do not create "
-          "tests or any other files. Do not run shell commands. Stop after editing.")
+          "tests or any other files. Do not run shell commands. The complete original file "
+          "is provided below so you do not need discovery or read calls. Make one targeted "
+          "edit, then immediately return a short final answer. Do not re-read, run tests, "
+          "or use planning tools after editing: the trusted verifier runs separately. "
+          "There are at most six inference requests.")
 FLAGS = ["--rm","--network=none","--cap-drop=ALL","--security-opt=no-new-privileges",
          "--pids-limit=128","--memory=2g","--cpus=2","--read-only",
          "--tmpfs","/tmp:rw,nosuid,nodev,size=768m,mode=1777","--user","1000:1000"]
@@ -91,7 +95,7 @@ def main():
             else:
                 raise RuntimeError("free proxy startup timed out")
             agent = run("eg94-agent",[(work,"/work","rw"),(socketdir,"/proxy","ro")],
-                        ["sh","-c",'mkdir -p "$HOME"; node /opt/bridge.cjs & sleep 1; exec opencode run --model local/flint --format json "$1"',"pilot",PROMPT],env,300)
+                        ["sh","-c",'mkdir -p "$HOME"; node /opt/bridge.cjs & sleep 1; exec opencode run --model local/flint --format json "$1"',"pilot",PROMPT + "\n\nOriginal /work/queue.py (read-only context):\n" + original],env,300)
         finally:
             proxy.terminate()
             try:
