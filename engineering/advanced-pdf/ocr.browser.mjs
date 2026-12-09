@@ -78,6 +78,19 @@ try{
   const {pdfResourceEnvelope}=await import('./pdf-assets/device-pdf-resource.mjs');
   // One idle same-origin worker loaded before going offline; no inference during parser stage.
   let worker=new Worker(new URL('./worker.mjs',location.href),{type:'module'});
+  // Worker construction is not a readiness handshake. Firefox can otherwise
+  // start the ONNX dynamic module import after offline mode has been enabled.
+  try{
+   await new Promise((resolve,reject)=>{
+    const finish=error=>{clearTimeout(timer);worker.onmessage=null;worker.onerror=null;error?reject(error):resolve();};
+    const timer=setTimeout(()=>finish(Error('OCR runtime preload timeout')),30000);
+    worker.onerror=()=>finish(Error('OCR worker startup failed'));
+    worker.onmessage=({data})=>{
+     if(data?.type==='runtime-preloaded')finish();
+     else if(data?.type==='runtime-preload-failed')finish(Error('OCR runtime module preload failed'));
+    };
+   });
+  }catch(error){worker.terminate();worker=null;throw error;}
   // The existing installed shell verifies model hashes; new path consumes the same read-only cache.
   window.pdfOcr=async(pdf,pages)=>{
    const signal=new AbortController().signal;let seen=0;
@@ -86,7 +99,7 @@ try{
     const bitmap=await createImageBitmap(blob);let rgb,w,h;
     try{const scale=Math.min(1,512/Math.max(bitmap.width,bitmap.height));w=Math.round(bitmap.width*scale);h=Math.round(bitmap.height*scale);const c=document.createElement('canvas');c.width=w;c.height=h;const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);ctx.drawImage(bitmap,0,0,w,h);const rgba=ctx.getImageData(0,0,w,h).data;rgb=new Uint8Array(w*h*3);for(let i=0,j=0;i<rgba.length;i+=4){rgb[j++]=rgba[i];rgb[j++]=rgba[i+1];rgb[j++]=rgba[i+2];}c.width=c.height=0;}finally{bitmap.close();}
     const pixelSha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',rgb)),b=>b.toString(16).padStart(2,'0')).join('');
-    const raw=await new Promise((resolve,reject)=>{let result=null,settled=false;const fail=e=>{cleanup();reject(e);};const timer=setTimeout(()=>fail(Error('OCR timeout')),180000);const cancel=()=>fail(signal.reason||Error('cancelled'));function cleanup(){clearTimeout(timer);signal.removeEventListener('abort',cancel);worker.onmessage=null;worker.onerror=null;}signal.addEventListener('abort',cancel,{once:true});worker.onerror=()=>fail(Error('OCR worker failed'));worker.onmessage=({data})=>{if(data.type==='result')result=data.answer;else if(data.type==='settled'){settled=true;cleanup();if(typeof result==='string')resolve(result);else reject(Error('OCR failed'));}else if(data.type==='error'||data.type==='disposal-failed')fail(Error('OCR worker error'));};signal.throwIfAborted();worker.postMessage({prompt:'<OCR>',image:rgb,width:w,height:h},[rgb.buffer]);});
+    const raw=await new Promise((resolve,reject)=>{let result=null,settled=false;const fail=e=>{cleanup();reject(e);};const timer=setTimeout(()=>fail(Error('OCR timeout')),180000);const cancel=()=>fail(signal.reason||Error('cancelled'));function cleanup(){clearTimeout(timer);signal.removeEventListener('abort',cancel);worker.onmessage=null;worker.onerror=null;}signal.addEventListener('abort',cancel,{once:true});worker.onerror=()=>fail(Error('OCR worker failed'));worker.onmessage=({data})=>{if(data.type==='result')result=data.answer;else if(data.type==='settled'){settled=true;cleanup();if(typeof result==='string')resolve(result);else reject(Error('OCR failed'));}else if(data.type==='disposal-failed')fail(Error('OCR worker disposal failed'));else if(data.type==='error'){const message=typeof data.message==='string'?data.message:'';const code=/ONNX module preload failed/.test(message)?'onnx-module-preload':/Cached ONNX WASM missing/.test(message)?'cached-wasm-missing':/Unsupported runtime or prompt/.test(message)?'runtime-input-contract':/model|cache|local.file/i.test(message)?'local-model-runtime':'unclassified';fail(Error('OCR worker execution failed: '+code));}};signal.throwIfAborted();worker.postMessage({prompt:'<OCR>',image:rgb,width:w,height:h},[rgb.buffer]);});
     seen++;return {raw,model:OCR_MODEL,revision:OCR_REVISION,imageSha256:receipt.imageSha256,pixelSha256};
    };
    const result=await runPdfOcr(new Blob([pdf],{type:'application/pdf'}),{parser,pages,signal,withLease:withDeviceResourceLease,recognize,onDiagnostic:d=>{void window.recordPdfDiagnostic(d);},dispose:()=>{worker.terminate();worker=null;return true;}});
@@ -96,6 +109,7 @@ try{
  // Actual OCR offline. Parser assets are installed in the same-origin SW shell; cold worker
  // fetch may fail in some engines: preserve the failure, do not enable networking as fallback.
  evidence.parserCache=await page.evaluate(async()=>{const c=await caches.open('eg-local-shell-v1-florence-ocr');const names=['pdf.mjs','pdf.worker.mjs','ingest.mjs','ocr-pipeline.mjs'];const rows=[];for(const name of names){const url=new URL('./pdf-assets/'+name,location.href).href;const res=await c.match(url);let sha256=null;if(res){const data=await res.arrayBuffer();sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),v=>v.toString(16).padStart(2,'0')).join('');}rows.push({name,present:!!res,sha256});}return {controller:navigator.serviceWorker.controller?.scriptURL===new URL('./sw.js',location.href).href,rows};});
+ evidence.ocrRuntimePreloaded=true;
  privatePhase=true;await context.setOffline(true);
  evidence.offlineWorker=await page.evaluate(()=>window.loadVerifiedPdfWorker());
  assert.equal(evidence.offlineWorker.sha256,'8336aabf764cb08c818555a2fd2545e4fed10837146de927564875c93b3c4f83');

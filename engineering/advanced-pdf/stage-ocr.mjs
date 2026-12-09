@@ -13,6 +13,10 @@ await writeFile(root+'manifest.json',JSON.stringify(manifest,null,2));
 const path=root+'worker.mjs';let worker=await readFile(path,'utf8');const old='finally{await modelInstance?.dispose?.();running=false;}';
 assert(worker.includes(old),'pinned worker settlement anchor changed');
 worker=worker.replace(old,'finally{try{await modelInstance?.dispose?.();self.postMessage({type:"settled"});}catch{self.postMessage({type:"disposal-failed"});}running=false;}');
+// The base worker starts the ONNX module import asynchronously. Require the
+// import to settle before offline mode, without initializing WASM or a model.
+assert.equal(worker.split('const runtimeReady=import(runtimeModule).then(()=>true,()=>false);').length,2);
+worker += '\nvoid runtimeReady.then(ok=>self.postMessage({type:ok?"runtime-preloaded":"runtime-preload-failed"}));\n';
 await writeFile(path,worker);
 await mkdir('advanced-pdf-ocr-evidence',{recursive:true});
 const pkg=JSON.parse(await readFile('node_modules/pdfjs-dist/package.json','utf8'));assert.equal(pkg.version,'6.5.438');assert.equal(pkg.license,'Apache-2.0');
