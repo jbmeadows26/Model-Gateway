@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {assistantContinuation} from './cpu-output-adapter.mjs';
 import {env,pipeline} from '@huggingface/transformers';
 import {readFile,writeFile} from 'node:fs/promises';
 import {qualityCases,assessQualityCase} from './private-quality-fixtures.mjs';
@@ -12,9 +13,9 @@ let generator;
 try{
  generator=await pipeline('text-generation','reviewer',{dtype:'q4',device:'cpu',local_files_only:true});
  for(const c of cases){
-  const start=Date.now(),r=await generator([{role:'system',content:'/no_think'},{role:'user',content:c.prompt}],{max_new_tokens:48,do_sample:false,return_full_text:false});
-  assert(Array.isArray(r)&&r.length===1&&typeof r[0].generated_text==='string');
-  const answer=r[0].generated_text,verdict=frozen.includes(c)?assessQualityCase(c.id,answer):{status:answer.trim()===c.expected?'conforms':'nonconforming'};
+  const messages=[{role:'system',content:'/no_think'},{role:'user',content:c.prompt}];
+  const start=Date.now(),r=await generator(messages,{max_new_tokens:48,do_sample:false,return_full_text:false});
+  const answer=assistantContinuation(r,messages),verdict=frozen.includes(c)?assessQualityCase(c.id,answer):{status:answer.trim()===c.expected?'conforms':'nonconforming'};
   const row={id:c.id,answer,expected:c.expected,verdict,elapsedMs:Date.now()-start};evidence.cases.push(row);console.log('NATIVE CPU REVIEW:',JSON.stringify(row));
  }
  assert(evidence.cases.length===19&&evidence.cases.every(c=>c.verdict.status==='conforms'),'Frozen strict review controls failed');evidence.passed=true;
