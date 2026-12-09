@@ -393,3 +393,29 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .engineering/control-plane/ci_action_worker.py finalize
+  exception-inbox:
+    needs: [ci-action-finalize]
+    if: always() && !cancelled() && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && (needs.ci-action-finalize.result == 'success' || contains(github.event.head_commit.message, '[eg94-inbox-reconcile]'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: eg94-exception-inbox
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify sanitized inbox policy
+        run: cd .engineering/control-plane && python3 -m unittest test_exception_inbox -v
+      - name: Reconcile verified unresolved exceptions into issue 96
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/exception_inbox.py
+      - name: Prove repeated delivery is deduplicated
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/exception_inbox.py
