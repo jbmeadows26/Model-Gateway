@@ -3,6 +3,7 @@ import json
 import os
 import secrets
 import sys
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.error import HTTPError, URLError
@@ -61,6 +62,9 @@ def validate_result(result, nonce):
             "request_id": result["id"]}
 
 def request(path, key=None, payload=None):
+    if path == "/chat/completions":
+        if os.environ.get("EG94_BUDGET_DAY") != datetime.now(timezone.utc).date().isoformat():
+            raise Blocked("current UTC day reservation missing or expired")
     headers = {"Content-Type": "application/json"}
     if key:
         headers["Authorization"] = "Bearer " + key
