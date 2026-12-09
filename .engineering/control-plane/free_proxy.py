@@ -96,8 +96,14 @@ class Budget:
             self.evidence.append({"id":result["id"],"cost":0,
                                   "completion_tokens":result["usage"]["completion_tokens"]})
             return result
-        except Exception:
+        except Blocked as exc:
             self.blocked = True
+            # Blocked messages originate only in trusted local probe/validation code.
+            print("UPSTREAM BLOCK:", str(exc), flush=True)
+            raise Blocked("upstream qualification failed") from None
+        except Exception as exc:
+            self.blocked = True
+            print("UPSTREAM ERROR TYPE:", type(exc).__name__, flush=True)
             raise Blocked("upstream qualification failed") from None
 
 class Handler(BaseHTTPRequestHandler):
@@ -128,7 +134,8 @@ class Handler(BaseHTTPRequestHandler):
         except BudgetExhausted:
             self.record_denial("budget_exhausted")
             self.send(400, b'{"error":{"message":"free-only proxy blocked request"}}')
-        except Exception:
+        except Exception as exc:
+            print("PROXY REJECTION:", type(exc).__name__, flush=True)
             self.server.budget.blocked = True
             self.record_denial("failure")
             self.send(400, b'{"error":{"message":"free-only proxy blocked request"}}')
