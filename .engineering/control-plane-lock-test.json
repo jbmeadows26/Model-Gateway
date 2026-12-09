@@ -1,14 +1,20 @@
 {
+  "lease": {
+    "expires": 1796789286,
+    "head": "275bf14fd3af977749a9bac7a4cf66e266d1e9c7",
+    "nonce": "27a2dfd9ae3b0381cb406ae907b18996",
+    "owner": "qualification-writer-a",
+    "task": "EG94-lock-qualification"
+  },
+  "revision": 1,
   "schema": 1,
-  "revision": 0,
   "tasks": [
     {
+      "attempts": 1,
+      "dependencies": [],
       "id": "EG94-lock-qualification",
       "priority": 0,
-      "state": "ready",
-      "dependencies": [],
-      "attempts": 0
+      "state": "running"
     }
-  ],
-  "lease": null
+  ]
 }
