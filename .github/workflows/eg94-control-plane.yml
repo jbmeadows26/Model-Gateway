@@ -269,3 +269,43 @@ jobs:
           docker run --rm -v "$PWD/.engineering/control-plane/apt-packages.lock:/opt/apt-packages.lock:ro" -v "$PWD/.engineering/control-plane/archive-lock.sh:/opt/archive-lock.sh:ro" node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb sh /opt/archive-lock.sh > /tmp/eg94-deb-hashes
           echo "ARCHIVE_LOCK_BASE64: $(base64 -w0 /tmp/eg94-deb-hashes)"
           test "$(wc -l < /tmp/eg94-deb-hashes)" -eq 41
+  route-discovery:
+    needs: unit
+    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-discovery]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: engineering-automation
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Read dedicated key and free route metadata; no inference
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.EG94_OPENROUTER_API_KEY }}
+        run: |
+          cd .engineering/control-plane
+          python3 - <<'PY'
+          import json,os
+          from probe import MODEL,request,zero,Blocked
+          key=os.environ.pop("OPENROUTER_API_KEY")
+          k=request("/key",key)["data"]
+          if not zero(k.get("limit")) or not zero(k.get("limit_remaining")):
+              raise SystemExit("BLOCKED: dedicated key zero-dollar limit not verified")
+          print("KEY_LIMIT:",json.dumps({"limit":k.get("limit"),"limit_remaining":k.get("limit_remaining"),"usage":k.get("usage"),"usage_daily":k.get("usage_daily"),"is_free_tier":k.get("is_free_tier")}))
+          models=request("/models",key)["data"]
+          free=[]
+          for m in models:
+              pricing=m.get("pricing",{})
+              if (str(m.get("id","")).endswith(":free") and all(x in pricing for x in ("prompt","completion")) and all(zero(v) for v in pricing.values()) and "tools" in m.get("supported_parameters",[])):
+                  free.append({"id":m["id"],"context_length":m.get("context_length")})
+          print("FREE_TOOL_MODELS:",json.dumps(free[:100]))
+          try:
+              data=request("/models/"+MODEL+"/endpoints",key)["data"]
+              endpoints=data.get("endpoints",[])
+              print("FLINT_ENDPOINTS:",json.dumps({"count":len(endpoints),"zero_priced":sum(bool(e.get("pricing")) and all(zero(v) for v in e["pricing"].values()) for e in endpoints)}))
+          except Blocked as e:
+              print("FLINT_ENDPOINT_DISCOVERY:",str(e))
+          print("INFERENCE_REQUESTS: 0")
+          PY
