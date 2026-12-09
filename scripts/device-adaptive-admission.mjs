@@ -2,7 +2,7 @@
 function bytes(n){return Number.isSafeInteger(n)&&n>=0;}
 function sum(values){let total=0;for(const n of values){if(!bytes(n)||!bytes(total+n))return null;total+=n;}return total;}
 function budget(n){return bytes(n)?n:null;}
-export function createAdmissionController({memoryBudgetBytes=null,storage=null,reportedMemoryGiB=null,parallelConsent=false,backends=[]}={}){
+export function createAdmissionController({memoryBudgetBytes=null,storage=null,reportedMemoryGiB=null,parallelConsent=false,backends=[],reviewedSequentialEvaluation=null}={}){
  const jobs=new Map();
  const memory=budget(memoryBudgetBytes);
  const invalidBudget=memoryBudgetBytes!==null&&memory===null;
@@ -16,6 +16,15 @@ export function createAdmissionController({memoryBudgetBytes=null,storage=null,r
   if(!allowed.has(request.backend)||!['wasm','webgpu'].includes(request.backend))return deny('BACKEND_UNAVAILABLE','Select a verified available execution backend.');
   if(request.artifactState!=='verified'&&request.artifactState!=='needs-install')return deny('ARTIFACT_UNVERIFIED','Verify or reinstall pinned model artifacts before execution.');
   if(typeof request.modelRevision!=='string'||!request.modelRevision.trim()||typeof request.quantization!=='string'||!request.quantization.trim())return deny('MODEL_IDENTITY_UNKNOWN','Provide exact reviewed model revision and quantization.');
+  // Exact QA-only prior native sequential route; unknown RAM/peak/token count is
+  // explicitly unknown, never a fabricated estimate or a general capability grant.
+  if(request.unknownMemoryEvaluation===true){
+   const p=reviewedSequentialEvaluation;
+   if(memory!==null||!p||p.evaluationOnly!==true||p.priorNativeRun!==48008875923||p.modelRevision!=='12fd25f77366fa6b3b4b768ec3050bf629380bac'||p.runtime!=='3.8.1'||p.quantization!=='q8'||p.backend!=='wasm'||request.artifactState!=='verified'||!/^([a-f0-9]{64})$/.test(p.manifestDigest)||request.manifestDigest!==p.manifestDigest||request.modelRevision!==p.modelRevision||request.runtime!==p.runtime||request.quantization!==p.quantization||request.backend!==p.backend||!bytes(p.artifactBytes)||p.artifactBytes===0||request.artifactBytes!==p.artifactBytes||!bytes(request.inputBytes)||request.inputBytes<1||request.inputBytes>2000||request.outputTokens!==48)return deny('RESOURCE_PROFILE_UNKNOWN','No exact reviewed sequential evaluation route.');
+   if(jobs.size)return deny('QUEUE_REQUIRED','Wait for active runtime disposal.','queue');
+   const token=Object.freeze({id:request.id});jobs.set(request.id,{token,modelRevision:request.modelRevision,memoryBytes:null,storageBytes:0});
+   return {admitted:true,token,memoryBytes:null,storageBytes:0,mode:'sequential',memoryBasis:'unknown-prior-native-evaluation-only'};
+  }
   if(!bytes(request.artifactBytes)||request.artifactBytes===0||!bytes(request.contextTokens)||!bytes(request.inputTokens)||!bytes(request.maxContextTokens)||!bytes(request.outputTokens)||request.outputTokens===0||request.contextTokens<request.inputTokens||sum([request.contextTokens,request.outputTokens])===null||request.contextTokens+request.outputTokens>request.maxContextTokens)return deny('INVALID_CONTEXT_OR_ARTIFACT','Reduce context/input/output or supply reviewed artifact sizes and limits.');
   const estimated=sum([request.runtimeBytes,request.gpuBytes,request.contextBytes,request.inputBytes,request.initializationBytes,request.temporaryBytes]);
   if(estimated===null||estimated===0||request.profileReviewed!==true)return deny('RESOURCE_PROFILE_UNKNOWN','Use a reviewed model-specific resource estimate.');

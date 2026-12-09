@@ -2,14 +2,14 @@ import {runReservedRuntime} from './device-resource-lifecycle.mjs';
 // Dedicated, trusted same-origin worker factory; no arbitrary URL or user-supplied code.
 // No nested persistent workers or external side effects. Terminate on every terminal path.
 // Termination requests stop JS execution; browser APIs do not measure reclaimed RAM.
-export async function runReservedWorker({controller,request,locks,signal,timeoutMs,createWorker,payload,transfer=[],validateResult,onProgress=()=>{},settleStorage=()=>true}={}){
+export async function runReservedWorker({controller,request,locks,signal,timeoutMs,prepare,createWorker,payload,transfer=[],validateResult,onProgress=()=>{},settleStorage=()=>true}={}){
  if([createWorker,validateResult,onProgress,settleStorage].some(f=>typeof f!=='function'))throw TypeError('Trusted worker adapter required.');
  let worker=null,terminationFailed=false;
  function terminate(){
   if(!worker)return true;
   try{worker.terminate();worker=null;return true;}catch{terminationFailed=true;return false;}
  }
- return runReservedRuntime({controller,request,locks,signal,timeoutMs,execute:active=>new Promise((resolve,reject)=>{
+ return runReservedRuntime({controller,request,locks,signal,timeoutMs,prepare,execute:active=>new Promise((resolve,reject)=>{
   let done=false;
   const finish=(error,value)=>{
    if(done)return;done=true;active.removeEventListener('abort',cancel);

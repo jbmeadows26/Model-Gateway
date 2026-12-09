@@ -1,8 +1,8 @@
 import {withDeviceResourceLease} from './device-resource-lease.mjs';
 // Adapter for trusted runtime owners. No inference, fallback or artifact mutation here.
 // Runtime work must settle on abort; disposal must independently confirm termination.
-export async function runReservedRuntime({controller,request,locks,signal,timeoutMs,execute,dispose}={}){
- if(!controller||typeof controller.reserve!=='function'||typeof controller.releaseAfterDisposal!=='function'||typeof execute!=='function'||typeof dispose!=='function')throw new TypeError('Trusted runtime adapter required.');
+export async function runReservedRuntime({controller,request,locks,signal,timeoutMs,execute,dispose,prepare=()=>{}}={}){
+ if(!controller||typeof controller.reserve!=='function'||typeof controller.releaseAfterDisposal!=='function'||typeof execute!=='function'||typeof dispose!=='function'||typeof prepare!=='function')throw new TypeError('Trusted runtime adapter required.');
  if(!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>2147483647)throw new RangeError('Invalid runtime deadline.');
  const abort=new AbortController();
  const forward=()=>abort.abort(signal.reason);
@@ -14,6 +14,7 @@ export async function runReservedRuntime({controller,request,locks,signal,timeou
    active.throwIfAborted();
    reservation=controller.reserve(request);
    if(!reservation.admitted){const e=new Error(reservation.reason);e.code=reservation.code;throw e;}
+   await prepare(active,reservation);active.throwIfAborted();
    return await execute(active);
   },dispose:async()=>{
    if(!reservation?.admitted)return true;
