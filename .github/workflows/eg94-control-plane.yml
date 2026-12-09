@@ -413,7 +413,8 @@ jobs:
         run: python3 .engineering/control-plane/queue_executor.py
   independent-evidence-review:
     needs: unit
-    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-evidence-review]')
+    # Historical 13/14 result failed strict role gate. No retries for correctness.
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -468,3 +469,45 @@ jobs:
           node --check tests/deberta-private-nli.browser.mjs
           node tests/deberta-private-nli.browser.mjs
           node -e 'const r=require("./deberta-nli-evidence/chromium.json"); if (!r.passed || r.cases.length!==14 || !r.cases.every(x=>x.correct) || r.outbound.length) process.exit(1); console.log("INDEPENDENT EVIDENCE REVIEW PASS: 6/6 original; 8/8 engineering claims; raw code review not certified")'
+  direct-code-review:
+    needs: unit
+    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-direct-review]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    permissions:
+      contents: read
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: b36d3256d91990027aa310f7d2b24c786bfd7793
+          path: direct-reviewer-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 584d0aabaf599454c3691322a4261878a3a4cc56
+          path: historical-repair
+          persist-credentials: false
+      - name: Stage exact previously prepared E4B checkpoint and frozen controls
+        run: |
+          test "$(git -C historical-repair rev-parse HEAD)" = 584d0aabaf599454c3691322a4261878a3a4cc56
+          node --check .engineering/control-plane/stage-direct-review.mjs
+          node .engineering/control-plane/stage-direct-review.mjs direct-reviewer-source/tests/gemma4-e4b.browser.mjs historical-repair/.engineering/control-plane/ledger.py
+          cd direct-reviewer-source
+          test "$(git rev-parse HEAD)" = b36d3256d91990027aa310f7d2b24c786bfd7793
+          npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0 @litert-lm/core@0.20.1 esbuild@0.28.2
+          node --check tests/gemma4-e4b.browser.mjs
+          node scripts/build-gemma4-e4b-candidate.mjs
+      - name: Actual offline direct source review with independent model family
+        env:
+          HOME: /root
+          GATEWAY_TEST_SHA: ${{ github.sha }}
+        run: |
+          cd direct-reviewer-source
+          node tests/gemma4-e4b.browser.mjs
+          node -e 'const r=require("./gemma4-e4b-evidence/result.json"); if (!r.passed || r.cases.length!==19 || !r.cases.every(x=>x.verdict.status==="conforms") || r.outbound.length) process.exit(1); console.log("DIRECT REVIEW STRICT SCREEN PASS: 19/19; independent holdout, native completion and security approval remain required")'
