@@ -26,7 +26,7 @@ class Conflict(RuntimeError):
     pass
 
 def validate(s):
-    if "lease" not in s:
+    if not isinstance(s,dict) or "lease" not in s:
         raise ValueError("missing lease field")
     if s.get("schema") != 1 or type(s.get("revision")) is not int or s["revision"] < 0:
         raise ValueError("invalid ledger schema")
@@ -34,7 +34,7 @@ def validate(s):
         raise ValueError("invalid task list")
     by_id = {}
     for t in s["tasks"]:
-        if (not isinstance(t.get("id"), str) or not t["id"] or t["id"] in by_id
+        if (not isinstance(t,dict) or not isinstance(t.get("id"), str) or not t["id"] or t["id"] in by_id
                 or type(t.get("priority")) is not int
                 or type(t.get("attempts")) is not int or not 0 <= t["attempts"] <= MAX_ATTEMPTS
                 or t.get("state") not in {"ready","running","audit","verified"}
@@ -42,8 +42,22 @@ def validate(s):
             raise ValueError("invalid task")
         by_id[t["id"]] = t
     for t in by_id.values():
-        if any(d not in by_id or d == t["id"] for d in t["dependencies"]):
+        if any(not isinstance(d,str) or d not in by_id or d == t["id"] for d in t["dependencies"]) or len(set(t["dependencies"])) != len(t["dependencies"]):
             raise ValueError("invalid dependency")
+    # Reject multi-node dependency cycles before they can silently deadlock the queue.
+    visiting,done=set(),set()
+    def visit(key):
+        if key in visiting:
+            raise ValueError("cyclic task dependencies")
+        if key in done:
+            return
+        visiting.add(key)
+        for dependency in by_id[key]["dependencies"]:
+            visit(dependency)
+        visiting.remove(key)
+        done.add(key)
+    for key in by_id:
+        visit(key)
     running = [t["id"] for t in by_id.values() if t["state"] == "running"]
     lease = s.get("lease")
     if lease is None:
