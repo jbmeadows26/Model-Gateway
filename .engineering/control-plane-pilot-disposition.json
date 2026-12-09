@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 6,
+  "revision": 7,
   "task": "EG94-ledger-missing-lease",
   "outcome": {
     "run": 48230909327,
@@ -104,14 +104,21 @@
       "automaticRetry": false,
       "promotion": false,
       "actionRequired": "engineering",
-      "status": "awaiting_engineering_audit",
+      "status": "corrective_run_reserved",
       "action": {
-        "kind": "corrective_run_completed",
-        "job": 148109597956,
-        "conclusion": "failure",
-        "decision": "audit_native_execution_or_quality",
-        "automaticRetry": false
-      }
+        "kind": "smollm3-native-filesystem-path-repair",
+        "run": 48247982545,
+        "head": "7eccb99b5ff572ba5b8298bdc98a14d844ca7a56"
+      },
+      "priorActions": [
+        {
+          "kind": "corrective_run_completed",
+          "job": 148109597956,
+          "conclusion": "failure",
+          "decision": "audit_native_execution_or_quality",
+          "automaticRetry": false
+        }
+      ]
     }
   ],
   "ciRemediation": {
@@ -128,5 +135,17 @@
     "job": 148109597956,
     "conclusion": "failure",
     "decision": "audit_native_execution_or_quality"
+  },
+  "ciRuntimeRemediation": {
+    "action": "smollm3-native-filesystem-path-repair",
+    "sourceJob": 148109597956,
+    "sourceRun": 48247479297,
+    "run": 48247982545,
+    "head": "7eccb99b5ff572ba5b8298bdc98a14d844ca7a56",
+    "attempt": 1,
+    "state": "reserved",
+    "maxCorrectiveRuns": 1,
+    "qualityRetry": false,
+    "productionApproved": false
   }
 }
