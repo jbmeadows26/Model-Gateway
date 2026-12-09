@@ -10,7 +10,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   qwen3-real-assignment:
-    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-parallel]')
+    # Prior real coding assignment failed; preserve evidence, no correctness retries.
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     container:
@@ -61,7 +62,8 @@ jobs:
       - name: Check native generated patch against real baseline and unchanged admission checks
         run: node .engineering/control-plane/qwen3-engineering.mjs verify actual-defect-source/.engineering/control-plane/stage-evidence-review.mjs coder-source/qwen3-coding-evidence/chromium.json
   browser-dependency-lock:
-    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-parallel]')
+    # Archived lock generated in run 48239181064; no repeated resolution.
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     container:
@@ -103,3 +105,39 @@ jobs:
           reviews=api.request("GET","https://api.github.com/repos/"+REPO+"/pulls/95/reviews?per_page=100")
           print("REVIEW_RECORD_COUNT:",len(reviews))
           PY
+  locked-browser-install:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-audit-fix]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify immutable dependency inputs and install without package scripts
+        run: |
+          cd .engineering/control-plane/browser-tools
+          node -e 'const p=require("./package-lock.json"); if(p.lockfileVersion!==3 || Object.keys(p.packages).length!==32) process.exit(1); for(const [k,v] of Object.entries(p.packages)){if(k && (!v.resolved?.startsWith("https://registry.npmjs.org/") || !/^sha512-/.test(v.integrity||""))) throw Error("unlocked package "+k)}'
+          sha256sum package-lock.json > /tmp/browser-lock.sha
+          npm ci --ignore-scripts --no-audit --no-fund
+          sha256sum -c /tmp/browser-lock.sha
+      - name: Verify installed browser and exact bundler without network or tokens
+        run: |
+          cd .engineering/control-plane/browser-tools
+          node -e 'const a=require("playwright/package.json"),b=require("@litert-lm/core/package.json"),c=require("esbuild/package.json"); if(a.version!=="1.64.0"||b.version!=="0.20.1"||c.version!=="0.28.2") process.exit(1)'
+          node -e 'const {chromium}=require("playwright"); (async()=>{const b=await chromium.launch();try{const ctx=await b.newContext({offline:true});const p=await ctx.newPage();await p.setContent("<p>lock verified</p>");if(await p.locator("p").innerText()!=="lock verified")throw Error("browser smoke failed");}finally{await b.close();}})().catch(e=>{console.error(e);process.exit(1)})'
+          node -e 'const e=require("esbuild"); if(!e.transformSync("const x=1").code) process.exit(1)'
+          echo "LOCKED BROWSER TOOLCHAIN PASS"
+  admission-regression:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-audit-fix]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify real evidence stager repair
+        run: node --test .engineering/control-plane/stage-evidence-review.test.mjs
