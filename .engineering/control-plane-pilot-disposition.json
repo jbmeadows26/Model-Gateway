@@ -1,6 +1,15 @@
 {
   "schema": 1,
-  "revision": 0,
+  "revision": 1,
   "task": "EG94-ledger-missing-lease",
-  "outcome": null
+  "outcome": {
+    "run": 48230909327,
+    "attempt": 1,
+    "head": "88e000707e664babe143e73d2d07ca1c15908d09",
+    "job": 148054347817,
+    "conclusion": "failure",
+    "decision": "audit_acceptance_failure",
+    "verified": false,
+    "automatic_retry": false
+  }
 }
