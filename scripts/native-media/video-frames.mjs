@@ -11,7 +11,7 @@ export function validateTimestamps(timestamps,duration){
 function wait(video,event,signal,begin){
  return new Promise((resolve,reject)=>{
   const finish=error=>{clearTimeout(timer);video.removeEventListener(event,ok);video.removeEventListener('error',bad);signal.removeEventListener('abort',abort);error?reject(error):resolve();};
-  const ok=()=>finish(),bad=()=>finish(Error('Local video decode failed')),abort=()=>finish(signal.reason??new DOMException('Cancelled','AbortError'));
+  const ok=()=>finish(),bad=()=>finish(Error('Local video decode failed: media error '+(video.error?.code??'unknown')+'; readyState '+video.readyState)),abort=()=>finish(signal.reason??new DOMException('Cancelled','AbortError'));
   const timer=setTimeout(()=>finish(Error('Local video decode timed out')),5000);
   video.addEventListener(event,ok,{once:true});video.addEventListener('error',bad,{once:true});signal.addEventListener('abort',abort,{once:true});
   if(signal.aborted){abort();return;}
@@ -24,7 +24,7 @@ export async function selectedVideoFrames(file,{consent,signal,timestamps,consum
  signal.throwIfAborted();
  if(!(file instanceof env.Blob)||!allowed.includes(file.type)||file.size<32||file.size>videoLimits.bytes)throw Error('Unsupported local video file or byte limit');
  const video=env.document.createElement('video'),canvas=env.document.createElement('canvas');
- video.preload='metadata';video.muted=true;video.playsInline=true;
+ video.preload='auto';video.muted=true;video.playsInline=true;
  const combined=AbortSignal.any([signal,AbortSignal.timeout(videoLimits.deadlineMs)]);
  const url=env.URL.createObjectURL(file);
  try{
@@ -32,6 +32,14 @@ export async function selectedVideoFrames(file,{consent,signal,timestamps,consum
   await wait(video,'loadedmetadata',combined,()=>{video.src=url;video.load();});
   const times=validateTimestamps(timestamps,video.duration),width=video.videoWidth,height=video.videoHeight;
   if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<1||height<1||width>videoLimits.sourceSide||height>videoLimits.sourceSide||width*height>videoLimits.sourcePixels)throw Error('Video source dimensions outside bounds');
+  if(video.readyState<2)await wait(video,'loadeddata',combined,()=>{});
+  // Initial currentTime=0 does not prove a decoded frame was presented.
+  // Force a genuine seek cycle before requesting the exact first frame.
+  // Do not substitute a later timestamp or inspect pixels to decide when to stop.
+  if(times[0]===0){
+   await wait(video,'seeked',combined,()=>{video.currentTime=Math.min(.2,video.duration/2);});
+   await wait(video,'seeked',combined,()=>{video.currentTime=0;});
+  }
   const scale=Math.min(1,videoLimits.outputSide/Math.max(width,height));
   canvas.width=Math.max(1,Math.round(width*scale));canvas.height=Math.max(1,Math.round(height*scale));
   const context=canvas.getContext('2d',{alpha:false});if(!context)throw Error('Canvas unavailable');
@@ -40,6 +48,15 @@ export async function selectedVideoFrames(file,{consent,signal,timestamps,consum
    combined.throwIfAborted();
    if(Math.abs(video.currentTime-requestedTime)>0.0001||video.seeking)await wait(video,'seeked',combined,()=>{video.currentTime=requestedTime;});
    if(video.readyState<2)await wait(video,'loadeddata',combined,()=>{video.preload='auto';});
+   // A seeked event can precede compositor presentation in Chromium.
+   // Yield two animation frames, with a bounded deadline and cancellation.
+   await new Promise((resolve,reject)=>{
+    let id;const done=error=>{clearTimeout(timer);if(id!==undefined)env.cancelAnimationFrame(id);combined.removeEventListener('abort',abort);error?reject(error):resolve();};
+    const abort=()=>done(combined.reason);
+    const timer=setTimeout(()=>done(Error('Frame presentation timed out')),2000);
+    combined.addEventListener('abort',abort,{once:true});if(combined.aborted){abort();return;}
+    id=env.requestAnimationFrame(()=>{id=env.requestAnimationFrame(()=>done());});
+   });
    combined.throwIfAborted();
    if(video.readyState<2||video.seeking)throw Error('Frame unavailable');
    context.drawImage(video,0,0,canvas.width,canvas.height);

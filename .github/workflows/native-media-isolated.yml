@@ -2,7 +2,7 @@ name: Native media isolated regression
 on:
   push:
     branches: [engineering/native-voice-video-frames]
-    paths: ['scripts/native-media/**','tests/native-media/**','.github/workflows/native-media-isolated.yml']
+    paths: ['scripts/native-media/**','!scripts/native-media/video-frames.mjs','tests/native-media/**']
   workflow_dispatch:
 permissions:
   contents: read

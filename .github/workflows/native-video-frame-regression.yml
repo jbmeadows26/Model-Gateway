@@ -2,7 +2,7 @@ name: Selected native video frame regression
 on:
   push:
     branches: [engineering/native-voice-video-frames]
-    paths: ['tests/native-video-frames.browser.mjs','.github/workflows/native-video-frame-regression.yml']
+    paths: ['scripts/native-media/video-frames.mjs','tests/native-video-frames.browser.mjs','.github/workflows/native-video-frame-regression.yml']
 permissions:
   contents: read
 concurrency:
@@ -26,6 +26,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Inexpensive syntax and admission preflight
+        run: |
+          node --check scripts/native-media/video-frames.mjs
+          node --check tests/native-video-frames.browser.mjs
+          node --test tests/native-media/lifecycle.test.mjs
       - run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
       - name: Native offline selected video frame and cleanup checks
         env:
