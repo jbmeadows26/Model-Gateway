@@ -6,7 +6,9 @@ import {qualityCases,assessQualityCase} from './private-quality-fixtures.mjs';
 import {extra} from './frozen-extra.mjs';
 const manifest=JSON.parse(await readFile('/model-manifest.json','utf8'));
 assert.equal(manifest.model,'HuggingFaceTB/SmolLM3-3B-ONNX');assert.equal(manifest.revision,'af50613703fb6f10ffcb21b27ad48edcb8334232');assert.equal(manifest.license,'Apache-2.0');
-env.allowRemoteModels=false;env.allowLocalModels=true;env.localModelPath='/models/';env.useFSCache=false;env.useBrowserCache=false;
+// Transformers.js 3.8.1 getSession uses filesystem paths in Node when useFSCache is true.
+// Keep all weights on their verified read-only mount, with no remote fallback.
+env.allowRemoteModels=false;env.allowLocalModels=true;env.localModelPath='/models/';env.useFSCache=true;env.cacheDir='/tmp/eg94-transformers-cache';env.useBrowserCache=false;
 const frozen=qualityCases.filter(c=>c.role!=='coding'),cases=[...frozen,...extra];assert.equal(cases.length,23);assert.equal(new Set(cases.map(c=>c.id)).size,23);
 const evidence={scope:'isolated-cpu-smollm3-review',model:manifest.model,revision:manifest.revision,runtime:'Transformers.js 3.8.1 CPU',network:'docker-none',sha:process.env.GITHUB_SHA,outbound:[],cases:[],passed:false,independentHumanApproval:false,nativeNaturalCompletionVerified:false,productionApproved:false};
 let generator;
