@@ -319,7 +319,7 @@ jobs:
     permissions:
       contents: read
     container:
-      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
       options: --ipc=host
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -471,7 +471,8 @@ jobs:
           node -e 'const r=require("./deberta-nli-evidence/chromium.json"); if (!r.passed || r.cases.length!==14 || !r.cases.every(x=>x.correct) || r.outbound.length) process.exit(1); console.log("INDEPENDENT EVIDENCE REVIEW PASS: 6/6 original; 8/8 engineering claims; raw code review not certified")'
   direct-code-review:
     needs: unit
-    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-direct-review]')
+    # Prior E4B software-GPU screening timed out; no automatic repeats.
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     permissions:
