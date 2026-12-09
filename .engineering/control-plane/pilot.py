@@ -94,7 +94,7 @@ def main():
         evidence = root/"evidence.jsonl"
         sock = socketdir/"inference.sock"
         proxy = subprocess.Popen([sys.executable,str(HERE/"free_proxy.py"),str(sock),str(evidence)],
-                                 env=env|{"OPENROUTER_API_KEY":key},
+                                 env=env|{"OPENROUTER_API_KEY":key,"EG94_BUDGET_DAY":os.environ.get("EG94_BUDGET_DAY","")},
                                  stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         del key
         try:
