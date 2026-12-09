@@ -17,6 +17,9 @@ LICENSE_JOB=148106132500
 LICENSE_RUN=(48246483894,"0fb2fb580bcd7194c691541733df3a48cdb4743b",1)
 CANDIDATE="011ba56ee73a3fbfedb1c9a99c35c21cf97a5ef40ce4bdbb109bbeabd57c0b7d"
 ACTION="smollm3-pinned-publisher-license-repair"
+RUNTIME_JOB=148109597956
+RUNTIME_RUN=(48247479297,"eb696e6386ac35a2d19ad396b54669f122f11ea1",1)
+RUNTIME_ACTION="smollm3-native-filesystem-path-repair"
 
 def rows(s):
     if s.get("schema")!=1 or s.get("task")!="EG94-ledger-missing-lease" or type(s.get("revision")) is not int:
@@ -62,6 +65,23 @@ def plan(s,verified,proof,identity):
              "maxCorrectiveRuns":1,"qualityRetry":False,"productionApproved":False}
         latest.update(status="corrective_run_reserved",action={"kind":ACTION,"run":identity[0],"head":identity[1]})
         changed=True;selected=True
+    runtime=by.get(RUNTIME_JOB)
+    prior=out.get("ciRemediation")
+    if (runtime and runtime["status"]=="awaiting_engineering_audit"
+        and prior and prior.get("state")=="blocked" and prior.get("job")==RUNTIME_JOB
+        and "ciRuntimeRemediation" not in out):
+        verify_event(runtime,verified)
+        if runtime["decision"]!="audit_native_execution_or_quality":
+            raise ValueError("unexpected runtime failure classification")
+        if selected: raise ValueError("one corrective run per dispatch")
+        # Actual previous job completed integrity checks but failed at Node's 2 GiB
+        # readFile limit before model generation. No quality result was scored.
+        out["ciRuntimeRemediation"]={"action":RUNTIME_ACTION,"sourceJob":RUNTIME_JOB,"sourceRun":RUNTIME_RUN[0],
+             "run":identity[0],"head":identity[1],"attempt":identity[2],"state":"reserved",
+             "maxCorrectiveRuns":1,"qualityRetry":False,"productionApproved":False}
+        runtime.setdefault("priorActions",[]).append(runtime["action"])
+        runtime.update(status="corrective_run_reserved",action={"kind":RUNTIME_ACTION,"run":identity[0],"head":identity[1]})
+        changed=True;selected=True
     # Unexpected events are reviewed and routed fail-closed, not silently marked fixed.
     for e in events:
         if e["status"]=="queued":
@@ -73,7 +93,7 @@ def plan(s,verified,proof,identity):
 
 def finalize(s,verified,identity):
     out=copy.deepcopy(s);events=rows(out);changed=False
-    reservation=out.get("ciRemediation")
+    reservation=out.get("ciRuntimeRemediation") or out.get("ciRemediation")
     if reservation and reservation.get("state")=="reserved" and (reservation["run"],reservation["head"],reservation["attempt"])==identity:
         result=next((e for e in verified if e["name"]=="cpu-reviewer-native" and (e["run"],e["head"],e["attempt"])==identity),None)
         if result is None:
@@ -108,7 +128,7 @@ def main():
     if not SHA.fullmatch(identity[1]) or identity[2]!=1:
         raise ValueError("no automatic run-attempt retry")
     api=GitHubStore(os.environ["GH_TOKEN"])
-    verified=capture(api,HISTORICAL)+capture(api,LICENSE_RUN)
+    verified=capture(api,HISTORICAL)+capture(api,LICENSE_RUN)+capture(api,RUNTIME_RUN)
     if mode=="claim":
         with open(sys.argv[2]) as f: proof=json.load(f)
     elif mode=="finalize":
