@@ -1,5 +1,6 @@
 """Real defect pilot: agent changes one file; trusted tests run in a second sandbox."""
 import base64
+from termination import validate_termination
 import difflib
 import hashlib
 import json
@@ -67,11 +68,11 @@ def main():
         for d in (work,trusted,socketdir):
             d.mkdir(mode=0o755)
         work.chmod(0o777)
-        original = (HERE/"queue.py").read_text()
+        original = (HERE/"pilot_baseline.py").read_text()
         (work/"queue.py").write_text(original)
         (work/"queue.py").chmod(0o666)
         for name in ("queue.py","probe.py","test_policy.py","pilot_regression.py"):
-            shutil.copyfile(HERE/name,trusted/name)
+            shutil.copyfile(HERE/("pilot_baseline.py" if name == "queue.py" else name),trusted/name)
             (trusted/name).chmod(0o644)
         tests = ["python3","-B","-m","unittest","-v","test_policy","pilot_regression"]
         baseline = run("eg94-baseline",[(trusted,"/work","ro")],tests,env,45)
@@ -105,14 +106,18 @@ def main():
                 proxy.wait()
         rows = [json.loads(x) for x in evidence.read_text().splitlines()] if evidence.exists() else []
         print("LIVE EVIDENCE:",json.dumps(rows),flush=True)
-        if agent.returncode or not rows or len(rows)>6 or any(r["cost"]!=0 for r in rows):
-            # JSON encoding prevents untrusted CLI output from becoming workflow commands.
-            print("AGENT DIAGNOSTIC:",json.dumps(agent.stdout.decode("utf-8","replace")[-6000:]),flush=True)
-            raise RuntimeError("agent or genuine inference failed")
+        events_path = Path(str(evidence) + ".events")
+        events = events_path.read_text().splitlines() if events_path.exists() else []
+        termination = validate_termination(agent.returncode, rows, events)
+        print("AGENT TERMINATION:", termination, flush=True)
         candidate = check_tree(work)
         if candidate == original:
             print("AGENT DIAGNOSTIC:",json.dumps(agent.stdout.decode("utf-8","replace")[-6000:]),flush=True)
             raise RuntimeError("no agent-authored patch")
+        patch = "".join(difflib.unified_diff(original.splitlines(True),candidate.splitlines(True),
+                                            "a/queue.py","b/queue.py"))
+        print("CANDIDATE_SHA256:",hashlib.sha256(candidate.encode()).hexdigest())
+        print("PATCH_BASE64:",base64.b64encode(patch.encode()).decode())
         (trusted/"queue.py").write_text(candidate)
         # No proxy, secrets, writable workspace, or network in the verifier.
         final = run("eg94-verify",[(trusted,"/work","ro")],tests,env,45)
@@ -120,11 +125,7 @@ def main():
         print("VERIFIER:",json.dumps(output),flush=True)
         if final.returncode or "Ran 8 tests" not in output or not output.rstrip().endswith("OK"):
             raise RuntimeError("unchanged acceptance tests failed")
-        patch = "".join(difflib.unified_diff(original.splitlines(True),candidate.splitlines(True),
-                                            "a/queue.py","b/queue.py"))
-        print("CANDIDATE_SHA256:",hashlib.sha256(candidate.encode()).hexdigest())
-        print("PATCH_BASE64:",base64.b64encode(patch.encode()).decode())
-        print("PASS: genuine agent-generated candidate passed unchanged tests; independent code review still required")
+        print("PASS: genuine agent-generated candidate passed unchanged tests; independent code review still required; termination=" + termination)
 
 if __name__ == "__main__":
     main()
