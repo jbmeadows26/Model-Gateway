@@ -1,6 +1,7 @@
 """Real defect pilot: agent changes one file; trusted tests run in a second sandbox."""
 import base64
 from termination import validate_termination
+from patch_guard import validate_patch
 import difflib
 import hashlib
 import json
@@ -118,6 +119,7 @@ def main():
                                             "a/queue.py","b/queue.py"))
         print("CANDIDATE_SHA256:",hashlib.sha256(candidate.encode()).hexdigest())
         print("PATCH_BASE64:",base64.b64encode(patch.encode()).decode())
+        validate_patch(original,candidate)
         (trusted/"queue.py").write_text(candidate)
         # No proxy, secrets, writable workspace, or network in the verifier.
         final = run("eg94-verify",[(trusted,"/work","ro")],tests,env,45)
