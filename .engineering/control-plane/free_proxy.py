@@ -76,13 +76,18 @@ def sse(result):
     return ("".join("data: " + json.dumps(c) + "\n\n" for c in chunks)
             + "data: [DONE]\n\n").encode()
 
+class BudgetExhausted(Blocked):
+    """All permitted requests completed successfully; no new request made."""
+
 class Budget:
     def __init__(self, key, upstream=request):
         self.key, self.upstream, self.calls, self.evidence = key, upstream, 0, []
         self.blocked = False
     def complete(self, body):
-        if self.blocked or self.calls >= MAX_CALLS:
-            raise Blocked("request budget exhausted or prior failure")
+        if self.blocked:
+            raise Blocked("prior upstream failure")
+        if self.calls >= MAX_CALLS:
+            raise BudgetExhausted("request budget exhausted")
         payload = sanitize(body)
         self.calls += 1
         try:
@@ -120,8 +125,16 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(200, sse(result), "text/event-stream")
             else:
                 self.send(200, json.dumps(result).encode())
-        except Exception:
+        except BudgetExhausted:
+            self.record_denial("budget_exhausted")
             self.send(400, b'{"error":{"message":"free-only proxy blocked request"}}')
+        except Exception:
+            self.server.budget.blocked = True
+            self.record_denial("failure")
+            self.send(400, b'{"error":{"message":"free-only proxy blocked request"}}')
+    def record_denial(self, kind):
+        with open(self.server.evidence_path + ".events", "a") as f:
+            f.write(kind + "\n")
 
 def main():
     import sys
