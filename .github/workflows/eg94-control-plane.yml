@@ -77,6 +77,10 @@ jobs:
           grep -q '^FROM .*@sha256:' .engineering/control-plane/Dockerfile.pilot
           grep -q 'npm ci' .engineering/control-plane/Dockerfile.pilot
           test -f .engineering/control-plane/apt-packages.lock
+      - name: Build locked image without credentials and verify offline executable
+        run: |
+          docker build --file .engineering/control-plane/Dockerfile.pilot --tag eg94-pilot:local .engineering/control-plane
+          docker run --rm --network=none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m,mode=1777 --cap-drop=ALL --security-opt=no-new-privileges eg94-pilot:local opencode --version
   budget-reservation:
     needs: [unit, credential-positive, supply-chain]
     if: always() && needs.unit.result == 'success' && needs.credential-positive.result == 'success' && (needs.supply-chain.result == 'success' || (needs.supply-chain.result == 'skipped' && contains(github.event.head_commit.message, '[eg94-probe]'))) && github.ref == 'refs/heads/engineering/control-plane'
