@@ -5,7 +5,6 @@ on:
     paths:
       - '.engineering/control-plane/**'
       - '.github/workflows/eg94-control-plane.yml'
-  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -22,9 +21,80 @@ jobs:
           persist-credentials: false
       - name: Test deterministic policy
         run: python3 -m unittest discover -s .engineering/control-plane -p 'test_*.py' -v
-  probe:
+  credential-negative:
     needs: unit
-    if: github.ref == 'refs/heads/engineering/control-plane' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-probe]')))
+    if: github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-probe]') || contains(github.event.head_commit.message, '[eg94-pilot]') || contains(github.event.head_commit.message, '[eg94-new-defect]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - name: Assert dedicated secret unavailable outside environment
+        env:
+          CHECK_KEY: ${{ secrets.EG94_OPENROUTER_API_KEY }}
+        run: |
+          if [ -n "$CHECK_KEY" ]; then echo "BLOCKED: dedicated secret exists outside environment"; exit 1; fi
+          echo "PASS: dedicated secret absent outside environment"
+  credential-positive:
+    needs: credential-negative
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: engineering-automation
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Authenticate dedicated environment secret and zero-dollar key limit
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.EG94_OPENROUTER_API_KEY }}
+        run: python3 .engineering/control-plane/credential_gate.py
+  supply-chain:
+    needs: unit
+    if: github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-pilot]') || contains(github.event.head_commit.message, '[eg94-new-defect]') || contains(github.event.head_commit.message, '[eg94-supply]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Resolve exact npm lock without executing package scripts
+        run: |
+          set -eu
+          cd .engineering/control-plane
+          if test -f package-lock.json; then
+            npm ci --ignore-scripts --no-audit --no-fund
+            echo "LOCK VERIFIED"
+          else
+            npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+            echo "LOCK_BASE64: $(base64 -w0 package-lock.json)"
+            echo "BLOCKED: review and commit resolved lock before any agent execution"
+            exit 1
+          fi
+      - name: Verify dependency installation uses locked inputs
+        run: |
+          grep -q '^FROM .*@sha256:' .engineering/control-plane/Dockerfile.pilot
+          grep -q 'npm ci' .engineering/control-plane/Dockerfile.pilot
+          test -f .engineering/control-plane/apt-packages.lock
+  budget-reservation:
+    needs: [unit, credential-positive, supply-chain]
+    if: always() && needs.unit.result == 'success' && needs.credential-positive.result == 'success' && (needs.supply-chain.result == 'success' || (needs.supply-chain.result == 'skipped' && contains(github.event.head_commit.message, '[eg94-probe]'))) && github.ref == 'refs/heads/engineering/control-plane'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Reserve worst-case daily inference calls
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/daily_budget.py
+  probe:
+    needs: budget-reservation
+    if: github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-probe]')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: engineering-automation
@@ -32,13 +102,39 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Verify exact current reservation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/daily_budget.py verify
       - name: One free inference qualification request
         env:
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.EG94_OPENROUTER_API_KEY }}
         run: python3 .engineering/control-plane/probe.py
-  coding-pilot:
+  new-defect-baseline:
     needs: unit
-    if: github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-pilot]')
+    if: github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-new-defect]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Reproduce actual missing-lease failure
+        run: |
+          cd .engineering/control-plane
+          set +e
+          python3 -m unittest -v test_ledger ledger_regression > /tmp/eg94-baseline.log 2>&1
+          code=$?
+          set -e
+          cat /tmp/eg94-baseline.log
+          test "$code" = 1
+          grep -F 'FAILED (failures=1)' /tmp/eg94-baseline.log
+          grep -F 'Ran 6 tests' /tmp/eg94-baseline.log
+          grep -F 'AssertionError: ValueError not raised' /tmp/eg94-baseline.log
+          echo "NEW DEFECT CONFIRMED; coding candidate requires credential and supply-chain gates"
+  coding-pilot:
+    needs: [budget-reservation, new-defect-baseline]
+    if: always() && needs.budget-reservation.result == 'success' && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && ((contains(github.event.head_commit.message, '[eg94-pilot]') && needs.new-defect-baseline.result == 'skipped') || (contains(github.event.head_commit.message, '[eg94-new-defect]') && needs.new-defect-baseline.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 12
     environment: engineering-automation
@@ -48,10 +144,20 @@ jobs:
           persist-credentials: false
       - name: Build disposable pinned OpenCode pilot
         run: docker build --file .engineering/control-plane/Dockerfile.pilot --tag eg94-pilot:local .engineering/control-plane
+      - name: Verify exact current reservation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/daily_budget.py verify
       - name: Run bounded free-only agent and separate verifier
         env:
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-        run: python3 .engineering/control-plane/pilot.py
+          OPENROUTER_API_KEY: ${{ secrets.EG94_OPENROUTER_API_KEY }}
+          NEW_DEFECT: ${{ contains(github.event.head_commit.message, '[eg94-new-defect]') }}
+        run: |
+          if [ "$NEW_DEFECT" = true ]; then
+            python3 .engineering/control-plane/pilot.py ledger
+          else
+            python3 .engineering/control-plane/pilot.py
+          fi
   planner:
     needs: unit
     if: github.ref == 'refs/heads/engineering/control-plane'
