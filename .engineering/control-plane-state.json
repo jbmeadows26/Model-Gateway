@@ -1,12 +1,6 @@
 {
-  "lease": {
-    "expires": 1796797860,
-    "head": "8134bc4ef6b4555dd3851be3cfe7f81708dd44e3",
-    "nonce": "4cdfe92601f2699bac3f55390fd235fd",
-    "owner": "eg94-ci-48242289968:1",
-    "task": "EG94-credential-isolation"
-  },
-  "revision": 6,
+  "lease": null,
+  "revision": 7,
   "schema": 1,
   "tasks": [
     {
@@ -28,13 +22,14 @@
       "attempts": 2,
       "dependencies": [],
       "evidence": {
+        "accountWideCutoffVerified": false,
         "attempt": 1,
-        "credential-negative": 148062781712,
-        "credential-positive": 148062819796,
-        "decision": "audit",
-        "head": "08fcf6740f463cefa530218c14eba11b081255dd",
-        "reason": "admin bypass prevention not verified",
-        "run": 48233429384
+        "credential-negative": 148092163137,
+        "credential-positive": 148092200387,
+        "decision": "verified",
+        "head": "8134bc4ef6b4555dd3851be3cfe7f81708dd44e3",
+        "reason": "current negative/positive controls and exclusive environment branch rule verified",
+        "run": 48242289968
       },
       "id": "EG94-credential-isolation",
       "priorEvidence": [
@@ -49,7 +44,7 @@
         }
       ],
       "priority": 0,
-      "state": "running"
+      "state": "verified"
     },
     {
       "attempts": 0,
