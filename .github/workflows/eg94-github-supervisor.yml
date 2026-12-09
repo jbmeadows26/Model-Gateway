@@ -26,7 +26,12 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
-      - run: cd .engineering/control-plane && python3 -m unittest test_github_supervisor -v
+      - name: Test supervisor in clean module directory
+        run: |
+          install -d "$RUNNER_TEMP/eg94-supervisor"
+          cp .engineering/control-plane/{github_supervisor,test_github_supervisor}.py "$RUNNER_TEMP/eg94-supervisor/"
+          cd "$RUNNER_TEMP/eg94-supervisor"
+          python3 -m unittest test_github_supervisor -v
   supervise:
     needs: policy
     runs-on: ubuntu-24.04
@@ -47,4 +52,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PUBLISH_INBOX: 'true'
-        run: python3 .engineering/control-plane/github_supervisor.py
+        run: |
+          install -d "$RUNNER_TEMP/eg94-supervisor"
+          cp .engineering/control-plane/github_supervisor.py "$RUNNER_TEMP/eg94-supervisor/"
+          python3 -I "$RUNNER_TEMP/eg94-supervisor/github_supervisor.py"
