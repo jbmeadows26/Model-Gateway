@@ -1,0 +1,88 @@
+name: EG94 agentic framework and local execution pilot
+on:
+  push:
+    branches: [engineering/control-plane]
+    paths: ['.github/workflows/eg94-agentic-pilot.yml']
+permissions:
+  contents: read
+concurrency:
+  group: eg94-agentic-pilot
+  cancel-in-progress: false
+jobs:
+  compile-framework:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install pinned gh-aw compiler with upstream checksum verification
+        uses: github/gh-aw/actions/setup-cli@8320375318b28229673a6b518c5208d774f7f30c
+        with:
+          version: v1.4.8
+      - name: Compile isolated local engine without provider credentials or dispatch
+        run: |
+          set -eu
+          gh aw version
+          gh aw compile .github/workflows/eg94-agentic-local.md
+          test -s .github/workflows/eg94-agentic-local.lock.yml
+          sha256sum .github/workflows/eg94-agentic-local.lock.yml
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path('.github/workflows/eg94-agentic-local.lock.yml')
+          s=p.read_text()
+          assert 'eg94-local' in s
+          # This lock is evidence only. Never commit or dispatch it in this job.
+          # Hosted inference / detector credential references block activation.
+          deny=r'(?:secrets\.(?:COPILOT_GITHUB_TOKEN|OPENAI_API_KEY|ANTHROPIC_API_KEY|CODEX_API_KEY|GEMINI_API_KEY|GOOGLE_API_KEY)|copilot-requests:\s*write)'
+          assert not re.search(deny,s,re.I), 'hosted inference credential reference: activation denied'
+          print('GH-AW COMPILE PREFLIGHT PASS; compiled lock is not activated; complete runtime review remains required')
+          PY
+  native-local-agent:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 368959c766e3f7ada218b8fde933074dccfdb6a6
+          path: baseline
+          persist-credentials: false
+      - name: Stage exact locked runtime and model bytes
+        run: |
+          set -eu
+          test "$(git -C baseline rev-parse HEAD)" = 368959c766e3f7ada218b8fde933074dccfdb6a6
+          mkdir -p /tmp/eg94-agentic/work /tmp/eg94-agentic/models/coder /tmp/eg94-agentic/result
+          cp .engineering/control-plane/cpu-tools/package*.json /tmp/eg94-agentic/work/
+          cp .engineering/control-plane/{agentic-local-runner.mjs,cpu-output-adapter.mjs,cpu-coder-manifest.json} /tmp/eg94-agentic/work/
+          node .engineering/control-plane/stage-cpu-coder.mjs .engineering/control-plane/cpu-coder-manifest.json /tmp/eg94-agentic/models/coder
+          IMAGE=mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+          docker pull "$IMAGE"
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v /tmp/eg94-agentic/work:/work -w /work "$IMAGE" sh -ec 'sha256sum package-lock.json > /tmp/lock.sha; npm ci --ignore-scripts --no-audit --no-fund; sha256sum -c /tmp/lock.sha; node -e "import(\"@huggingface/transformers\")"'
+      - name: Execute actual new coding task with network and credentials unavailable
+        run: |
+          IMAGE=mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" --memory 6g --cpus 2 --pids-limit 256 --tmpfs /tmp:rw,nosuid,nodev,size=512m -e HOME=/tmp -e GITHUB_SHA="$GITHUB_SHA" -v /tmp/eg94-agentic/work:/work:ro -v /tmp/eg94-agentic/models:/models:ro -v /tmp/eg94-agentic/work/cpu-coder-manifest.json:/model-manifest.json:ro -v /tmp/eg94-agentic/result:/result:rw -w /work "$IMAGE" node agentic-local-runner.mjs
+      - name: Independently verify candidate against reproduced actual defect
+        run: |
+          cp .engineering/control-plane/verify_agentic_candidate.py /tmp/eg94-agentic/verify.py
+          python3 -I /tmp/eg94-agentic/verify.py "$PWD/baseline/.engineering/control-plane/github_supervisor.py" /tmp/eg94-agentic/result/agentic-candidate.json
+  disposition:
+    if: always()
+    needs: [compile-framework, native-local-agent]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Record terminal disposition without promotion or automatic quality retry
+        env:
+          COMPILER: ${{ needs.compile-framework.result }}
+          LOCAL: ${{ needs.native-local-agent.result }}
+        run: |
+          printf '# Agentic pilot terminal disposition\n\nCompiler: %s\n\nNative coding trial: %s\n\nNo repository promotion. No hosted fallback. Full gh-aw runtime integration remains unqualified.\n' "$COMPILER" "$LOCAL" >> "$GITHUB_STEP_SUMMARY"
+          test "$COMPILER" = success && test "$LOCAL" = success
