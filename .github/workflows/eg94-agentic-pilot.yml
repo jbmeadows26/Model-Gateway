@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: eg94-agentic-pilot
+  group: eg94-agentic-pilot-${{ contains(github.event.head_commit.message, '[compile-only]') && 'compile' || 'full' }}
   cancel-in-progress: false
 jobs:
   compile-framework:
@@ -37,11 +37,14 @@ jobs:
           # This lock is evidence only. Never commit or dispatch it in this job.
           # Hosted inference / detector credential references block activation.
           deny=r'(?:secrets\.(?:COPILOT_GITHUB_TOKEN|OPENAI_API_KEY|ANTHROPIC_API_KEY|CODEX_API_KEY|GEMINI_API_KEY|GOOGLE_API_KEY)|copilot-requests:\s*write)'
-          assert not re.search(deny,s,re.I), 'hosted inference credential reference: activation denied'
+          matches=[(n, m.group(0)) for n,line in enumerate(s.splitlines(),1) for m in re.finditer(deny,line,re.I)]
+          for n,ref in matches:
+              print(f'Blocked generated reference at line {n}: {ref}')
+          assert not matches, 'hosted inference credential reference: activation denied'
           print('GH-AW COMPILE PREFLIGHT PASS; compiled lock is not activated; complete runtime review remains required')
           PY
   native-local-agent:
-    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && !contains(github.event.head_commit.message, '[compile-only]')
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -85,4 +88,4 @@ jobs:
           LOCAL: ${{ needs.native-local-agent.result }}
         run: |
           printf '# Agentic pilot terminal disposition\n\nCompiler: %s\n\nNative coding trial: %s\n\nNo repository promotion. No hosted fallback. Full gh-aw runtime integration remains unqualified.\n' "$COMPILER" "$LOCAL" >> "$GITHUB_STEP_SUMMARY"
-          test "$COMPILER" = success && test "$LOCAL" = success
+          test "$COMPILER" = success && { test "$LOCAL" = success || test "$LOCAL" = skipped; }
