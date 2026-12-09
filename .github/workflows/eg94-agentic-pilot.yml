@@ -17,27 +17,17 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Install pinned gh-aw compiler with upstream checksum verification
-        uses: github/gh-aw/actions/setup-cli@8320375318b28229673a6b518c5208d774f7f30c
-        with:
-          version: v1.4.8
+      - name: Install immutable release compiler after exact SHA256 verification
+        run: |
+          set -eu
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 https://github.com/github/gh-aw/releases/download/v1.4.8/linux-amd64 -o "$RUNNER_TEMP/gh-aw"
+          printf '%s  %s\n' 706ecc3eb412d19e0fa4059c87bf8e18c945e61d1e599792697e76886a567826 "$RUNNER_TEMP/gh-aw" | sha256sum -c -
+          chmod 700 "$RUNNER_TEMP/gh-aw"
       - name: Compile isolated local engine without provider credentials or dispatch
         run: |
           set -eu
-          gh aw version
-          # The upstream setup action used gh extension install in the prior run.
-          # Explicitly verify that installed binary against the immutable release manifest.
-          curl --fail --silent --show-error --location --max-time 60 https://github.com/github/gh-aw/releases/download/v1.4.8/checksums.txt -o "$RUNNER_TEMP/eg94-ghaw-checksums.txt"
-          python3 - <<'PY'
-          import hashlib, pathlib, os, re
-          manifest=pathlib.Path(os.environ["RUNNER_TEMP"])/"eg94-ghaw-checksums.txt"
-          matches=[m.group(1) for l in manifest.read_text().splitlines() if (m:=re.fullmatch(r"([a-fA-F0-9]{64})\s+\*?(?:\./)?linux-amd64",l))]
-          assert len(matches)==1, "missing or ambiguous compiler checksum"
-          binary=pathlib.Path.home()/".local/share/gh/extensions/gh-aw/gh-aw"
-          assert binary.is_file() and hashlib.sha256(binary.read_bytes()).hexdigest()==matches[0].lower()
-          print("GH-AW RELEASE BINARY CHECKSUM VERIFIED:",matches[0].lower())
-          PY
-          gh aw compile .github/workflows/eg94-agentic-local.md
+          "$RUNNER_TEMP/gh-aw" version
+          "$RUNNER_TEMP/gh-aw" compile .github/workflows/eg94-agentic-local.md
           test -s .github/workflows/eg94-agentic-local.lock.yml
           sha256sum .github/workflows/eg94-agentic-local.lock.yml
           python3 - <<'PY'
