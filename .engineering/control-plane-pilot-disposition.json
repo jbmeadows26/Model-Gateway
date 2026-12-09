@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 4,
+  "revision": 5,
   "task": "EG94-ledger-missing-lease",
   "outcome": {
     "run": 48230909327,
@@ -87,6 +87,22 @@
         "run": 48247479297,
         "head": "eb696e6386ac35a2d19ad396b54669f122f11ea1"
       }
+    },
+    {
+      "run": 48247479297,
+      "attempt": 1,
+      "head": "eb696e6386ac35a2d19ad396b54669f122f11ea1",
+      "job": 148109597956,
+      "name": "cpu-reviewer-native",
+      "conclusion": "failure",
+      "decision": "audit_native_execution_or_quality",
+      "failedSteps": [
+        "Execute genuine independent offline model review without repository or credential access"
+      ],
+      "automaticRetry": false,
+      "promotion": false,
+      "actionRequired": "engineering",
+      "status": "queued"
     }
   ],
   "ciRemediation": {
