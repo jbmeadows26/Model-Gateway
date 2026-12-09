@@ -52,3 +52,18 @@ jobs:
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: python3 .engineering/control-plane/pilot.py
+  planner:
+    needs: unit
+    if: github.ref == 'refs/heads/engineering/control-plane'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Read persisted assignment ledger and compute next action
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/ledger.py plan
