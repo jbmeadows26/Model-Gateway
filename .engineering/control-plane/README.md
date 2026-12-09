@@ -23,6 +23,17 @@ Owner direction, 2026-12-09: review every engineering notification received, reg
 - If no action is needed, record the reason. If blocked by an external prerequisite, record the specific blocker, continue other eligible work, and request owner action only when actually necessary.
 - Persist the action, evidence and unresolved disposition; do not merely report a status or wait for the owner to relay CI results. End owner-facing summaries with **Action Required From You**, including direct mobile-friendly steps when needed, or **None**.
 
+## Standing engineering instruction — live owner status window
+
+Owner direction, 2026-12-09: provide a compact, mobile-friendly live engineering status window for every substantive engineering execution, so the owner can follow actual progress and the current stage without requesting updates or monitoring CI manually.
+
+- Open with the objective and a compact task/status view. During active execution, update the owner-visible view at material transitions (assignment, implementation, CI start, failure, audit, correction, retest, acceptance or blocker), and provide concise progress updates during longer work. Do not let status reporting interrupt or replace actionable engineering.
+- Show concurrent workstreams separately, with current task, stage, state (queued, running, verifying, passed, failed, blocked or completed), last verified update, and next action. Show actual test counts or backlog completion counts where available; never invent percentages, elapsed-time estimates, live activity or completion.
+- Link each active GitHub run/PR/issue to its authoritative live status; distinguish a chat snapshot from a genuinely live source. When continuous refresh in chat is unavailable, provide the latest verified snapshot, live GitHub links and a refresh path. Do not claim a static message updates itself or that the chat is working in the background.
+- Reconcile status with exact run/job/head and persisted ledger evidence. Display failures and subsequent corrective actions rather than hiding them; passing CI is not equivalent to independent acceptance.
+- Keep the view concise and update only changed state. Include blockers, pending gates, and a final **Action Required From You** section (None when no owner intervention is necessary).
+- Preserve existing hourly reporting, zero additional spending, no Codex, no new scheduled tasks, no unauthorized production changes, strict acceptance, and safe parallel execution. A future persistent dashboard must use verified status data and existing infrastructure, and must not require paid services or weaken permissions.
+
 ## Current components
 - Pure task policy: select eligible work, serialize selection, reject stale claims, route two failed attempts to audit, require CI and independent reviewer at identical SHA. This is not a distributed lock; caller must persist state with compare-and-swap and verify evidence against GitHub before using it.
 - OpenRouter transport qualification: exact free model (Flint 1.1), live catalog must list all pricing as zero, explicit zero price ceilings, no model/provider fallback, one bounded POST, no code or secret in the prompt, random nonce, require provider usage cost zero and actual response.
