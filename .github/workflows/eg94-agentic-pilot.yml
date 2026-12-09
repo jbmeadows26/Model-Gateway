@@ -27,7 +27,8 @@ jobs:
         run: |
           set -eu
           "$RUNNER_TEMP/gh-aw" version
-          "$RUNNER_TEMP/gh-aw" compile .github/workflows/eg94-agentic-local.md
+          # Immutable upstream actions release corresponding to pinned gh-aw v1.4.8.
+          "$RUNNER_TEMP/gh-aw" compile --action-mode action --action-tag 77d9990c6365a3aec005be071518ac236abafce5 .github/workflows/eg94-agentic-local.md
           test -s .github/workflows/eg94-agentic-local.lock.yml
           sha256sum .github/workflows/eg94-agentic-local.lock.yml
           python3 - <<'PY'
@@ -50,6 +51,22 @@ jobs:
               print('CONTEXT:',job,step)
               print('EXPRESSION:',lines[n-1].strip()[:600])
           assert not matches, 'hosted inference credential reference: activation denied'
+          # Generated remote action references must be immutable; local and Docker refs require separate review.
+          remote_uses = []
+          for n, line in enumerate(lines, 1):
+              match = re.match(r"\s*(?:-\s+)?uses:\s*['\"]?([^\s'\"#]+)", line)
+              if not match:
+                  continue
+              value = match.group(1)
+              if value.startswith(('./', 'docker://')):
+                  continue
+              remote_uses.append((n, value))
+          assert remote_uses, 'no generated remote action references found'
+          unpinned = [(n, value) for n, value in remote_uses if not re.fullmatch(r'[^@]+@[0-9a-f]{40}', value)]
+          for n, value in unpinned:
+              print(f'Unpinned remote action at line {n}: {value}')
+          assert not unpinned, 'mutable generated action reference: activation denied'
+          print(f'IMMUTABLE REMOTE ACTION REFERENCES: {len(remote_uses)}')
           print('GH-AW COMPILE PREFLIGHT PASS; compiled lock is not activated; complete runtime review remains required')
           PY
   native-local-agent:
