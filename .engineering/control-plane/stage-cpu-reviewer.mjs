@@ -11,7 +11,11 @@ const model='HuggingFaceTB/SmolLM3-3B-ONNX',revision='6683eeac9d6cc20643987e2585
 const weights={'onnx/model_q4.onnx':{size:300023,hash:'bbb931d4f86cd3159af7de66a591b2263acccf80eb938c05dd89fff22baf051d'},'onnx/model_q4.onnx_data':{size:2842501120,hash:'0f0210cbef6a3eea54d19adff2d25e1626bce4ae5f22c34b9bd3067b1417a488'}};
 const get=async (p,timeout=30000)=>{const r=await fetch('https://huggingface.co/'+p,{signal:AbortSignal.timeout(timeout)});assert(r.ok,'public model HTTP '+r.status);return r};
 const metadata=await(await get('api/models/'+model+'/revision/'+revision)).json();
-assert.equal(metadata.id,model);assert.equal(metadata.sha,revision);assert.equal(metadata.cardData?.license,'apache-2.0');assert(!metadata.gated&&!metadata.private);
+assert.equal(metadata.id,model);assert.equal(metadata.sha,revision);if(metadata.cardData?.license!==undefined)assert.equal(metadata.cardData.license,'apache-2.0');
+const card=await(await get(model+'/resolve/'+revision+'/README.md')).text();
+assert(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.test(card),'pinned card front matter absent');
+const front=card.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)[1];
+assert(/^license:\s*apache-2\.0\s*$/m.test(front),'explicit license absent from pinned card');assert(!metadata.gated&&!metadata.private);
 const base=await(await get('api/models/'+upstream)).json();assert.equal(base.id,upstream);assert.equal(base.cardData?.license,'apache-2.0');assert(/^[a-f0-9]{40}$/.test(base.sha));
 const lic=await(await get(upstream+'/resolve/'+base.sha+'/LICENSE')).text();assert(/Apache License/.test(lic)&&/Version 2.0/.test(lic));
 const tree=await(await get('api/models/'+model+'/tree/'+revision+'?recursive=true&expand=false')).json();
