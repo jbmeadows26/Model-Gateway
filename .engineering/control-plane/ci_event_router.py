@@ -94,7 +94,7 @@ def main():
     api=GitHubStore(os.environ["GH_TOKEN"])
     events=[]
     if "[eg94-ci-replay]" in message: events+=capture(api,HISTORICAL)
-    if "[eg94-cpu-coder]" in message or "[eg94-cpu-reviewer]" in message: events+=capture(api,identity)
+    if any(marker in message for marker in ("[eg94-cpu-coder]","[eg94-cpu-reviewer]","[eg94-action-worker]")): events+=capture(api,identity)
     if not events: raise ValueError("no actionable CI events")
     for _ in range(3):
         r=api.request("GET",STATE+"?ref=engineering%2Fcontrol-plane-state")
