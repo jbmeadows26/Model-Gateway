@@ -2,6 +2,17 @@
 
 Isolated qualification only. No production code, deployment, existing schedules, or backlog #77 changes.
 
+## Standing engineering instruction — parallel by default
+
+Owner direction, 2026-12-09: maximize safe concurrent execution to clear the backlog. This is an operating requirement, not an optional recommendation.
+
+- At the start of every engineering cycle, identify all actionable tasks, dependencies, shared files, resource limits and acceptance gates. Launch independent tasks concurrently whenever safe.
+- While CI, model qualification, or an external approval is pending, advance every practical unblocked workstream. A blocker on one track must not stall unrelated tracks.
+- Use separate read-only CI jobs or isolated branches/worktrees when necessary. Do not create redundant PRs or duplicate assignments. Keep shared-state writes, overlapping file changes, budget reservations and dependent acceptance gates serialized with ownership and CAS protections.
+- Preserve zero additional spending, no Codex, pinned dependencies, strict native evidence, independent review, bounded retries and no paid fallback. Never weaken tests or bypass security for speed. Do not change the five existing scheduled tasks or production without authorization.
+- Resolve actionable audit findings in the same engineering cycle where possible. If a blocker needs external authorization, document the exact missing prerequisite and continue other work; do not repeatedly retry rejected configurations.
+- Before ending a cycle, reconcile actual GitHub outcomes, persist evidence, and advance the next available independent assignment where the current execution permits. Report only verified completion and genuine remaining blockers. No status-only stopping point while actionable authorized work remains.
+
 ## Current components
 - Pure task policy: select eligible work, serialize selection, reject stale claims, route two failed attempts to audit, require CI and independent reviewer at identical SHA. This is not a distributed lock; caller must persist state with compare-and-swap and verify evidence against GitHub before using it.
 - OpenRouter transport qualification: exact free model (Flint 1.1), live catalog must list all pricing as zero, explicit zero price ceilings, no model/provider fallback, one bounded POST, no code or secret in the prompt, random nonce, require provider usage cost zero and actual response.
