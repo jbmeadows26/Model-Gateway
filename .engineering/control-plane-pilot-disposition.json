@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 1,
+  "revision": 2,
   "task": "EG94-ledger-missing-lease",
   "outcome": {
     "run": 48230909327,
@@ -11,5 +11,18 @@
     "decision": "audit_acceptance_failure",
     "verified": false,
     "automatic_retry": false
+  },
+  "repair": {
+    "failedRun": 48230909327,
+    "failedJob": 148054347817,
+    "failedHead": "88e000707e664babe143e73d2d07ca1c15908d09",
+    "repairHead": "584d0aabaf599454c3691322a4261878a3a4cc56",
+    "repairSha256": "46b96610fa3e55c674c652f7a7ca56d38510cd60f1ea50881d3a7e179092f4d1",
+    "tests": "6/6",
+    "baseline": "1 expected failure",
+    "modelPromotion": false,
+    "modelRetry": false,
+    "repairOrigin": "engineering-authored",
+    "independentApprovalRequired": true
   }
 }
