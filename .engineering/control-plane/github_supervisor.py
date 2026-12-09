@@ -33,7 +33,7 @@ class API:
         self.token=token
     def call(self,method,path,query=None,body=None):
         if method=="GET":
-            allowed=(re.fullmatch(r"/pulls/[0-9]+",path) or path=="/actions/runs" or re.fullmatch(r"/actions/runs/[0-9]+/attempts/[0-9]+/jobs",path) or path==INBOX)
+            allowed=(re.fullmatch(r"/pulls/[0-9]+",path) or path=="/actions/runs" or re.fullmatch(r"/actions/runs/[0-9]+/attempts/[0-9]+(?:/jobs)?",path) or path==INBOX)
             if not allowed or body is not None: raise ValueError("read scope denied")
         elif method!="POST" or path!=INBOX or query is not None or not isinstance(body,str) or len(body)>3000:
             raise ValueError("write scope denied")
@@ -125,9 +125,69 @@ def summary(tracks,unverified=()):
         lines.extend(["","**Incomplete coverage:** "+", ".join(f"PR #{n}" for n in unverified)+". No acceptance evidence was inferred for these tracks."])
     lines+=["","[Central exception inbox]("+WEB+"/issues/96). Source and release writes prohibited. Unfamiliar corrections remain with engineering."]
     return "\n".join(lines)+"\n"
+def verify_completed_event(api,event):
+    """Reconcile a terminal event with current PR head and exact API attempt.
+    No event-provided code, artifact, URL, command or credential is consumed.
+    """
+    if event.get("action")!="completed" or event.get("repository",{}).get("full_name")!=REPO:
+        raise ValueError("unexpected completion event")
+    run=event.get("workflow_run",{})
+    branch=run.get("head_branch")
+    track=next((t for t in TRACKS if t[2]==branch),None)
+    if not track or run.get("head_repository",{}).get("full_name")!=REPO or run.get("repository",{}).get("full_name")!=REPO:
+        raise ValueError("event repository or branch denied")
+    if run.get("name")=="Engineering GitHub supervisor" or run.get("status")!="completed":
+        raise ValueError("invalid terminal event")
+    if not all(type(run.get(k)) is int and run[k]>0 for k in ("id","run_attempt","workflow_id")):
+        raise ValueError("invalid event run identity")
+    sha=run.get("head_sha","")
+    if not isinstance(sha,str) or not SHA.fullmatch(sha):
+        raise ValueError("invalid event SHA")
+    attempt=f"/actions/runs/{run['id']}/attempts/{run['run_attempt']}"
+    actual=api.call("GET",attempt)
+    fields=("id","run_attempt","workflow_id","head_sha","head_branch","status","conclusion")
+    if any(actual.get(k)!=run.get(k) for k in fields) or actual.get("repository",{}).get("full_name")!=REPO or actual.get("head_repository",{}).get("full_name")!=REPO:
+        raise ValueError("event attempt mismatch")
+    p=api.call("GET",f"/pulls/{track[1]}")
+    head=p.get("head",{})
+    if p.get("number")!=track[1] or head.get("ref")!=branch or head.get("repo",{}).get("full_name")!=REPO:
+        raise ValueError("event PR identity mismatch")
+    if p.get("state")!="open" or head.get("sha")!=sha:
+        return dict(pr=track[1],id=run["id"],attempt=run["run_attempt"],head=sha,disposition="stale-or-closed")
+    result=api.call("GET",attempt+"/jobs",{"per_page":100})
+    jobs=result.get("jobs",[])
+    if not jobs or result.get("total_count")!=len(jobs) or len(jobs)>100:
+        raise ValueError("event job coverage incomplete")
+    if any(j.get("run_id")!=run["id"] or j.get("run_attempt")!=run["run_attempt"] or j.get("head_sha")!=sha or type(j.get("id")) is not int or j.get("status")!="completed" for j in jobs):
+        raise ValueError("event job identity mismatch")
+    if len({j["id"] for j in jobs})!=len(jobs):
+        raise ValueError("duplicate event jobs")
+    passed=sum(j.get("conclusion")=="success" for j in jobs)
+    skipped=sum(j.get("conclusion")=="skipped" for j in jobs)
+    if run.get("conclusion")=="success":
+        disposition="verify-required-acceptance-evidence"
+    elif run.get("conclusion") in FAILURES:
+        disposition="triage-required"
+    else:
+        disposition="nonpassing-terminal-review"
+    return dict(pr=track[1],id=run["id"],attempt=run["run_attempt"],head=sha,disposition=disposition,jobs=len(jobs),passed=passed,skipped=skipped)
+
 def main():
     if os.environ.get("GITHUB_REPOSITORY")!=REPO or os.environ.get("GITHUB_EVENT_NAME") not in {"push","schedule","workflow_run","workflow_dispatch"}: raise ValueError("wrong execution scope")
     api=API(os.environ["GH_TOKEN"])
+    event_error=False
+    if os.environ.get("GITHUB_EVENT_NAME")=="workflow_run":
+        try:
+            with open(os.environ["GITHUB_EVENT_PATH"],"rb") as f:
+                raw=f.read(8_000_001)
+            if len(raw)>8_000_000: raise ValueError("oversize event")
+            evidence=verify_completed_event(api,json.loads(raw))
+            print("SUPERVISOR EVENT:",json.dumps(evidence,sort_keys=True))
+            with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
+                f.write("## Verified triggering event\n\n`"+json.dumps(evidence,sort_keys=True)+"`\n\nNo automatic acceptance or source mutation.\n\n")
+        except Exception:
+            event_error=True
+            print("SUPERVISOR EVENT NOT VERIFIED; independent collection continues")
     tracks,unverified=collect_all(api)
     print(summary(tracks,unverified))
     with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f: f.write(summary(tracks,unverified))
@@ -136,6 +196,6 @@ def main():
         n=publish(api,tracks);print("SUPERVISOR PUBLISHED:",n)
         assert publish(api,tracks)==0,"duplicate publication"
         print("SUPERVISOR DEDUPLICATION PASS")
-    if unverified:
-        raise RuntimeError("One or more tracks could not be verified; successful independent work preserved")
+    if unverified or event_error:
+        raise RuntimeError("One or more tracks or triggering event could not be verified; successful independent work preserved")
 if __name__=="__main__": main()

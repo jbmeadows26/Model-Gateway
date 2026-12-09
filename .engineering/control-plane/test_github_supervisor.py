@@ -72,3 +72,54 @@ class Tests(unittest.TestCase):
         self.assertEqual(tracks,[])
         self.assertEqual(failed,[t[1] for t in TRACKS])
         self.assertIn("Incomplete coverage",summary(tracks,failed))
+
+class EventAPI(FakeAPI):
+    def __init__(self):
+        super().__init__()
+        self.run["name"]="Test qualification"
+        self.actual=dict(self.run)
+        self.current_sha=self.sha
+    def call(self,method,path,query=None,body=None):
+        if method!="GET": raise AssertionError("unexpected event write")
+        if path=="/actions/runs/123/attempts/1": return self.actual
+        if path.startswith("/pulls/"): return {"number":81,"state":"open","head":{"sha":self.current_sha,"ref":self.track[2],"repo":{"full_name":REPO}}}
+        return super().call(method,path,query,body)
+    def event(self):
+        return {"action":"completed","repository":{"full_name":REPO},"workflow_run":self.run}
+
+class EventTests(unittest.TestCase):
+    def test_failure_routes_to_triage(self):
+        from github_supervisor import verify_completed_event
+        a=EventAPI()
+        result=verify_completed_event(a,a.event())
+        self.assertEqual(result["disposition"],"triage-required")
+        self.assertEqual((result["jobs"],result["passed"]),(1,0))
+    def test_success_with_skip_requires_acceptance(self):
+        from github_supervisor import verify_completed_event
+        a=EventAPI()
+        a.run["conclusion"]=a.actual["conclusion"]="success"
+        a.jobs[0]["conclusion"]="success"
+        a.jobs.append(dict(a.jobs[0],id=322,conclusion="skipped"))
+        result=verify_completed_event(a,a.event())
+        self.assertEqual(result["disposition"],"verify-required-acceptance-evidence")
+        self.assertEqual((result["jobs"],result["passed"],result["skipped"]),(2,1,1))
+    def test_stale_event_never_routes(self):
+        from github_supervisor import verify_completed_event
+        a=EventAPI();a.current_sha="b"*40
+        self.assertEqual(verify_completed_event(a,a.event())["disposition"],"stale-or-closed")
+    def test_mismatched_attempt_denied(self):
+        from github_supervisor import verify_completed_event
+        a=EventAPI();a.actual["run_attempt"]=2
+        with self.assertRaises(ValueError): verify_completed_event(a,a.event())
+    def test_foreign_event_denied(self):
+        from github_supervisor import verify_completed_event
+        a=EventAPI();event=a.event();event["repository"]={"full_name":"other/repo"}
+        with self.assertRaises(ValueError): verify_completed_event(a,event)
+    def test_incomplete_jobs_denied(self):
+        from github_supervisor import verify_completed_event
+        a=EventAPI();a.jobs=[]
+        with self.assertRaises(ValueError): verify_completed_event(a,a.event())
+    def test_duplicate_job_identity_denied(self):
+        from github_supervisor import verify_completed_event
+        a=EventAPI();a.jobs.append(dict(a.jobs[0]))
+        with self.assertRaises(ValueError): verify_completed_event(a,a.event())
