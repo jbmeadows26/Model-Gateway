@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "assignment": "EG94-ledger-missing-lease",
+  "sourceRun": 48230909327,
+  "sourceJob": 148054347817,
+  "sourceHead": "88e000707e664babe143e73d2d07ca1c15908d09",
+  "modelDispositions": [
+    {
+      "model": "onnx-community/Qwen2.5-Coder-0.5B-Instruct",
+      "revision": "604bb1988ff789d5024d589c63cf9ae81c0c8ab5",
+      "role": "autonomous-python-correction",
+      "status": "rejected",
+      "reason": "Incorrect assertion; no requested guard"
+    },
+    {
+      "model": "litert-community/gemma-4-E2B-it-litert-lm",
+      "revision": "cccc664ea93091c52eeb7867ad4e5466357e14f3",
+      "role": "independent-python-patch-review",
+      "status": "rejected",
+      "reason": "False rejection of known correct positive control"
+    }
+  ],
+  "routineRetry": false,
+  "modelPromotion": false,
+  "repairOrigin": "engineering-authored",
+  "approvalRequired": true
+}
