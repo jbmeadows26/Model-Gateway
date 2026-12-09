@@ -95,7 +95,7 @@ def main():
         sock = socketdir/"inference.sock"
         proxy = subprocess.Popen([sys.executable,str(HERE/"free_proxy.py"),str(sock),str(evidence)],
                                  env=env|{"OPENROUTER_API_KEY":key,"EG94_BUDGET_DAY":os.environ.get("EG94_BUDGET_DAY","")},
-                                 stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                                 stdout=None,stderr=None)
         del key
         try:
             for _ in range(150):
@@ -119,7 +119,12 @@ def main():
         print("LIVE EVIDENCE:",json.dumps(rows),flush=True)
         events_path = Path(str(evidence) + ".events")
         events = events_path.read_text().splitlines() if events_path.exists() else []
-        termination = validate_termination(agent.returncode, rows, events)
+        print("PROXY EVENTS:",json.dumps(events),flush=True)
+        try:
+            termination = validate_termination(agent.returncode, rows, events)
+        except RuntimeError:
+            print("AGENT DIAGNOSTIC:",json.dumps(agent.stdout.decode("utf-8","replace")[-6000:]),flush=True)
+            raise
         print("AGENT TERMINATION:", termination, flush=True)
         candidate = check_tree(work,filename)
         if candidate == original:
