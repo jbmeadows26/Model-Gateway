@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "revision": 0,
+  "tasks": [
+    {
+      "id": "EG94-lock-qualification",
+      "priority": 0,
+      "state": "ready",
+      "dependencies": [],
+      "attempts": 0
+    }
+  ],
+  "lease": null
+}
