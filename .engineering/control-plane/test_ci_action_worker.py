@@ -55,3 +55,27 @@ class WorkerTests(unittest.TestCase):
         done=finalize(updated,self.old+[failed,result],self.ident)
         self.assertEqual(done["ciRuntimeRemediation"]["state"],"blocked")
         self.assertEqual(plan(done,self.old+[failed,result],self.proof,self.ident),(None,False))
+
+    def test_unverified_queued_event_cannot_be_disposed(self):
+        extra=event(self.ident,999,"cpu-coder-native","failure","audit_acceptance_failure")
+        self.state["cpuQualificationEvents"]=[extra]
+        with self.assertRaises(ValueError):
+            plan(self.state,[],self.proof,self.ident)
+        self.assertEqual(extra["status"],"queued")
+        self.assertEqual(self.state["revision"],3)
+        updated,selected=plan(self.state,[extra],self.proof,self.ident)
+        self.assertFalse(selected)
+        self.assertEqual(updated["cpuQualificationEvents"][0]["status"],"awaiting_engineering_audit")
+        self.assertEqual(updated["revision"],4)
+
+    def test_event_identity_includes_run_and_attempt(self):
+        from ci_action_worker import verify_event
+        original=self.old[0]
+        other={**original,"attempt":2}
+        with self.assertRaises(ValueError):
+            verify_event(original,[other])
+        verify_event(original,[other,original])
+        with self.assertRaises(ValueError):
+            verify_event(original,[original,dict(original)])
+        with self.assertRaises(ValueError):
+            verify_event(original,[{**original,"head":"b"*40}])

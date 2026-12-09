@@ -30,8 +30,9 @@ def rows(s):
     return e
 
 def verify_event(row,verified):
-    actual=next((e for e in verified if e["job"]==row["job"]),None)
-    if not actual or any(row.get(k)!=v for k,v in actual.items() if k!="status"):
+    identity=(row["run"],row["attempt"],row["job"])
+    matches=[e for e in verified if (e["run"],e["attempt"],e["job"])==identity]
+    if len(matches)!=1 or any(row.get(k)!=v for k,v in matches[0].items() if k!="status"):
         raise ValueError("historical CI event mismatch")
 
 def plan(s,verified,proof,identity):
@@ -82,9 +83,10 @@ def plan(s,verified,proof,identity):
         runtime.setdefault("priorActions",[]).append(runtime["action"])
         runtime.update(status="corrective_run_reserved",action={"kind":RUNTIME_ACTION,"run":identity[0],"head":identity[1]})
         changed=True;selected=True
-    # Unexpected events are reviewed and routed fail-closed, not silently marked fixed.
+    # Do not mutate even an audit disposition without exact event evidence.
     for e in events:
         if e["status"]=="queued":
+            verify_event(e,verified)
             e.update(status="awaiting_engineering_audit" if e["conclusion"]!="success" else "awaiting_independent_review",
                      action={"kind":"manual_engineering_followup_required","reason":"no approved deterministic remediation for this event"})
             changed=True
