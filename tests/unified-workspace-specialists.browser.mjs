@@ -43,21 +43,28 @@ try{
  // for private/temporary browsing. No seeded bytes.
  if(engine==='webkit'){context=await webkit.launchPersistentContext(profile,options);evidence.profileMode='fresh-persistent';}
  else{browser=await engines[engine].launch();context=await browser.newContext(options);evidence.profileMode='fresh-temporary';}
- for(const p of context.pages())await p.close();
+ // A persistent WebKit context exits when its final page closes. Reuse its
+ // initial page rather than destroying the browser before starting the test.
+ page=context.pages()[0]??await context.newPage();
+ for(const p of context.pages().slice(1))await p.close();
  context.on('request',r=>{if(privatePhase&&!r.url().startsWith(origin+'/')&&!r.url().startsWith('blob:'))evidence.outbound.push(r.url().split('?')[0]);});
  await context.route('**/*',r=>{const u=r.request().url();if(u.startsWith(origin+'/'))return r.continue();if(!privatePhase&&/(^|\.)hf\.co$|(^|\.)huggingface\.co$/.test(new URL(u).hostname))return r.continue();return r.abort();});
  await context.addInitScript(()=>{window.__mediaRuns=[];const post=Worker.prototype.postMessage;Worker.prototype.postMessage=function(data,...args){if(data?.image instanceof Uint8Array||data?.audio instanceof Float32Array){const entry={kind:data.image?'image':'audio',bytes:data.image?.length,samples:data.audio?.length};window.__mediaRuns.push(entry);this.addEventListener('message',e=>{if(['result','error'].includes(e.data?.type))entry.terminal=e.data;});}return Reflect.apply(post,this,[data,...args]);};});
  // Match the actual user flow: workspace stays open while installer links open
  // separate tabs. Unlike the prior test, the temporary context never has zero pages.
- page=await context.newPage();await page.goto(origin+'/workspace');
+ await page.goto(origin+'/workspace');
  await page.locator('#unified-media-run').waitFor({timeout:60000});
  await page.waitForFunction(()=>navigator.serviceWorker.controller?.scriptURL.endsWith('/private-dual-offline-sw.js'),null,{timeout:60000});
  evidence.storageObservations.push({phase:'workspace-before-install',observed:await cacheSnapshot(page)});
  for(const scope of ['/local-vision/','/local-speech/']){const p=await context.newPage();await p.goto(origin+scope);await p.getByText('Ready to download.',{exact:true}).waitFor({timeout:120000});assert(await p.locator('#install').isDisabled());await p.locator('#consent').check();await p.locator('#install').click();await p.getByText('Download verified. Ready for local execution.',{exact:true}).waitFor({timeout:300000});evidence.storageObservations.push({phase:'installer-before-close',scope,observed:await cacheSnapshot(p)});await p.close();evidence.storageObservations.push({phase:'workspace-after-installer-close',scope,observed:await cacheSnapshot(page)});evidence.checks.push({id:'install:'+scope,passed:true});}
  // Close every page, then load the exact cached workspace offline before
  // any model dispatch. No permanent installer/workspace tab, no network fallback.
- privatePhase=true;await context.setOffline(true);await page.close();
- page=await context.newPage();await page.goto(origin+'/workspace');
+ privatePhase=true;await context.setOffline(true);
+ // Keep the browser context alive, but replace the workspace document with a
+ // blank page before opening a new workspace document offline. No retained
+ // application document, worker, or installer tab may provide the result.
+ const previous=page;page=await context.newPage();await previous.close();
+ await page.goto(origin+'/workspace');
  evidence.scope='isolated-unified-specialist-workspace-offline-cold-reload';
  const run=page.locator('#unified-media-run'),status=page.locator('#unified-media-status'),file=page.locator('#unified-media-file');await run.waitFor({timeout:60000});evidence.storageObservations.push({phase:'workspace-before-dispatch',observed:await cacheSnapshot(page)});
  const wait=()=>page.waitForFunction(()=>['complete','error','cancelled'].includes(document.querySelector('#unified-media-status')?.dataset.state),null,{timeout:240000});
