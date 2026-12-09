@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "revision": 0,
+  "tasks": [
+    {
+      "id": "EG94-security-audit",
+      "priority": 0,
+      "state": "ready",
+      "dependencies": [],
+      "attempts": 0
+    },
+    {
+      "id": "EG94-credential-isolation",
+      "priority": 0,
+      "state": "ready",
+      "dependencies": [],
+      "attempts": 0
+    },
+    {
+      "id": "EG94-event-routing",
+      "priority": 1,
+      "state": "ready",
+      "dependencies": [
+        "EG94-security-audit",
+        "EG94-credential-isolation"
+      ],
+      "attempts": 0
+    }
+  ],
+  "lease": null
+}
