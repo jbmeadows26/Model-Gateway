@@ -2,12 +2,14 @@ import unittest
 from github_supervisor import collect,publish,candidates,summary,TRACKS,REPO
 class FakeAPI:
     def __init__(self):
-        self.track=TRACKS[0];self.sha="a"*40;self.comments=[]
+        self.track=TRACKS[0];self.sha="a"*40;self.comments=[];self.state="open";self.newer=None
         self.run={"id":123,"workflow_id":5,"run_attempt":1,"head_sha":self.sha,"head_branch":self.track[2],"repository":{"full_name":REPO},"head_repository":{"full_name":REPO},"status":"completed","conclusion":"failure"}
         self.jobs=[{"id":321,"run_id":123,"run_attempt":1,"head_sha":self.sha,"status":"completed","conclusion":"failure"}]
     def call(self,method,path,query=None,body=None):
-        if path.startswith("/pulls/"): return {"number":81,"state":"open","head":{"sha":self.sha,"ref":self.track[2],"repo":{"full_name":REPO}}}
-        if path=="/actions/runs": return {"total_count":1,"workflow_runs":[self.run]}
+        if path.startswith("/pulls/"): return {"number":81,"state":self.state,"head":{"sha":self.sha,"ref":self.track[2],"repo":{"full_name":REPO}}}
+        if path=="/actions/runs":
+            runs=[self.run]+([self.newer] if self.newer else [])
+            return {"total_count":len(runs),"workflow_runs":runs}
         if path.endswith("/jobs"): return {"total_count":len(self.jobs),"jobs":self.jobs}
         if path=="/issues/96/comments" and method=="GET": return self.comments
         if path=="/issues/96/comments" and method=="POST":
@@ -123,3 +125,32 @@ class EventTests(unittest.TestCase):
         from github_supervisor import verify_completed_event
         a=EventAPI();a.jobs.append(dict(a.jobs[0]))
         with self.assertRaises(ValueError): verify_completed_event(a,a.event())
+
+class PublicationAuditTests(unittest.TestCase):
+    def test_publish_rejects_advanced_head(self):
+        a=FakeAPI();t=collect(a,a.track);a.sha="b"*40
+        self.assertEqual(publish(a,[t]),0);self.assertEqual(a.comments,[])
+    def test_publish_rejects_closed_pr(self):
+        a=FakeAPI();t=collect(a,a.track);a.state="closed"
+        self.assertEqual(publish(a,[t]),0);self.assertEqual(a.comments,[])
+        self.assertIn("assignment map needs review",summary([collect(a,a.track)]))
+    def test_publish_rejects_new_attempt(self):
+        a=FakeAPI();t=collect(a,a.track);a.run["run_attempt"]=2;a.jobs[0]["run_attempt"]=2
+        self.assertEqual(publish(a,[t]),0);self.assertEqual(a.comments,[])
+    def test_superseding_pending_run_is_not_every_event_delivery(self):
+        a=FakeAPI();t=collect(a,a.track)
+        a.newer=dict(a.run,id=124,status="queued",conclusion=None)
+        self.assertEqual(publish(a,[t]),0);self.assertEqual(a.comments,[])
+        current=collect(a,a.track)
+        self.assertEqual([r["id"] for r in current["runs"]],[124])
+        self.assertIn("not guaranteed delivery",summary([current]))
+    def test_polling_rejects_empty_or_duplicate_jobs(self):
+        a=FakeAPI();a.jobs=[]
+        with self.assertRaises(ValueError): collect(a,a.track)
+        a=FakeAPI();a.jobs.append(dict(a.jobs[0]))
+        with self.assertRaises(ValueError): collect(a,a.track)
+    def test_uncovered_workflow_reported_and_control_plane_covered(self):
+        a=FakeAPI();a.run["name"]="Unlisted workflow"
+        self.assertIn("outside event allowlist",summary([collect(a,a.track)]))
+        a.run["name"]="EG94 isolated control plane"
+        self.assertNotIn("outside event allowlist",summary([collect(a,a.track)]))
