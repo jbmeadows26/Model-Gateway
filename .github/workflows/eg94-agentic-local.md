@@ -8,6 +8,10 @@ engine:
   id: eg94-local
   model: qwen2.5-coder-1.5b
   model-catalog: false
+  env:
+    # gh-aw v1.4.8 supports this override in its activation OAuth check.
+    # Explicitly empty, never a secret or a hosted provider credential.
+    COPILOT_GITHUB_TOKEN: "${{ '' }}"
 imports:
   - shared/eg94-local-engine.md
 network:
