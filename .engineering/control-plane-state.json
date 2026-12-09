@@ -1,31 +1,37 @@
 {
+  "lease": {
+    "expires": 1796793712,
+    "head": "08fcf6740f463cefa530218c14eba11b081255dd",
+    "nonce": "3a476675cbe068eed4dbde69a9d5d0d2",
+    "owner": "eg94-ci-48233429384:1",
+    "task": "EG94-credential-isolation"
+  },
+  "revision": 1,
   "schema": 1,
-  "revision": 0,
   "tasks": [
     {
+      "attempts": 0,
+      "dependencies": [],
       "id": "EG94-security-audit",
       "priority": 0,
-      "state": "ready",
-      "dependencies": [],
-      "attempts": 0
+      "state": "ready"
     },
     {
+      "attempts": 1,
+      "dependencies": [],
       "id": "EG94-credential-isolation",
       "priority": 0,
-      "state": "ready",
-      "dependencies": [],
-      "attempts": 0
+      "state": "running"
     },
     {
-      "id": "EG94-event-routing",
-      "priority": 1,
-      "state": "ready",
+      "attempts": 0,
       "dependencies": [
         "EG94-security-audit",
         "EG94-credential-isolation"
       ],
-      "attempts": 0
+      "id": "EG94-event-routing",
+      "priority": 1,
+      "state": "ready"
     }
-  ],
-  "lease": null
+  ]
 }
