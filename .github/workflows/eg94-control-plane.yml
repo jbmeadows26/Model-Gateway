@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   unit:
-    if: github.ref == 'refs/heads/engineering/control-plane'
+    if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -23,7 +23,7 @@ jobs:
         run: python3 -m unittest discover -s .engineering/control-plane -p 'test_*.py' -v
   credential-negative:
     needs: unit
-    if: github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-probe]') || contains(github.event.head_commit.message, '[eg94-pilot]') || contains(github.event.head_commit.message, '[eg94-new-defect]'))
+    if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-probe]') || contains(github.event.head_commit.message, '[eg94-pilot]') || contains(github.event.head_commit.message, '[eg94-new-defect]')))
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
@@ -37,6 +37,7 @@ jobs:
           echo "PASS: dedicated secret absent outside environment"
   credential-positive:
     needs: credential-negative
+    if: github.event.repository.private == false
     runs-on: ubuntu-latest
     timeout-minutes: 3
     environment: engineering-automation
@@ -50,7 +51,7 @@ jobs:
         run: python3 .engineering/control-plane/credential_gate.py
   supply-chain:
     needs: unit
-    if: github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-pilot]') || contains(github.event.head_commit.message, '[eg94-new-defect]') || contains(github.event.head_commit.message, '[eg94-supply]'))
+    if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-pilot]') || contains(github.event.head_commit.message, '[eg94-new-defect]') || contains(github.event.head_commit.message, '[eg94-supply]')))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -83,7 +84,7 @@ jobs:
           docker run --rm --network=none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m,mode=1777 --cap-drop=ALL --security-opt=no-new-privileges eg94-pilot:local opencode --version
   budget-reservation:
     needs: [unit, credential-positive, supply-chain]
-    if: always() && needs.unit.result == 'success' && needs.credential-positive.result == 'success' && (needs.supply-chain.result == 'success' || (needs.supply-chain.result == 'skipped' && contains(github.event.head_commit.message, '[eg94-probe]'))) && github.ref == 'refs/heads/engineering/control-plane'
+    if: github.event.repository.private == false && (always() && needs.unit.result == 'success' && needs.credential-positive.result == 'success' && (needs.supply-chain.result == 'success' || (needs.supply-chain.result == 'skipped' && contains(github.event.head_commit.message, '[eg94-probe]'))) && github.ref == 'refs/heads/engineering/control-plane')
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
@@ -98,7 +99,7 @@ jobs:
         run: python3 .engineering/control-plane/daily_budget.py
   probe:
     needs: budget-reservation
-    if: github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-probe]')
+    if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-probe]'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: engineering-automation
@@ -116,7 +117,7 @@ jobs:
         run: python3 .engineering/control-plane/probe.py
   new-defect-baseline:
     needs: unit
-    if: github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-new-defect]')
+    if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-new-defect]'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -138,7 +139,7 @@ jobs:
           echo "NEW DEFECT CONFIRMED; coding candidate requires credential and supply-chain gates"
   coding-pilot:
     needs: [budget-reservation, new-defect-baseline]
-    if: always() && needs.budget-reservation.result == 'success' && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && ((contains(github.event.head_commit.message, '[eg94-pilot]') && needs.new-defect-baseline.result == 'skipped') || (contains(github.event.head_commit.message, '[eg94-new-defect]') && needs.new-defect-baseline.result == 'success'))
+    if: github.event.repository.private == false && (always() && needs.budget-reservation.result == 'success' && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && ((contains(github.event.head_commit.message, '[eg94-pilot]') && needs.new-defect-baseline.result == 'skipped') || (contains(github.event.head_commit.message, '[eg94-new-defect]') && needs.new-defect-baseline.result == 'success')))
     runs-on: ubuntu-latest
     timeout-minutes: 12
     environment: engineering-automation
@@ -164,7 +165,7 @@ jobs:
           fi
   planner:
     needs: unit
-    if: github.ref == 'refs/heads/engineering/control-plane'
+    if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -179,7 +180,7 @@ jobs:
         run: python3 .engineering/control-plane/ledger.py plan
   live-lock:
     needs: unit
-    if: github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-lock]')
+    if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-lock]'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -194,7 +195,7 @@ jobs:
         run: python3 .engineering/control-plane/live_lock.py
   evidence:
     needs: unit
-    if: github.ref == 'refs/heads/engineering/control-plane'
+    if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -211,7 +212,7 @@ jobs:
         run: python3 .engineering/control-plane/evidence.py
   event-router:
     needs: [unit, planner, coding-pilot, live-lock, evidence]
-    if: always() && github.ref == 'refs/heads/engineering/control-plane'
+    if: github.event.repository.private == false && (always() && github.ref == 'refs/heads/engineering/control-plane')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -238,7 +239,7 @@ jobs:
           PY
   known-remediation:
     needs: [unit, evidence]
-    if: github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-remediation]')
+    if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-remediation]'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -254,7 +255,7 @@ jobs:
         run: python3 .engineering/control-plane/remediation_live.py
   archive-checksums:
     needs: unit
-    if: github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-archive]')
+    if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-archive]'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
