@@ -379,7 +379,7 @@ jobs:
         run: python3 .engineering/control-plane/ci_event_router.py
   ci-action-finalize:
     needs: [ci-action-disposition]
-    if: always() && !cancelled() && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && needs.ci-action-disposition.result == 'success' && contains(github.event.head_commit.message, '[eg94-action-worker]')
+    if: always() && !cancelled() && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && needs.ci-action-disposition.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
