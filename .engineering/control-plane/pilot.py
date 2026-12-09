@@ -40,10 +40,10 @@ def run(name, mounts, command, env, timeout):
         subprocess.run(["docker","rm","-f",name],env=env,stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL,timeout=15)
 
-def check_tree(work):
-    if set(p.name for p in work.iterdir()) != {"queue.py"}:
+def check_tree(work, filename="queue.py"):
+    if set(p.name for p in work.iterdir()) != {filename}:
         raise RuntimeError("agent modified files outside scope")
-    p = work/"queue.py"
+    p = work/filename
     fd = os.open(p,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
     try:
         meta = os.fstat(fd)
@@ -58,6 +58,12 @@ def check_tree(work):
         os.close(fd)
 
 def main():
+    new = sys.argv[1:] == ["ledger"]
+    if sys.argv[1:] and not new:
+        raise ValueError("unknown pilot mode")
+    filename = "ledger.py" if new else "queue.py"
+    source = "ledger.py" if new else "pilot_baseline.py"
+    prompt = ("Fix the actual ledger defect: validate(s) accepts state with no lease field, but plan(s) requires it. Add one explicit early missing-field guard raising ValueError in validate(s). Preserve all other logic. Edit only /work/ledger.py; do not run commands or tests; finish immediately." if new else PROMPT)
     key = os.environ.pop("OPENROUTER_API_KEY","")
     if not key:
         raise RuntimeError("credential missing")
@@ -69,18 +75,22 @@ def main():
         for d in (work,trusted,socketdir):
             d.mkdir(mode=0o755)
         work.chmod(0o777)
-        original = (HERE/"pilot_baseline.py").read_text()
-        (work/"queue.py").write_text(original)
-        (work/"queue.py").chmod(0o666)
-        for name in ("queue.py","probe.py","test_policy.py","pilot_regression.py"):
-            shutil.copyfile(HERE/("pilot_baseline.py" if name == "queue.py" else name),trusted/name)
+        original = (HERE/source).read_text()
+        (work/filename).write_text(original)
+        (work/filename).chmod(0o666)
+        test_files = ("ledger.py","probe.py","test_ledger.py","ledger_regression.py") if new else ("queue.py","probe.py","test_policy.py","pilot_regression.py")
+        for name in test_files:
+            shutil.copyfile(HERE/(source if name == filename else name),trusted/name)
             (trusted/name).chmod(0o644)
-        tests = ["python3","-B","-m","unittest","-v","test_policy","pilot_regression"]
+        tests = ["python3","-B","-m","unittest","-v"] + (["test_ledger","ledger_regression"] if new else ["test_policy","pilot_regression"])
         baseline = run("eg94-baseline",[(trusted,"/work","ro")],tests,env,45)
         baseline_text = baseline.stdout.decode("utf-8","replace")
-        if baseline.returncode != 1 or "test_identity_aliases_are_not_independent" not in baseline_text or "AssertionError: ValueError not raised" not in baseline_text or "Ran 8 tests" not in baseline_text or "FAILED (failures=3)" not in baseline_text:
-            raise RuntimeError("baseline did not reproduce exactly three identity alias failures: "+repr(baseline_text[-1500:]))
-        print("BASELINE: 7 original tests passed; 3 reviewer-alias subcases failed as expected",flush=True)
+        expected_count = "Ran 6 tests" if new else "Ran 8 tests"
+        expected_failure = "FAILED (failures=1)" if new else "FAILED (failures=3)"
+        expected_test = "test_missing_lease_is_rejected" if new else "test_identity_aliases_are_not_independent"
+        if baseline.returncode != 1 or expected_test not in baseline_text or "AssertionError: ValueError not raised" not in baseline_text or expected_count not in baseline_text or expected_failure not in baseline_text:
+            raise RuntimeError("baseline did not reproduce expected failure: "+repr(baseline_text[-1500:]))
+        print("BASELINE: reproduced actual regression",flush=True)
         evidence = root/"evidence.jsonl"
         sock = socketdir/"inference.sock"
         proxy = subprocess.Popen([sys.executable,str(HERE/"free_proxy.py"),str(sock),str(evidence)],
@@ -97,7 +107,7 @@ def main():
             else:
                 raise RuntimeError("free proxy startup timed out")
             agent = run("eg94-agent",[(work,"/work","rw"),(socketdir,"/proxy","ro")],
-                        ["sh","-c",'mkdir -p "$HOME"; node /opt/bridge.cjs & sleep 1; exec opencode run --model local/flint --format json "$1"',"pilot",PROMPT + "\n\nOriginal /work/queue.py (read-only context):\n" + original],env,300)
+                        ["sh","-c",'mkdir -p "$HOME"; node /opt/bridge.cjs & sleep 1; exec opencode run --model local/flint --format json "$1"',"pilot",prompt + "\n\nOriginal /work/" + filename + " (read-only context):\n" + original],env,300)
         finally:
             proxy.terminate()
             try:
@@ -111,21 +121,25 @@ def main():
         events = events_path.read_text().splitlines() if events_path.exists() else []
         termination = validate_termination(agent.returncode, rows, events)
         print("AGENT TERMINATION:", termination, flush=True)
-        candidate = check_tree(work)
+        candidate = check_tree(work,filename)
         if candidate == original:
             print("AGENT DIAGNOSTIC:",json.dumps(agent.stdout.decode("utf-8","replace")[-6000:]),flush=True)
             raise RuntimeError("no agent-authored patch")
         patch = "".join(difflib.unified_diff(original.splitlines(True),candidate.splitlines(True),
-                                            "a/queue.py","b/queue.py"))
+                                            "a/"+filename,"b/"+filename))
         print("CANDIDATE_SHA256:",hashlib.sha256(candidate.encode()).hexdigest())
         print("PATCH_BASE64:",base64.b64encode(patch.encode()).decode())
-        validate_patch(original,candidate)
-        (trusted/"queue.py").write_text(candidate)
+        if new:
+            from ledger_patch_guard import validate_ledger_patch
+            validate_ledger_patch(original,candidate)
+        else:
+            validate_patch(original,candidate)
+        (trusted/filename).write_text(candidate)
         # No proxy, secrets, writable workspace, or network in the verifier.
         final = run("eg94-verify",[(trusted,"/work","ro")],tests,env,45)
         output = final.stdout.decode("utf-8","replace")
         print("VERIFIER:",json.dumps(output),flush=True)
-        if final.returncode or "Ran 8 tests" not in output or not output.rstrip().endswith("OK"):
+        if final.returncode or expected_count not in output or not output.rstrip().endswith("OK"):
             raise RuntimeError("unchanged acceptance tests failed")
         print("PASS: genuine agent-generated candidate passed unchanged tests; independent code review still required; termination=" + termination)
 
