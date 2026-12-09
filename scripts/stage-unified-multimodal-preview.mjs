@@ -59,7 +59,7 @@ async function verifyInstalled(signal){
  }catch(e){status(e.message);}finally{busy=false;controls();}};`+upgraded.slice(removeEnd);
  // Direct specialist installer inference bypasses shared workspace admission.
  // Disable that route in this overlay, retaining explicit install/remove.
- const runStart=upgraded.indexOf('$("run").onclick='),cancelStart=upgraded.indexOf('$("cancel").onclick=';
+ const runStart=upgraded.indexOf('$("run").onclick='),cancelStart=upgraded.indexOf('$("cancel").onclick=');
  assert(runStart>=0&&cancelStart>runStart);
  upgraded=upgraded.slice(0,runStart)+'$("run").onclick=()=>status("Use the isolated workspace for local evaluation.");'+String.fromCharCode(10)+upgraded.slice(cancelStart);
  writeFileSync(path,upgraded);
