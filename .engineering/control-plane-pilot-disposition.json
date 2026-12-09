@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 3,
+  "revision": 4,
   "task": "EG94-ledger-missing-lease",
   "outcome": {
     "run": 48230909327,
@@ -38,7 +38,14 @@
       "automaticRetry": false,
       "promotion": false,
       "actionRequired": "engineering",
-      "status": "queued"
+      "status": "awaiting_independent_review",
+      "action": {
+        "kind": "replayed_actual_candidate",
+        "tests": "9/9",
+        "candidateSha256": "011ba56ee73a3fbfedb1c9a99c35c21cf97a5ef40ce4bdbb109bbeabd57c0b7d",
+        "executedByRun": 48247479297,
+        "executedAtHead": "eb696e6386ac35a2d19ad396b54669f122f11ea1"
+      }
     },
     {
       "run": 48245295379,
@@ -54,7 +61,11 @@
       "automaticRetry": false,
       "promotion": false,
       "actionRequired": "engineering",
-      "status": "queued"
+      "status": "superseded",
+      "action": {
+        "kind": "superseded_by_later_preflight_evidence",
+        "job": 148106132500
+      }
     },
     {
       "run": 48246483894,
@@ -70,7 +81,24 @@
       "automaticRetry": false,
       "promotion": false,
       "actionRequired": "engineering",
-      "status": "queued"
+      "status": "corrective_run_reserved",
+      "action": {
+        "kind": "smollm3-pinned-publisher-license-repair",
+        "run": 48247479297,
+        "head": "eb696e6386ac35a2d19ad396b54669f122f11ea1"
+      }
     }
-  ]
+  ],
+  "ciRemediation": {
+    "action": "smollm3-pinned-publisher-license-repair",
+    "sourceJob": 148106132500,
+    "sourceRun": 48246483894,
+    "run": 48247479297,
+    "head": "eb696e6386ac35a2d19ad396b54669f122f11ea1",
+    "attempt": 1,
+    "state": "reserved",
+    "maxCorrectiveRuns": 1,
+    "qualityRetry": false,
+    "productionApproved": false
+  }
 }
