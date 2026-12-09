@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {assistantContinuation} from './cpu-output-adapter.mjs';
 import {env,pipeline} from '@huggingface/transformers';
 import {readFile,writeFile} from 'node:fs/promises';
 import {codingCases,gradeCoding} from './qwen3-coding-fixtures.mjs';
@@ -15,9 +16,9 @@ try{
  generator=await pipeline('text-generation','coder',{dtype:'q4',device:'cpu',local_files_only:true});
  for(const c of cases){
   const start=Date.now();
-  const result=await generator([{role:'user',content:c.prompt}],{max_new_tokens:96,do_sample:false,return_full_text:false});
-  assert(Array.isArray(result)&&result.length===1&&typeof result[0].generated_text==='string');
-  const answer=result[0].generated_text;
+  const messages=[{role:'user',content:c.prompt}];
+  const result=await generator(messages,{max_new_tokens:96,do_sample:false,return_full_text:false});
+  const answer=assistantContinuation(result,messages);
   const verdict=c.id===spec.id?gradeEngineering(answer):gradeCoding(c.id,answer);
   const row={id:c.id,partition:c.partition,answer,verdict,correct:verdict.status==='conforms',elapsedMs:Date.now()-start};evidence.cases.push(row);
   console.log('NATIVE CPU CODING:',JSON.stringify(row));
