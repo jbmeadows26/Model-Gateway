@@ -37,7 +37,42 @@ try{
   const bytes=Uint8Array.from(rgb);const pdf=scanPdf(bytes,{mixed:spec.mixed});docs.push({spec,pdf,sourcePixelsSha256:createHash('sha256').update(bytes).digest('hex'),pdfSha256:createHash('sha256').update(pdf).digest('hex')});
  }
  await page.evaluate(async()=>{
-  const parser=await import('./pdf-assets/pdf.mjs');parser.GlobalWorkerOptions.workerSrc=new URL('./pdf-assets/pdf.worker.mjs',location.href).href;
+  const nativeParser=await import('./pdf-assets/pdf.mjs');
+  // Start a dedicated real PDF worker from the exact previously verified
+  // official release bytes, without a second URL fetch or fake-worker fallback.
+  const expectedWorkerHash='8336aabf764cb08c818555a2fd2545e4fed10837146de927564875c93b3c4f83';
+  const parser={version:nativeParser.version,OPS:nativeParser.OPS,AnnotationMode:nativeParser.AnnotationMode,
+   getDocument(options){
+    // Keep PDF.js's public worker port API; ingest owns cancellation and task
+    // disposal. No private API, network fallback or parser setting changes.
+    if(!window.pdfWorkerBytes)throw Error('Verified offline worker absent');
+    const url=URL.createObjectURL(new Blob([window.pdfWorkerBytes],{type:'text/javascript'}));
+    let port,wrapped,task;
+    const release=()=>{try{wrapped?.destroy();}finally{port?.terminate();URL.revokeObjectURL(url);}};
+    try{
+     port=new Worker(url,{type:'module'});
+     wrapped=new nativeParser.PDFWorker({port});
+     task=nativeParser.getDocument({...options,worker:wrapped});
+     const originalDestroy=task.destroy.bind(task);
+     let disposed=false;
+     let teardown;
+     const destroy=()=>teardown??=(async()=>{try{await originalDestroy();}finally{if(!disposed){disposed=true;release();}}})();
+     task.destroy=destroy;
+     return task;
+    }catch(e){release();throw e;}
+   }};
+  window.loadVerifiedPdfWorker=async()=>{
+   const key=new URL('./pdf-assets/pdf.worker.mjs',location.href).href;
+   if(!await caches.has('eg-local-shell-v1-florence-ocr'))throw Error('Installed PDF shell absent');
+   const response=await (await caches.open('eg-local-shell-v1-florence-ocr')).match(key);
+   if(!response?.ok)throw Error('Installed PDF worker absent');
+   const bytes=await response.arrayBuffer();
+   if(bytes.byteLength<1||bytes.byteLength>16*1024*1024)throw Error('PDF worker byte limit');
+   const actual=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+   if(actual!==expectedWorkerHash)throw Error('PDF worker integrity mismatch');
+   window.pdfWorkerBytes=bytes;
+   return {sha256:actual,bytes:bytes.byteLength,source:'installed-cache',workerMode:'dedicated-module'};
+  };
   const {runPdfOcr,OCR_MODEL,OCR_REVISION}=await import('./pdf-assets/ocr-pipeline.mjs');
   const {withDeviceResourceLease}=await import('./pdf-assets/device-resource-lease.mjs');
   const {pdfResourceEnvelope}=await import('./pdf-assets/device-pdf-resource.mjs');
@@ -62,11 +97,14 @@ try{
  // fetch may fail in some engines: preserve the failure, do not enable networking as fallback.
  evidence.parserCache=await page.evaluate(async()=>{const c=await caches.open('eg-local-shell-v1-florence-ocr');const names=['pdf.mjs','pdf.worker.mjs','ingest.mjs','ocr-pipeline.mjs'];const rows=[];for(const name of names){const url=new URL('./pdf-assets/'+name,location.href).href;const res=await c.match(url);let sha256=null;if(res){const data=await res.arrayBuffer();sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),v=>v.toString(16).padStart(2,'0')).join('');}rows.push({name,present:!!res,sha256});}return {controller:navigator.serviceWorker.controller?.scriptURL===new URL('./sw.js',location.href).href,rows};});
  privatePhase=true;await context.setOffline(true);
+ evidence.offlineWorker=await page.evaluate(()=>window.loadVerifiedPdfWorker());
+ assert.equal(evidence.offlineWorker.sha256,'8336aabf764cb08c818555a2fd2545e4fed10837146de927564875c93b3c4f83');
  // Combine both distinct scanned cases into separate isolated page lifetimes. Only one is run per job
  // to avoid opening a second OCR worker while offline; execute cases via separate matrix dimension.
  const d=docs.find(x=>x.spec.id===process.env.PDF_OCR_CASE);assert(d);
  const record={id:d.spec.id,sourcePixelsSha256:d.sourcePixelsSha256,pdfSha256:d.pdfSha256,expected:{item:d.spec.item,tax:d.spec.tax,total:d.spec.total}};evidence.cases.push(record);
  const t=performance.now(),out=await page.evaluate(({pdf,pages})=>window.pdfOcr(pdf,pages),{pdf:d.pdf,pages:d.spec.mixed?[1,2]:[1]});
+ await page.evaluate(()=>{delete window.pdfWorkerBytes;});
  Object.assign(record,{elapsedMs:performance.now()-t,out});
  assert.equal(out.result.documentSha256,d.pdfSha256);assert.equal(out.seen,1);assert.equal(out.result.complete,false);
  if(d.spec.mixed){assert.equal(out.result.pages[0].status,'text-layer-only');assert.equal(out.result.pages[0].textSpans.map(x=>x.text).join(''),'COVER');}
