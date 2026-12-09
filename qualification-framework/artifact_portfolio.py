@@ -41,7 +41,7 @@ def aggregate_inventory(registry, reports):
             engines = matches[0]["results"]
             expected_engines = next((set(c.get("engines",ENGINES)) for c in CONTRACTS if c["candidate"]==key),set(ENGINES))
             state = ("artifact-fixtures-verified" if len(engines) == len(expected_engines)
-                     and {r["engine"] for r in engines} == expected_engines)
+                     and {r["engine"] for r in engines} == expected_engines
                      and all(r["state"] == "artifact-fixtures-verified" for r in engines)
                      else "blocked")
         rows.append({"candidate":key,"state":state})
