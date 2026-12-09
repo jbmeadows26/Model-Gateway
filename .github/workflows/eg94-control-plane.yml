@@ -248,6 +248,39 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .engineering/control-plane/evidence.py
+      - name: Replay a real previously unlisted event through the existing action worker
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-event-recovery]')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd .engineering/control-plane
+          python3 - <<'PY'
+          import base64,json,os
+          from ci_action_worker import verified_for_state,plan,STATE
+          from ledger import GitHubStore,SHA
+          class ReadOnly:
+              def __init__(self): self.api=GitHubStore(os.environ["GH_TOKEN"])
+              def request(self,method,url,body=None):
+                  if method!="GET" or body is not None: raise ValueError("read-only replay")
+                  return self.api.request(method,url)
+          api=ReadOnly()
+          remote=api.request("GET",STATE+"?ref=engineering%2Fcontrol-plane-state")
+          assert remote["encoding"]=="base64" and SHA.fullmatch(remote["sha"])
+          ledger=json.loads(base64.b64decode(remote["content"]))
+          original=next(e for e in ledger["cpuQualificationEvents"] if e["job"]==148111249988)
+          assert original["status"]=="awaiting_engineering_audit" and original["conclusion"]=="failure"
+          # Use an ephemeral copy of actual evidence. Never reopen the live ledger.
+          row={**original,"status":"queued"}
+          snapshot={"schema":1,"task":ledger["task"],"revision":ledger["revision"],"cpuQualificationEvents":[row]}
+          identity=(int(os.environ["GITHUB_RUN_ID"]),os.environ["GITHUB_SHA"],int(os.environ["GITHUB_RUN_ATTEMPT"]))
+          evidence=verified_for_state(api,snapshot,identity,"claim")
+          updated,selected=plan(snapshot,evidence,{},identity)
+          assert not selected and "ciRemediation" not in updated
+          assert updated["revision"]==snapshot["revision"]+1
+          assert updated["cpuQualificationEvents"][0]["status"]=="awaiting_engineering_audit"
+          assert snapshot["cpuQualificationEvents"][0]["status"]=="queued"
+          print("LIVE EVIDENCE WORKER REPLAY PASS: existing failure verified and routed; no retry, writes or promotion")
+          PY
   event-router:
     needs: [unit, planner, coding-pilot, live-lock, evidence]
     if: github.event.repository.private == false && (always() && github.ref == 'refs/heads/engineering/control-plane')

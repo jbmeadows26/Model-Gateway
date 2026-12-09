@@ -79,3 +79,28 @@ class WorkerTests(unittest.TestCase):
             verify_event(original,[original,dict(original)])
         with self.assertRaises(ValueError):
             verify_event(original,[{**original,"head":"b"*40}])
+
+    def test_newly_queued_event_is_reloaded_and_routed_without_retry(self):
+        from unittest.mock import patch
+        from ci_action_worker import verified_for_state,RUNTIME_RUN
+        extra=event(self.ident,999,"cpu-coder-native","failure","audit_acceptance_failure")
+        self.state["cpuQualificationEvents"]=[extra]
+        with patch("ci_action_worker.capture",side_effect=lambda api,i:[extra] if i==self.ident else []) as capture:
+            evidence=verified_for_state(object(),self.state,self.ident,"finalize")
+        self.assertEqual(evidence,[extra])
+        self.assertEqual([c.args[1] for c in capture.call_args_list],[HISTORICAL,LICENSE_RUN,RUNTIME_RUN,self.ident])
+        updated=finalize(self.state,evidence,self.ident)
+        self.assertEqual(updated["cpuQualificationEvents"][0]["status"],"awaiting_engineering_audit")
+        self.assertFalse(updated["cpuQualificationEvents"][0]["automaticRetry"])
+        self.assertNotIn("ciRemediation",updated)
+        self.assertEqual(self.state["cpuQualificationEvents"][0]["status"],"queued")
+
+    def test_newly_queued_event_requires_actual_matching_job(self):
+        from unittest.mock import patch
+        from ci_action_worker import verified_for_state
+        extra=event(self.ident,999,"cpu-coder-native","success","independent_review_required")
+        self.state["cpuQualificationEvents"]=[extra]
+        with patch("ci_action_worker.capture",return_value=[]):
+            evidence=verified_for_state(object(),self.state,self.ident,"claim")
+        with self.assertRaises(ValueError):
+            plan(self.state,evidence,self.proof,self.ident)

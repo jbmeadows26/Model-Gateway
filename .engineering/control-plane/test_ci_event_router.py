@@ -24,3 +24,26 @@ class EventTests(unittest.TestCase):
         self.assertEqual(r["revision"],3);self.assertIsNone(merge(r,[row]))
         with self.assertRaises(ValueError):
             merge(r,[{**row,"decision":"promotion"}])
+
+    def test_capture_requires_exact_repository_run_and_attempt(self):
+        from ci_event_router import capture,PATH,REPO
+        head="a"*40
+        class API:
+            def __init__(self):
+                self.run=dict(id=123,head_sha=head,run_attempt=1,head_branch="engineering/control-plane",event="push",path=PATH,repository={"full_name":REPO},head_repository={"full_name":REPO})
+                self.jobs=[dict(id=i,run_id=123,run_attempt=1,head_sha=head,name=name,status="completed",conclusion="success",steps=[{"name":s,"conclusion":"success"} for s in STEPS[name]]) for i,name in enumerate(STEPS,1)]
+            def request(self,method,url):
+                self.assert_read(method)
+                return {"total_count":len(self.jobs),"jobs":self.jobs} if "/jobs?" in url else self.run
+            def assert_read(self,method):
+                if method!="GET": raise AssertionError("unexpected mutation")
+        a=API()
+        self.assertEqual(len(capture(a,(123,head,1))),2)
+        a.jobs[0]["run_attempt"]=2
+        with self.assertRaises(ValueError): capture(a,(123,head,1))
+        a=API();a.jobs[0]["run_id"]=124
+        with self.assertRaises(ValueError): capture(a,(123,head,1))
+        a=API();a.jobs[1]["id"]=a.jobs[0]["id"]
+        with self.assertRaises(ValueError): capture(a,(123,head,1))
+        a=API();a.run["head_repository"]={"full_name":"other/repo"}
+        with self.assertRaises(ValueError): capture(a,(123,head,1))

@@ -122,6 +122,23 @@ def finalize(s,verified,identity):
     if changed: out["revision"]+=1
     return out if changed else None
 
+def verified_for_state(api,state,identity,mode):
+    """Re-fetch every newly queued event by its stored run/head/attempt.
+    Only approved qualification workflows may be read; capture enforces identity.
+    Historical corrective actions remain fixed and cannot be extended by queue data.
+    """
+    events=rows(state)
+    if mode not in {"claim","finalize"}:
+        raise ValueError("unknown action")
+    identities=[HISTORICAL,LICENSE_RUN,RUNTIME_RUN]
+    if mode=="finalize":
+        identities.append(identity)
+    identities.extend((e["run"],e["head"],e["attempt"]) for e in events if e["status"]=="queued")
+    verified=[]
+    for item in dict.fromkeys(identities):
+        verified.extend(capture(api,item))
+    return verified
+
 def main():
     if os.environ.get("GITHUB_REF")!="refs/heads/engineering/control-plane" or os.environ.get("GITHUB_EVENT_NAME")!="push":
         raise ValueError("wrong workflow scope")
@@ -130,17 +147,16 @@ def main():
     if not SHA.fullmatch(identity[1]) or identity[2]!=1:
         raise ValueError("no automatic run-attempt retry")
     api=GitHubStore(os.environ["GH_TOKEN"])
-    verified=capture(api,HISTORICAL)+capture(api,LICENSE_RUN)+capture(api,RUNTIME_RUN)
     if mode=="claim":
         with open(sys.argv[2]) as f: proof=json.load(f)
-    elif mode=="finalize":
-        verified+=capture(api,identity)
-    else: raise ValueError("unknown action")
+    elif mode!="finalize": raise ValueError("unknown action")
     for _ in range(3):
         remote=api.request("GET",STATE+"?ref=engineering%2Fcontrol-plane-state")
         if remote.get("encoding")!="base64" or not SHA.fullmatch(remote.get("sha","")):
             raise ValueError("invalid state object")
         s=json.loads(base64.b64decode(remote["content"]))
+        # Reload evidence after each CAS conflict; a new event may have arrived.
+        verified=verified_for_state(api,s,identity,mode)
         if mode=="claim": updated,selected=plan(s,verified,proof,identity)
         else: updated=finalize(s,verified,identity);selected=False
         if updated is None: break

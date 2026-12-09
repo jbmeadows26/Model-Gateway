@@ -49,12 +49,18 @@ def capture(api,identity):
     r=api.request("GET",API_BASE+"/actions/runs/"+str(run))
     if (r.get("id")!=run or r.get("head_sha")!=head or r.get("run_attempt")!=attempt
         or r.get("head_branch")!="engineering/control-plane" or r.get("event")!="push"
-        or r.get("path","").split("@")[0]!=PATH or r.get("repository",{}).get("full_name")!=REPO):
+        or r.get("path","").split("@")[0]!=PATH or r.get("repository",{}).get("full_name")!=REPO
+        or r.get("head_repository",{}).get("full_name")!=REPO):
         raise ValueError("run identity mismatch")
     j=api.request("GET",API_BASE+"/actions/runs/"+str(run)+"/jobs?filter=latest&per_page=100")
     rows=j.get("jobs",[])
-    if j.get("total_count")!=len(rows) or len(rows)>100:
+    if not isinstance(rows,list) or not rows or j.get("total_count")!=len(rows) or len(rows)>100:
         raise ValueError("incomplete jobs")
+    if any(type(x.get("id")) is not int or x["id"]<1 or x.get("run_id")!=run
+           or x.get("run_attempt")!=attempt or x.get("head_sha")!=head for x in rows):
+        raise ValueError("job identity mismatch")
+    if len({x["id"] for x in rows})!=len(rows):
+        raise ValueError("duplicate job identity")
     events=[]
     for name in STEPS:
         hits=[x for x in rows if x.get("name")==name]
