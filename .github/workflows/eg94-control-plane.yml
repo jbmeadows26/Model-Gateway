@@ -252,3 +252,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .engineering/control-plane/remediation_live.py
+  archive-checksums:
+    needs: unit
+    if: github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-archive]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Collect exact archive hashes from signed Debian repositories
+        run: |
+          docker run --rm -v "$PWD/.engineering/control-plane/apt-packages.lock:/opt/apt-packages.lock:ro" -v "$PWD/.engineering/control-plane/archive-lock.sh:/opt/archive-lock.sh:ro" node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb sh /opt/archive-lock.sh > /tmp/eg94-deb-hashes
+          echo "ARCHIVE_LOCK_BASE64: $(base64 -w0 /tmp/eg94-deb-hashes)"
+          test "$(wc -l < /tmp/eg94-deb-hashes)" -eq 41
