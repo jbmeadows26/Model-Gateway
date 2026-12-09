@@ -67,3 +67,62 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .engineering/control-plane/ledger.py plan
+  live-lock:
+    needs: unit
+    if: github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-lock]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify live CAS and lease release on disposable ledger
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/live_lock.py
+  evidence:
+    needs: unit
+    if: github.ref == 'refs/heads/engineering/control-plane'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify historical GitHub run and exact-head independent review gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/evidence.py
+  event-router:
+    needs: [unit, planner, coding-pilot, live-lock, evidence]
+    if: always() && github.ref == 'refs/heads/engineering/control-plane'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Route actual job outcomes without autonomous writes
+        env:
+          UNIT_RESULT: ${{ needs.unit.result }}
+          PLANNER_RESULT: ${{ needs.planner.result }}
+          PILOT_RESULT: ${{ needs.coding-pilot.result }}
+          LOCK_RESULT: ${{ needs.live-lock.result }}
+          EVIDENCE_RESULT: ${{ needs.evidence.result }}
+        run: |
+          python3 - <<'PY'
+          import os,sys,json
+          sys.path.insert(0,'.engineering/control-plane')
+          from remediation import route
+          for name,var in [('unit','UNIT_RESULT'),('planner','PLANNER_RESULT'),('coding-pilot','PILOT_RESULT'),('live-lock','LOCK_RESULT'),('evidence','EVIDENCE_RESULT')]:
+              outcome=os.environ[var]
+              print(json.dumps({'job':name,'result':outcome,'decision':route('completed',outcome,name,int(os.environ['GITHUB_RUN_ATTEMPT']))}))
+          PY
