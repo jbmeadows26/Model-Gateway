@@ -51,7 +51,7 @@ async function verifyInstalled(signal){
   installed=true;status('Download verified. Ready for local execution.');
  }catch(e){installed=false;status(e.name==='AbortError'?'Download cancelled.':e.message);}
 `+upgraded.slice(after);
- const removeStart=upgraded.indexOf('$("remove").onclick='),removeEnd=upgraded.indexOf('\\n',removeStart);
+ const removeStart=upgraded.indexOf('$("remove").onclick='),removeEnd=upgraded.indexOf(String.fromCharCode(10),removeStart);
  assert(removeStart>=0&&removeEnd>removeStart);
  upgraded=upgraded.slice(0,removeStart)+`$("remove").onclick=async()=>{if(busy)return;busy=true;controls();try{
   await withDeviceResourceLease({work:async()=>{worker?.terminate();worker=null;await caches.delete(cacheName);},dispose:async()=>!await caches.has(cacheName)});
@@ -59,9 +59,9 @@ async function verifyInstalled(signal){
  }catch(e){status(e.message);}finally{busy=false;controls();}};`+upgraded.slice(removeEnd);
  // Direct specialist installer inference bypasses shared workspace admission.
  // Disable that route in this overlay, retaining explicit install/remove.
- const runStart=upgraded.indexOf('$("run").onclick='),cancelStart=upgraded.indexOf('$("cancel").onclick=',runEnd=upgraded.indexOf('\\n',runStart);
- assert(runStart>=0&&cancelStart>runStart&&runEnd>runStart);
- upgraded=upgraded.slice(0,runStart)+'$("run").onclick=()=>status("Use the isolated workspace for local evaluation.");\\n'+upgraded.slice(cancelStart);
+ const runStart=upgraded.indexOf('$("run").onclick='),cancelStart=upgraded.indexOf('$("cancel").onclick=';
+ assert(runStart>=0&&cancelStart>runStart);
+ upgraded=upgraded.slice(0,runStart)+'$("run").onclick=()=>status("Use the isolated workspace for local evaluation.");'+String.fromCharCode(10)+upgraded.slice(cancelStart);
  writeFileSync(path,upgraded);
  return {...c,manifest};
 });
