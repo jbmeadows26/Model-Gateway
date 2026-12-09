@@ -1,0 +1,36 @@
+{
+  "model": "local/flint",
+  "enabled_providers": [
+    "local"
+  ],
+  "autoupdate": false,
+  "share": "disabled",
+  "permission": {
+    "*": "deny",
+    "read": "allow",
+    "edit": "allow",
+    "glob": "allow",
+    "grep": "allow",
+    "todowrite": "allow"
+  },
+  "provider": {
+    "local": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Free-only Unix proxy",
+      "options": {
+        "baseURL": "http://127.0.0.1:8765/v1",
+        "apiKey": "local-proxy-not-a-secret"
+      },
+      "models": {
+        "flint": {
+          "name": "Flint free",
+          "tool_call": true,
+          "limit": {
+            "context": 32768,
+            "output": 4096
+          }
+        }
+      }
+    }
+  }
+}
