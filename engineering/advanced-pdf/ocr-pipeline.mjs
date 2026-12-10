@@ -15,7 +15,7 @@ export async function runPdfOcr(file,{parser,pages,signal,withLease,recognize,di
  pages.some(p=>!Number.isSafeInteger(p)||p<1||p>LIMITS.pages))bad('invalid-ocr-page-selection');
  if([withLease,recognize,dispose,onProgress].some(f=>typeof f!=='function'))bad('resource-adapter-required');
  signal?.throwIfAborted();
- return withLease({signal,dispose,work:async active=>{
+ return withLease({signal,dispose:async()=>{const settled=await dispose();return settled===true&&parser?.isReleased?.()===true;},work:async active=>{
   const {sha256}=await admitPdf(file,active);const results=[];
   // Reparse for one selected raster, destroy parser, then run one OCR. Never retain all raster images.
   for(const number of pages){

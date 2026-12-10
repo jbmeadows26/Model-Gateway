@@ -16,7 +16,7 @@ export async function admitPdf(file,signal){
  return {data,sha256:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')};
 }
 export async function extractPdf(file,{parser,signal,onProgress=()=>{},onRaster,rasterPage,onDiagnostic}={}){
- if(parser?.version!==PARSER_VERSION||typeof parser.getDocument!=='function')fail('unverified-parser-version');
+ if(parser?.version!==PARSER_VERSION||typeof parser.getDocument!=='function'||typeof parser.isReleased!=='function')fail('unverified-parser-version');
  if(rasterPage!==undefined&&(!Number.isSafeInteger(rasterPage)||rasterPage<1||rasterPage>LIMITS.pages||typeof onRaster!=='function'))fail('invalid-raster-page');
  const {data,sha256}=await admitPdf(file,signal);check(signal);
  // No viewer, annotation/action execution, external resource URLs or model inference.
@@ -26,8 +26,12 @@ export async function extractPdf(file,{parser,signal,onProgress=()=>{},onRaster,
  let task;
  try{task=parser.getDocument({data,stopAtErrors:true,enableXfa:false,useWorkerFetch:false,disableFontFace:true,
   useSystemFonts:false,disableRange:true,disableStream:true,disableAutoFetch:true,isEvalSupported:false,useWasm:false,maxImageSize:LIMITS.maxEmbeddedImagePixels});}catch(e){report(e);fail('parser-rejected');}
- let reason,teardown,renderTask;
- const stop=code=>{reason??=code;renderTask?.cancel();teardown??=Promise.resolve().then(()=>task.destroy()).catch(()=>{});};
+ if(typeof task.forceTerminate!=='function')fail('parser-worker-ownership-required');
+ let reason,renderTask,rejectStopped;
+ const stopped=new Promise((_,reject)=>{rejectStopped=reject;});
+ void stopped.catch(()=>{});
+ const bounded=value=>Promise.race([Promise.resolve(value),stopped]);
+ const stop=code=>{if(reason)return;reason=code;try{renderTask?.cancel();}catch{}rejectStopped(new PdfError(code));};
  const abort=()=>stop('cancelled');
  signal?.addEventListener('abort',abort,{once:true});
  const timer=setTimeout(()=>stop('deadline'),LIMITS.deadlineMs);
@@ -35,18 +39,18 @@ export async function extractPdf(file,{parser,signal,onProgress=()=>{},onRaster,
  const guard=()=>{if(reason)fail(reason);check(signal);};
  try{
   if(signal?.aborted)abort();
-  const doc=await task.promise;guard();
+  const doc=await bounded(task.promise);guard();
   if(!Number.isSafeInteger(doc.numPages)||doc.numPages<1||doc.numPages>LIMITS.pages)fail('page-limit');
   if(rasterPage!==undefined&&rasterPage>doc.numPages)fail('invalid-raster-page');
   const pages=[];let spans=0,characters=0;
   for(let number=1;number<=doc.numPages;number++){
-   stage='page-load';guard();const page=await doc.getPage(number);guard();
+   stage='page-load';guard();const page=await bounded(doc.getPage(number));guard();
    const view=Array.from(page.view),rotation=page.rotate;
    if(view.length!==4||!view.every(Number.isFinite)||!Number.isFinite(rotation))fail('invalid-page-geometry');
    stage='text-extraction';const reader=page.streamTextContent({includeMarkedContent:false,disableNormalization:true}).getReader(),records=[];
    try{
     while(true){
-     guard();const {done,value}=await reader.read();guard();if(done)break;
+     guard();const {done,value}=await bounded(reader.read());guard();if(done)break;
      for(const item of value.items){
       if(++spans>LIMITS.spans)fail('span-limit');
       if(typeof item.str!=='string'||!Array.isArray(item.transform)||item.transform.length!==6||
@@ -56,7 +60,7 @@ export async function extractPdf(file,{parser,signal,onProgress=()=>{},onRaster,
        direction:typeof item.dir==='string'?item.dir:null,endOfLine:item.hasEOL===true});
      }
     }
-   }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+   }finally{try{await bounded(Promise.resolve().then(()=>reader.cancel()));}finally{reader.releaseLock();}}
    guard();
    const textPresent=records.some(x=>x.text.trim());
    let raster=null,imageOperators='not-assessed';
@@ -65,7 +69,7 @@ export async function extractPdf(file,{parser,signal,onProgress=()=>{},onRaster,
     // PDF.js operator IDs are taken from the exact pinned parser, not guessed.
     const ops=parser.OPS;
     if(!ops)fail('missing-parser-operators');
-    stage='operator-list';const list=await page.getOperatorList();guard();
+    stage='operator-list';const list=await bounded(page.getOperatorList());guard();
     const imageOps=new Set(['paintImageXObject','paintInlineImageXObject','paintInlineImageXObjectGroup','paintImageMaskXObject','paintImageMaskXObjectGroup','paintImageXObjectRepeat','paintImageMaskXObjectRepeat','paintSolidColorImageMask'].map(k=>ops[k]).filter(Number.isInteger));
     imageOperators=list.fnArray.some(x=>imageOps.has(x))?'image-operator-present':'no-image-operator-observed';
     if((rasterPage===undefined||rasterPage===number)&&(!textPresent||imageOperators==='image-operator-present')){
@@ -79,12 +83,12 @@ export async function extractPdf(file,{parser,signal,onProgress=()=>{},onRaster,
      try{
       const ctx=canvas.getContext('2d');if(!ctx)fail('canvas-unavailable');
       stage='page-render';renderTask=page.render({canvas,canvasContext:ctx,viewport,background:'#ffffff',annotationMode:parser.AnnotationMode.DISABLE});
-      await renderTask.promise;renderTask=null;guard();
-      stage='raster-encoding';const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new PdfError('raster-encode-failed')),'image/png'));guard();
-      const bytes=await blob.arrayBuffer();guard();
-      const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');guard();
+      await bounded(renderTask.promise);renderTask=null;guard();
+      stage='raster-encoding';const blob=await bounded(new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new PdfError('raster-encode-failed')),'image/png')));guard();
+      const bytes=await bounded(blob.arrayBuffer());guard();
+      const hash=Array.from(new Uint8Array(await bounded(crypto.subtle.digest('SHA-256',bytes))),b=>b.toString(16).padStart(2,'0')).join('');guard();
       raster={page:number,documentSha256:sha256,imageSha256:hash,width,height,rotation,scale,source:'pdf-page-raster',ocr:'not-run'};
-      stage='raster-consumer';await onRaster({blob,...raster});guard();
+      stage='raster-consumer';await bounded(onRaster({blob,...raster}));guard();
      }finally{renderTask=null;canvas.width=0;canvas.height=0;}
     }
    }
@@ -96,5 +100,14 @@ export async function extractPdf(file,{parser,signal,onProgress=()=>{},onRaster,
   return {schema:'gateway.pdf-extraction.candidate.v1',sha256,parserVersion:PARSER_VERSION,pages,limits:LIMITS,
    interpretation:'none',mixedContent:'not-assessed'};
  }catch(e){report(e);if(reason)fail(reason);if(e instanceof PdfError)throw e;fail('parser-rejected');}
- finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);await(teardown??Promise.resolve().then(()=>task.destroy()));}
+ finally{
+  try{
+   if(reason){void Promise.resolve().then(()=>task.destroy()).catch(()=>{});}
+   else{await bounded(Promise.resolve().then(()=>task.destroy()));}
+  }catch(e){if(reason)fail(reason);fail('parser-teardown-failed');}
+  finally{
+   try{task.forceTerminate();}catch{fail('parser-termination-failed');}
+   finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}
+  }
+ }
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 const root='acceptance-florence-ocr/',dir=root+'pdf-assets/';
 await mkdir(dir,{recursive:true});
-const sources={'ingest.mjs':'engineering/advanced-pdf/ingest.mjs','ocr-pipeline.mjs':'engineering/advanced-pdf/ocr-pipeline.mjs','pdf.mjs':'node_modules/pdfjs-dist/legacy/build/pdf.mjs','pdf.worker.mjs':'node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs','device-resource-lease.mjs':'resource-track/scripts/device-resource-lease.mjs','device-pdf-resource.mjs':'resource-track/scripts/device-pdf-resource.mjs'};
+const sources={'owned-parser.mjs':'engineering/advanced-pdf/owned-parser.mjs','ingest.mjs':'engineering/advanced-pdf/ingest.mjs','ocr-pipeline.mjs':'engineering/advanced-pdf/ocr-pipeline.mjs','pdf.mjs':'node_modules/pdfjs-dist/legacy/build/pdf.mjs','pdf.worker.mjs':'node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs','device-resource-lease.mjs':'resource-track/scripts/device-resource-lease.mjs','device-pdf-resource.mjs':'resource-track/scripts/device-pdf-resource.mjs'};
 const manifest=JSON.parse(await readFile(root+'manifest.json','utf8'));
 assert.equal(manifest.model,'onnx-community/Florence-2-base-ft');assert.equal(manifest.revision,'e88a44eaf3791a35eae0c5a47b3dbcd36e67eb6f');assert.equal(manifest.runtime,'3.8.1');
 const assets={};for(const [name,src] of Object.entries(sources)){await copyFile(src,dir+name);assets[name]=createHash('sha256').update(await readFile(dir+name)).digest('hex');}

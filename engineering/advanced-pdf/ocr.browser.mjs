@@ -45,51 +45,13 @@ try{
   // installed same-origin module URL for WebKit (the previously passing URL
   // transport), with no fake-worker fallback and no offline server access.
   const expectedWorkerHash='8336aabf764cb08c818555a2fd2545e4fed10837146de927564875c93b3c4f83';
-  const parser={version:nativeParser.version,OPS:nativeParser.OPS,AnnotationMode:nativeParser.AnnotationMode,
-   getDocument(options){
-    // Keep PDF.js's public worker port API; ingest owns cancellation and task
-    // disposal. No private API, network fallback or parser setting changes.
-    if(!window.pdfWorkerBytes)throw Error('Verified offline worker absent');
-    const fromCacheUrl=engine==='webkit';
-    const url=fromCacheUrl?new URL('./pdf-assets/pdf.worker.mjs',location.href).href:URL.createObjectURL(new Blob([window.pdfWorkerBytes],{type:'text/javascript'}));
-    let port,wrapped,task,released=false;
-    const release=()=>{if(released)return;released=true;try{wrapped?.destroy();}finally{port?.terminate();if(!fromCacheUrl)URL.revokeObjectURL(url);}};
-    try{
-     port=new Worker(url,{type:'module'});
-     wrapped=new nativeParser.PDFWorker({port});
-     task=nativeParser.getDocument({...options,worker:wrapped});
-     const originalDestroy=task.destroy.bind(task);
-     // WebKit diagnostic #007: task.promise never settled; at the existing
-     // parser deadline, originalDestroy also never settled. Terminate the
-     // dedicated port on cancellation rather than await an unresponsive worker.
-     // Never turn an incomplete load/cleanup into an accepted result.
-     if(fromCacheUrl){
-      let loaded=false,teardown;
-      const began=performance.now();
-      let rejectTerminated;
-      const terminated=new Promise((_,reject)=>{rejectTerminated=reject;});
-      const documentReady=Promise.race([task.promise.then(doc=>{loaded=true;return doc;}),terminated]);
-      const destroy=()=>teardown??=(async()=>{
-       if(!loaded){
-        try{rejectTerminated(Error('PDF worker terminated before document initialization'));}finally{release();}
-        // Best-effort PDF.js bookkeeping, never wait for a dead worker.
-        void Promise.resolve().then(originalDestroy).catch(()=>{});
-        return;
-       }
-       let timer;
-       try{
-        await Promise.race([Promise.resolve().then(originalDestroy),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('PDF worker teardown exceeded parser deadline')),Math.max(0,30000-(performance.now()-began)));})]);
-       }finally{clearTimeout(timer);release();}
-      })();
-      return {promise:documentReady,set onPassword(callback){task.onPassword=callback;},destroy};
-     }
-     let disposed=false;
-     let teardown;
-     const destroy=()=>teardown??=(async()=>{try{await originalDestroy();}finally{if(!disposed){disposed=true;release();}}})();
-     task.destroy=destroy;
-     return task;
-    }catch(e){release();throw e;}
-   }};
+  const {createOwnedPdfParser}=await import('./pdf-assets/owned-parser.mjs');
+  const parser=createOwnedPdfParser(nativeParser,()=>{
+   if(!window.pdfWorkerBytes)throw Error('Verified offline worker absent');
+   if(engine==='webkit')return {url:new URL('./pdf-assets/pdf.worker.mjs',location.href).href};
+   const url=URL.createObjectURL(new Blob([window.pdfWorkerBytes],{type:'text/javascript'}));
+   return {url,revoke:()=>URL.revokeObjectURL(url)};
+  });
   window.loadVerifiedPdfWorker=async()=>{
    const key=new URL('./pdf-assets/pdf.worker.mjs',location.href).href;
    if(!await caches.has('eg-local-shell-v1-florence-ocr'))throw Error('Installed PDF shell absent');

@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test engineering/advanced-pdf/admission.test.mjs engineering/advanced-pdf/chunks.test.mjs engineering/advanced-pdf/ocr-pipeline.test.mjs engineering/advanced-pdf/verify-pdf-artifact.test.mjs
+      - run: node --test engineering/advanced-pdf/runtime-cleanup.test.mjs engineering/advanced-pdf/admission.test.mjs engineering/advanced-pdf/chunks.test.mjs engineering/advanced-pdf/ocr-pipeline.test.mjs engineering/advanced-pdf/verify-pdf-artifact.test.mjs
   browser:
     needs: admission
     runs-on: ubuntu-24.04
