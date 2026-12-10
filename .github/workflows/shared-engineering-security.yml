@@ -177,3 +177,86 @@ jobs:
           assert.equal(Number(process.env.AUDIT_EXIT),0,'npm audit failed or found a high/critical advisory');
           assert.equal(v.high+v.critical,0,'high/critical advisories block acceptance');
           NODE
+  cpu-security-candidate:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Resolve and audit isolated patched dependency candidate
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          out="$GITHUB_WORKSPACE/cpu-security-candidate"
+          mkdir "$out"
+          cp .engineering/control-plane/cpu-tools/package{,-lock}.json "$out/"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          touch "$work/user.npmrc" "$work/global.npmrc"
+          cd "$out"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const p=JSON.parse(fs.readFileSync('package.json','utf8'));
+          assert.deepEqual(p.dependencies,{'@huggingface/transformers':'3.8.1'});
+          assert.ok(!p.overrides);
+          p.overrides={sharp:'0.35.6',tar:'8.1.5'};
+          fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');
+          NODE
+          runnpm() {
+            env -i PATH="$PATH" HOME="$work" CI=true npm "$@" --ignore-scripts --registry=https://registry.npmjs.org/ --userconfig="$work/user.npmrc" --globalconfig="$work/global.npmrc"
+          }
+          runnpm install --package-lock-only --no-audit --no-fund
+          test ! -d node_modules
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const p=JSON.parse(fs.readFileSync('package-lock.json','utf8'));
+          assert.equal(p.lockfileVersion,3);
+          let sharp=0,tar=0;
+          for(const [path,v] of Object.entries(p.packages)){
+            if(!path)continue;
+            assert.ok(path.startsWith('node_modules/')&&!v.link);
+            const u=new URL(v.resolved);
+            assert.equal(u.origin,'https://registry.npmjs.org');
+            assert.equal(u.username+u.password+u.search+u.hash,'');
+            assert.match(v.integrity,/^sha512-[A-Za-z0-9+/]+={0,2}$/);
+            if(path.endsWith('/sharp')){assert.equal(v.version,'0.35.6');sharp++;}
+            if(path.endsWith('/tar')){assert.equal(v.version,'8.1.5');tar++;}
+          }
+          assert.ok(sharp&&tar);
+          NODE
+          set +e
+          runnpm audit --json --audit-level=high > audit.json
+          code=$?
+          set -e
+          AUDIT_EXIT="$code" node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const r=JSON.parse(fs.readFileSync('audit.json','utf8'));
+          assert.equal(r.auditReportVersion,2);
+          assert.ok(!r.error&&r.metadata&&r.vulnerabilities);
+          const v=r.metadata.vulnerabilities;
+          for(const k of ['info','low','moderate','high','critical','total'])assert.ok(Number.isInteger(v[k])&&v[k]>=0);
+          assert.equal(v.total,v.info+v.low+v.moderate+v.high+v.critical);
+          console.log('Candidate advisory counts:',JSON.stringify(v));
+          assert.equal(Number(process.env.AUDIT_EXIT),0);
+          assert.equal(v.high+v.critical,0);
+          NODE
+          sha256sum package.json package-lock.json audit.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: cpu-security-candidate
+          path: cpu-security-candidate/
+          if-no-files-found: error
+          retention-days: 7
