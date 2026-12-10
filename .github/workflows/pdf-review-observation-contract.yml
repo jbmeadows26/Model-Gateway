@@ -2,7 +2,7 @@ name: PDF review observation handoff contract
 on:
   push:
     branches: [engineering/independent-document-review]
-    paths: ['local-review/pdf-pipeline-observation.mjs', 'tests/pdf-pipeline-observation.test.mjs', '.github/workflows/pdf-review-observation-contract.yml']
+    paths: ['local-review/pdf-invoice-review.mjs', 'tests/pdf-invoice-review.test.mjs', 'local-review/pdf-pipeline-observation.mjs', 'tests/pdf-pipeline-observation.test.mjs', '.github/workflows/pdf-review-observation-contract.yml']
 permissions:
   contents: read
 jobs:
@@ -16,4 +16,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test tests/pdf-review-contract.test.mjs tests/pdf-pipeline-observation.test.mjs
+      - run: node --test tests/pdf-review-contract.test.mjs tests/pdf-pipeline-observation.test.mjs tests/pdf-invoice-review.test.mjs
