@@ -16,20 +16,26 @@ assert(line?.endsWith(');'));
 const template=JSON.parse(line.slice(prefix.length,-2));
 const cache='eg-private-dual-shell-differential';
 const rootWorker='const cacheName='+JSON.stringify(cache)+';\nconst assets=new Set(["/workspace"]),runtimeAssets=new Map([]);\n'+template;
-const workspace='<!doctype html><title>Controlled workspace</title><main>OFFLINE SHELL</main><script>if(navigator.onLine!==false)navigator.serviceWorker.register("/private-dual-offline-sw.js",{scope:"/"}).catch(()=>{});</script>';
 const hash=s=>createHash('sha256').update(s).digest('hex');
-const expected=hash(workspace);
 const cases=[
+ {id:'three-scopes-no-route-existing-registration',children:true,route:false,transport:'offline',closeBefore:false,registration:'existing',updateViaCache:'imports'},
+ {id:'three-scopes-no-route-cache-all',children:true,route:false,transport:'offline',closeBefore:false,registration:'existing',updateViaCache:'all'},
+ {id:'three-scopes-no-route-cache-all-no-registration',children:true,route:false,transport:'offline',closeBefore:false,registration:'never',updateViaCache:'all'},
  {id:'root-only-route',children:false,route:true,transport:'offline',closeBefore:false},
  {id:'three-scopes-route',children:true,route:true,transport:'offline',closeBefore:false},
  {id:'three-scopes-no-route',children:true,route:false,transport:'offline',closeBefore:false},
  {id:'three-scopes-close-first',children:true,route:true,transport:'offline',closeBefore:true},
  {id:'three-scopes-server-deny-control',children:true,route:true,transport:'server-deny-only',closeBefore:false},
 ];
-const evidence={schema:'eg.workspace.offline-differential.v1',engine,commit:process.env.GATEWAY_TEST_SHA,scope:'controlled root template and child registrations; no model inference; no native qualification',templateSha256:hash(template),workspaceSha256:expected,cases:[]};
+const evidence={schema:'eg.workspace.offline-differential.v1',engine,commit:process.env.GATEWAY_TEST_SHA,scope:'controlled root template and child registrations; no model inference; no native qualification',templateSha256:hash(template),cases:[]};
 const childWorker='self.addEventListener("install",e=>e.waitUntil(self.skipWaiting()));self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));self.addEventListener("fetch",()=>{});';
 for(const spec of cases){
  const row={...spec,setup:false,serverRequests:[],outbound:[],navigation:null};evidence.cases.push(row);
+ const registration=spec.registration??'always',updateViaCache=spec.updateViaCache??'imports';
+ const source=JSON.stringify({scope:'/',updateViaCache});
+ const boot=registration==='never'?'':registration==='existing'?`if(navigator.onLine!==false)navigator.serviceWorker.getRegistration('/').then(r=>{if(!r)return navigator.serviceWorker.register('/private-dual-offline-sw.js',${source});}).catch(()=>{});`:`if(navigator.onLine!==false)navigator.serviceWorker.register('/private-dual-offline-sw.js',${source}).catch(()=>{});`;
+ const workspace='<!doctype html><title>Controlled workspace</title><main>OFFLINE SHELL</main><script>'+boot+'</script>';
+ const expected=hash(workspace);row.workspaceSha256=expected;
  let phase='setup',browser,context,profile,server;
  try{
   server=createServer((req,res)=>{
@@ -45,7 +51,7 @@ for(const spec of cases){
    else if(/^\/local-(vision|speech)\/$/.test(pathname)){body='<!doctype html><title>Controlled installer</title>';type='text/html';}
    else if(/^\/local-(vision|speech)\/sw\.js$/.test(pathname)){body=childWorker;type='text/javascript';}
    if(req.method!=='GET'||body===undefined){res.writeHead(404).end();return;}
-   res.writeHead(200,{'Content-Type':type}).end(body);
+   res.writeHead(200,{'Content-Type':type,...(type==='text/javascript'&&spec.updateViaCache?{'Cache-Control':'public, max-age=86400'}:{})}).end(body);
   });
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
   const origin='http://127.0.0.1:'+server.address().port;
@@ -57,11 +63,12 @@ for(const spec of cases){
   context.on('request',request=>{const u=new URL(request.url());if(!['blob:','data:','about:'].includes(u.protocol)&&u.origin!==origin)row.outbound.push(u.origin);});
   if(spec.route)await context.route(u=>u.origin!==origin,r=>r.abort());
   await page.goto(origin+'/workspace',{timeout:15000});
+  if(registration==='never')await page.evaluate(async updateViaCache=>{await navigator.serviceWorker.register('/private-dual-offline-sw.js',{scope:'/',updateViaCache});},updateViaCache);
   await page.waitForFunction(()=>navigator.serviceWorker.controller?.scriptURL.endsWith('/private-dual-offline-sw.js'),null,{timeout:15000});
   if(spec.children)for(const scope of ['/local-vision/','/local-speech/']){
    const child=await context.newPage();
    await child.goto(origin+scope,{timeout:15000});
-   await child.evaluate(async scope=>{await navigator.serviceWorker.register(scope+'sw.js',{scope});},scope);
+   await child.evaluate(async ({scope,updateViaCache})=>{await navigator.serviceWorker.register(scope+'sw.js',{scope,updateViaCache});},{scope,updateViaCache});
    await child.waitForFunction(scope=>navigator.serviceWorker.controller?.scriptURL.endsWith(scope+'sw.js'),scope,{timeout:15000});
    await child.close();
   }
@@ -72,11 +79,12 @@ for(const spec of cases){
     const response=await (await caches.open(cacheName)).match(location.origin+'/workspace');
     if(response)digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await response.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
    }
-   return {digest,online:navigator.onLine,controller:navigator.serviceWorker.controller?.scriptURL??null,registrations:reg.map(r=>({scope:r.scope,active:r.active?.scriptURL??null,waiting:r.waiting?.scriptURL??null,installing:r.installing?.scriptURL??null}))};
+   return {digest,online:navigator.onLine,controller:navigator.serviceWorker.controller?.scriptURL??null,registrations:reg.map(r=>({scope:r.scope,active:r.active?.scriptURL??null,waiting:r.waiting?.scriptURL??null,installing:r.installing?.scriptURL??null,updateViaCache:r.updateViaCache}))};
   },cache);
   row.before=await snapshot(page);
   assert.equal(row.before.digest,expected);
   assert.equal(row.before.registrations.length,spec.children?3:1);
+  assert(row.before.registrations.every(r=>r.updateViaCache===updateViaCache));
   row.setup=true;
   let cold;
   if(spec.closeBefore){cold=await context.newPage();await page.close();}
