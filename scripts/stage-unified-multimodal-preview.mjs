@@ -65,6 +65,15 @@ async function verifyInstalled(signal){
  const runStart=upgraded.indexOf('$("run").onclick='),cancelStart=upgraded.indexOf('$("cancel").onclick=');
  assert(runStart>=0&&cancelStart>runStart);
  upgraded=upgraded.slice(0,runStart)+'$("run").onclick=()=>status("Use the isolated workspace for local evaluation.");'+String.fromCharCode(10)+upgraded.slice(cancelStart);
+ // Match the successful controlled cache-all registration configuration.
+ // Scope and script identity must match exactly; an inherited root registration
+ // is not the specialist registration. No change to production registrations.
+ const registrationAnchor='const registration=await navigator.serviceWorker.register(new URL("sw.js",scope),{scope:scope.pathname});';
+ assert.equal(upgraded.split(registrationAnchor).length,2,'Pinned SW registration drift');
+ upgraded=upgraded.replace(registrationAnchor,`const expectedScript=new URL("sw.js",scope).href;
+ const existingRegistration=await navigator.serviceWorker.getRegistration(scope.href);
+ const registration=existingRegistration?.scope===scope.href&&existingRegistration.active?.scriptURL===expectedScript&&existingRegistration.updateViaCache==="all"
+ ?existingRegistration:await navigator.serviceWorker.register(expectedScript,{scope:scope.pathname,updateViaCache:"all"});`);
  writeFileSync(path,upgraded);
  return {...c,manifest};
 });
@@ -91,7 +100,16 @@ writeFileSync(pagePath,html.replace('<main class="workspace">','<main class="wor
 const cssPath=join(out,'style.css');
 writeFileSync(cssPath,readFileSync(cssPath,'utf8')+`\n@media (max-width: 700px){\n.workspace[data-isolated-multimodal="true"]{height:auto!important;min-height:100dvh;overflow:visible!important;grid-template-rows:auto!important;align-content:start;}\n.workspace[data-isolated-multimodal="true"] .workarea{display:block;min-height:0;height:auto;overflow:visible;}\n.workspace[data-isolated-multimodal="true"] .composer,.workspace[data-isolated-multimodal="true"] .output,.workspace[data-isolated-multimodal="true"] .composer-scroll,.workspace[data-isolated-multimodal="true"] .output-body{height:auto;max-height:none;min-height:0;overflow:visible!important;}\n}\n`);
 const app=join(out,'app.mjs');
-writeFileSync(app,readFileSync(app,'utf8')+`
+const rootRegistration='if(navigator.onLine!==false&&navigator.serviceWorker)navigator.serviceWorker.register("/private-dual-offline-sw.js",{scope:"/"}).catch(error=>console.warn("Private offline preparation failed",error));';
+const stagedApp=readFileSync(app,'utf8');
+assert.equal(stagedApp.split(rootRegistration).length,2,'Root SW registration drift');
+const rootCacheRegistration=`if(navigator.onLine!==false&&navigator.serviceWorker)(async()=>{
+ const scope=new URL('/',location.origin).href,script=new URL('/private-dual-offline-sw.js',location.origin).href;
+ const existing=await navigator.serviceWorker.getRegistration(scope);
+ if(existing?.scope!==scope||existing.active?.scriptURL!==script||existing.updateViaCache!=="all")
+  await navigator.serviceWorker.register(script,{scope:'/',updateViaCache:'all'});
+})().catch(error=>console.warn("Private offline preparation failed",error));`;
+writeFileSync(app,stagedApp.replace(rootRegistration,rootCacheRegistration)+`
 import('./unified-workspace-specialists.mjs').then(({mountSpecialists})=>mountSpecialists({
  begin(){if(busy||durableBusy||authPending)return false;busy=true;report=null;original=null;$('results').replaceChildren();$('results').hidden=true;$('empty-state').hidden=false;$('export').disabled=true;authUI();return true;},
  complete(value){report=value;render(value);$('export').textContent='Download evaluation results';$('progress').textContent='Isolated local evaluation · not production approved';busy=false;authUI();updateMobileExecution();},

@@ -9,12 +9,17 @@ import assert from 'node:assert/strict';
 const engine=process.env.LOCAL_QA_ENGINE,engines={chromium,webkit,firefox};assert(Object.hasOwn(engines,engine));
 const root=resolve('private-dual-preview'),types={'.html':'text/html','.mjs':'text/javascript','.js':'text/javascript','.css':'text/css','.json':'application/json','.wasm':'application/wasm','.svg':'image/svg+xml'};
 const evidence={scope:'isolated-unified-specialist-workspace-online-shell',engine,sha:process.env.GATEWAY_TEST_SHA,physicalDevice:false,productionApproved:false,redistributionApproved:false,checks:[],outbound:[],forbidden:[]};
+const publicWorkerPaths=new Set(['/private-dual-offline-sw.js','/local-vision/sw.js','/local-speech/sw.js']);
 let privatePhase=false;
 const server=createServer(async(req,res)=>{try{
- const u=new URL(req.url,'http://localhost');if(privatePhase){evidence.forbidden.push({method:req.method,path:u.pathname});res.writeHead(503).end();return;}
+ const u=new URL(req.url,'http://localhost');if(privatePhase){const headers={};for(const k of ['service-worker','sec-fetch-dest','sec-fetch-mode','cache-control','pragma'])if(req.headers[k])headers[k]=req.headers[k];evidence.forbidden.push({method:req.method,path:u.pathname,headers});res.writeHead(503).end();return;}
  if(req.method!=='GET'||u.pathname.startsWith('/api/')){if(privatePhase)evidence.forbidden.push({method:req.method,path:u.pathname});res.writeHead(403).end();return;}
  let p=resolve(root,'.'+decodeURIComponent(u.pathname==='/workspace'?'/workspace.html':u.pathname));if(p!==root&&!p.startsWith(root+sep)){res.writeHead(403).end();return;}
  if((await stat(p)).isDirectory())p=resolve(p,'index.html');res.setHeader('Content-Type',types[extname(p)]||'application/octet-stream');
+ // Isolated fresh-profile preview: only exact public SW script responses
+ // receive the same cache lifetime as the successful diagnostic. No private
+ // request is served, and this is not a production caching policy.
+ if(publicWorkerPaths.has(u.pathname)&&!u.search)res.setHeader('Cache-Control','public, max-age=86400');
  if(p.endsWith('/worker.mjs'))res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'self' blob:");
  res.end(await readFile(p));
 }catch{res.writeHead(404).end();}});
@@ -67,6 +72,11 @@ try{
  // any model dispatch. No permanent installer/workspace tab, no network fallback.
  evidence.storageObservations.push({phase:'workspace-immediately-before-offline',observed:await cacheSnapshot(page)});
  evidence.expectedWorkspaceSHA256=createHash('sha256').update(await readFile(resolve(root,'workspace.html'))).digest('hex');
+ const registrations=await page.evaluate(async()=> (await navigator.serviceWorker.getRegistrations()).map(r=>({scope:r.scope,script:r.active?.scriptURL??null,updateViaCache:r.updateViaCache})));
+ evidence.workerRegistrations=registrations;
+ for(const [scope,script] of [['/','/private-dual-offline-sw.js'],['/local-vision/','/local-vision/sw.js'],['/local-speech/','/local-speech/sw.js']]){
+  assert(registrations.some(r=>r.scope===origin+scope&&r.script===origin+script&&r.updateViaCache==='all'),'Expected exact cache-all worker registration missing: '+scope);
+ }
  privatePhase=true;await context.setOffline(true);
  // Keep the browser context alive, but replace the workspace document with a
  // blank page before opening a new workspace document offline. No retained
