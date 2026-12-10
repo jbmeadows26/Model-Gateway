@@ -1,0 +1,49 @@
+name: Extended Gemma 4 vision accuracy (isolated)
+on:
+  push:
+    branches: [engineering/extended-vision-audio-accuracy]
+    paths: ['tests/extended-multimodal/gemma4-vision.browser.mjs', '.github/workflows/extended-gemma4-vision-accuracy.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: extended-gemma4-vision-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install pinned tools
+        run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0 @litert-lm/core@0.20.1 esbuild@0.28.2
+      - name: Stage verified model chunks and local runtime
+        run: |
+          node --check scripts/build-gemma4-vision-candidate.mjs
+          node --test tests/extended-multimodal/metrics.test.mjs
+          node --check tests/extended-multimodal/gemma4-vision.browser.mjs
+          node --check tests/gemma4-vision-lab/app.mjs
+          node --check tests/gemma4-vision-lab/sw.js
+          node scripts/build-gemma4-vision-candidate.mjs
+      - name: Actual offline desktop WebGPU image understanding
+        env:
+          HOME: /root
+          GATEWAY_TEST_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node tests/extended-multimodal/gemma4-vision.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: extended-gemma4-vision-evidence
+          path: extended-gemma4-vision-evidence/
+          if-no-files-found: error
+          retention-days: 7

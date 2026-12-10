@@ -1,0 +1,2 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {cases,exactOCR} from './florence-ocr-fixtures.mjs';
+test('frozen nine fixtures, unique ids, only whitespace normalization',()=>{assert.equal(cases.length,9);assert.equal(new Set(cases.map(c=>c.id)).size,9);for(const c of cases)assert(exactOCR(c.expected,c.lines.join(' ')));assert(exactOCR('A 25 B 17',' A 25\nB 17 '));for(const wrong of ['A 25 B 71','A 25B 17','A 25 B 17 extra','a 25 B 17'])assert(!exactOCR('A 25 B 17',wrong));assert(!exactOCR('2026-12-08','2026-12-8'))});

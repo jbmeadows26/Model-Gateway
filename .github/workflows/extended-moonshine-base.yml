@@ -1,0 +1,62 @@
+name: Extended Moonshine Base accuracy (isolated)
+on:
+  push:
+    branches: [engineering/extended-vision-audio-accuracy]
+    paths: ['tests/extended-multimodal/moonshine-base.browser.mjs', '.github/workflows/extended-moonshine-base.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: extended-moonshine-base-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit, firefox]
+        suite: [moonshine-base]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: c410e593e9e4257d90613b3733286e70fe9b72f3
+          path: qualified-model-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build pinned isolated browser shell
+        run: |
+          npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+          cd qualified-model-source
+          test "$(git rev-parse HEAD)" = "c410e593e9e4257d90613b3733286e70fe9b72f3"
+          GATEWAY_LOCAL_CANDIDATE=smollm2 node scripts/build-local-lab.mjs
+          mv .local-lab-build ../acceptance-smollm2
+      - name: Score contract tests and actual native offline inference
+        env:
+          HOME: /root
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+          GATEWAY_TEST_SHA: ${{ github.sha }}
+          SUITE: ${{ matrix.suite }}
+        run: |
+          node --test tests/extended-multimodal/metrics.test.mjs
+          node --check tests/extended-multimodal/$SUITE.browser.mjs
+          node scripts/build-moonshine-base-transcription-candidate.mjs
+          node tests/extended-multimodal/$SUITE.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: extended-${{ matrix.suite }}-${{ matrix.engine }}
+          path: extended-${{ matrix.suite }}-evidence/
+          if-no-files-found: error
+          retention-days: 7
