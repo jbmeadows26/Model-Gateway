@@ -1,0 +1,91 @@
+name: Shared engineering security gate
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+concurrency:
+  group: shared-security-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  security-regressions:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Run existing security contracts, plus owning-track unit contracts
+        env:
+          TRACK: ${{ github.head_ref }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          # No provider calls, account secrets, dependency installs or deployment.
+          common=(tests/backend.test.mjs tests/hosted-workflow.test.mjs tests/neon-store.test.mjs tests/direct-execution.test.mjs tests/agent-interoperability.test.mjs tests/operational-evidence.test.mjs)
+          extra=()
+          case "$TRACK" in
+            engineering/extended-vision-audio-accuracy)
+              extra=(tests/extended-multimodal/florence-ocr-fixtures.test.mjs tests/extended-multimodal/florence-regional-fixtures.test.mjs tests/extended-multimodal/metrics.test.mjs tests/extended-multimodal/speech-robustness-fixtures.test.mjs);;
+            engineering/independent-document-review)
+              extra=(tests/byok-review.test.mjs tests/pdf-review-contract.test.mjs tests/independent-document-review.test.mjs);;
+            engineering/device-adaptive-resources)
+              extra=(tests/device-adaptive-admission.test.mjs tests/device-pdf-resource.test.mjs tests/device-resource-install.test.mjs tests/device-resource-lifecycle.test.mjs tests/device-resource-profiles.test.mjs tests/resource-preview-policy.test.mjs);;
+            engineering/advanced-pdf-processing)
+              extra=(engineering/advanced-pdf/admission.test.mjs engineering/advanced-pdf/chunks.test.mjs engineering/advanced-pdf/ocr-pipeline.test.mjs engineering/advanced-pdf/verify-pdf-artifact.test.mjs);;
+            engineering/unified-multimodal-workspace)
+              extra=(engineering/unified-workspace/pdf-evidence.test.mjs tests/unified-workspace-admission.test.mjs tests/unified-workspace-media.test.mjs);;
+            engineering/native-voice-video-frames)
+              extra=(tests/native-media/lifecycle.test.mjs);;
+          esac
+          for file in "${common[@]}" "${extra[@]}"; do test -f "$file"; done
+          node --test "${common[@]}" "${extra[@]}"
+          if [ "$TRACK" = engineering/shared-qualification-artifact-integrity ]; then
+            cd qualification-framework
+            for file in test_artifact_pilot.py test_artifact_portfolio.py test_attempts.py test_canonical.py test_extended.py test_specialist.py; do test -f "$file"; done
+            python3 -m unittest -v test_artifact_pilot test_artifact_portfolio test_attempts test_canonical test_extended test_specialist
+          fi
+          # Control-plane-specific tests remain in its existing isolated push workflow.
+          printf 'Security contracts executed for exact head %s\n' "$EXPECTED_HEAD"
+  secret-scan:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan introduced commits with pinned Gitleaks
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$HEAD" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$HEAD"
+          git cat-file -e "$BASE^{commit}"
+          git merge-base "$BASE" "$HEAD" >/dev/null
+          # Do not use PR-controlled scanner rules, ignore files or inline allowances.
+          policy="$(mktemp -d)"
+          trap 'rm -rf "$policy"' EXIT
+          printf '[extend]\nuseDefault = true\n' > "$policy/gitleaks.toml"
+          touch "$policy/.gitleaksignore"
+          image='ghcr.io/gitleaks/gitleaks@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb'
+          docker pull "$image"
+          # Scanner receives repository bytes read-only, no network, credentials or Docker socket.
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
+            -v "$GITHUB_WORKSPACE:/repo:ro" -v "$policy:/policy:ro" \
+            "$image" git --config /policy/gitleaks.toml --gitleaks-ignore-path /policy/.gitleaksignore \
+            --ignore-gitleaks-allow --redact=100 --no-banner --log-opts="$BASE..$HEAD" /repo
