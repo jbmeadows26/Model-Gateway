@@ -156,8 +156,9 @@ jobs:
           NODE
           # No repository npmrc, credentials, lifecycle scripts or automatic fixes.
           # A registry failure or malformed audit report cannot count as a pass.
+          touch "$work/user.npmrc" "$work/global.npmrc"
           set +e
-          env -i PATH="$PATH" HOME="$work" CI=true npm audit --json --audit-level=high --ignore-scripts --registry=https://registry.npmjs.org/ --userconfig=/dev/null --globalconfig=/dev/null > audit.json
+          env -i PATH="$PATH" HOME="$work" CI=true npm audit --json --audit-level=high --ignore-scripts --registry=https://registry.npmjs.org/ --userconfig="$work/user.npmrc" --globalconfig="$work/global.npmrc" > audit.json
           code=$?
           set -e
           AUDIT_EXIT="$code" node --input-type=module <<'NODE'
