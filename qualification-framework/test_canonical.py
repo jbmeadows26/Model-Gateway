@@ -9,10 +9,13 @@ class Canonical(unittest.TestCase):
         return registry,coverage
     def reports(self):
         from artifact_portfolio import CONTRACTS, ENGINES
+        from extended import GDIG
         return [dict(candidate=c["candidate"],source_run=c["run"],source_attempt=c.get("attempt",1),
                      model=c["model"],revision=c["revision"],qualification="not-determined",
                      results=[dict(candidate=c["candidate"],engine=e,state="artifact-fixtures-verified",
-                                   artifact_id=100*i+j+1,archive_sha256="a"*64,fixtures=1)
+                                   artifact_id=100*i+j+1,archive_sha256="a"*64,fixtures=1,
+                                   **(dict(runtime_version="0.20.1",weight_sha256=GDIG,storage_bytes=2340870772)
+                                      if c.get("kind","").startswith("gemma-") else {}))
                               for j,e in enumerate(c.get("engines",ENGINES))])
                 for i,c in enumerate(CONTRACTS)]
     def test_modalities_do_not_inflate_checkpoint_count(self):
@@ -74,3 +77,38 @@ class Canonical(unittest.TestCase):
             mutate(next(r for r in altered if r["candidate"]==key))
             self.assertEqual(state(altered),"blocked")
         self.assertEqual(state(reports+[copy.deepcopy(next(r for r in reports if r["candidate"]==key))]),"blocked")
+
+    def test_runtime_provenance_is_exact_not_merely_consistent(self):
+        import copy
+        registry,coverage=self.setup_data()
+        reports=self.reports()
+        def state(data,key):
+            return next(r for r in inventory(registry,coverage,data,[])["rows"] if r["candidate"]==key)["evidence_state"]
+        key="gemma4-e2b-litert"
+        self.assertEqual(state(reports,key),"artifact-fixtures-verified")
+        for patch in ({"runtime_version":"9.9.9"},{"runtime_version":None},
+                      {"weight_sha256":"b"*64},{"weight_sha256":None},
+                      {"storage_bytes":0},{"storage_bytes":2340870772.0}):
+            altered=copy.deepcopy(reports)
+            for row in next(r for r in altered if r["candidate"]==key)["results"]: row.update(patch)
+            self.assertEqual(state(altered,key),"blocked")
+        key="bge-private-retrieval"
+        altered=copy.deepcopy(reports)
+        for row in next(r for r in altered if r["candidate"]==key)["results"]:
+            row.update(runtime_version="0.20.1",weight_sha256="b"*64)
+        self.assertEqual(state(altered,key),"blocked")
+
+    def test_isolation_handoff_cannot_fabricate_or_duplicate_rejection(self):
+        registry,coverage=self.setup_data()
+        key="flan-t5-small-general"
+        run,failure,_=REJECTIONS[key]
+        receipt=dict(candidate=key,state="rejected-isolation-only",source_run=run,
+                     source_attempt=1,historical_failure_run=failure,actual_native_execution=False)
+        def state(rows):
+            return next(r for r in inventory(registry,coverage,self.reports(),rows)["rows"]
+                        if r["candidate"]==key)["evidence_state"]
+        self.assertEqual(state([receipt]),"rejected-isolation-only")
+        self.assertEqual(state([receipt,receipt]),"isolation-unverified")
+        for patch in ({"source_run":0},{"historical_failure_run":0},
+                      {"source_attempt":2},{"actual_native_execution":True}):
+            self.assertEqual(state([dict(receipt,**patch)]),"isolation-unverified")

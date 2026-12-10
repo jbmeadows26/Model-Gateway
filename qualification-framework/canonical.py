@@ -86,10 +86,18 @@ def verified_source(key, source, contracts, engines):
         return False
     if {r.get("engine") for r in results}!=expected or len({r["artifact_id"] for r in results})!=len(results):
         return False
-    for field in ("runtime_version","weight_sha256"):
-        present=[r[field] for r in results if r.get(field) is not None]
-        if present and (len(present)!=len(results) or len(set(present))!=1):
+    # Matching claims alone are not provenance. The archived Gemma adapters
+    # attest exact runtime/weight identities; legacy adapters attest neither.
+    # Do not accept a consumer-supplied digest or version even if every engine
+    # repeats it, nor allow known Gemma provenance to disappear.
+    if contract.get("kind","").startswith("gemma-"):
+        from extended import GDIG
+        if not all(r.get("runtime_version")=="0.20.1" and r.get("weight_sha256")==GDIG
+                   and type(r.get("storage_bytes")) is int and r["storage_bytes"]==2340870772
+                   for r in results):
             return False
+    elif any(r.get(field) is not None for r in results for field in ("runtime_version","weight_sha256","storage_bytes")):
+        return False
     return True
 
 def inventory(registry, coverage, reports, isolation):
@@ -102,10 +110,17 @@ def inventory(registry, coverage, reports, isolation):
         model,capability=IDENTITIES[key]
         cov=select([dict(x,name=x["candidate"]) for x in coverage],key)
         matches=[x for x in reports if x.get("candidate")==key]
-        rejected=next((x for x in isolation if x.get("candidate")==key),None)
+        rejects=[x for x in isolation if x.get("candidate")==key]
         if key in REJECTIONS:
-            state=(rejected or {}).get("state","isolation-unverified")
-            source=rejected
+            expected_run,expected_failure,_=REJECTIONS[key]
+            rejected=rejects[0] if len(rejects)==1 else None
+            valid=(rejected is not None and rejected.get("state")=="rejected-isolation-only"
+                   and rejected.get("source_run")==expected_run
+                   and rejected.get("source_attempt")==1
+                   and rejected.get("historical_failure_run")==expected_failure
+                   and rejected.get("actual_native_execution") is False)
+            state="rejected-isolation-only" if valid else "isolation-unverified"
+            source=rejected if valid else None
         else:
             state=cov["state"]
             source=matches[0] if len(matches)==1 else None
