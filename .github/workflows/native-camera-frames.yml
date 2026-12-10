@@ -1,0 +1,37 @@
+name: Selected local camera frames
+on:
+  push:
+    branches: [engineering/native-voice-video-frames]
+    paths: ['scripts/native-media/camera-frames.mjs','tests/native-media/camera-*','.github/workflows/native-camera-frames.yml']
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --test tests/native-media/camera-frames.test.mjs tests/native-media/lifecycle.test.mjs
+  native-camera:
+    needs: policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, firefox]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+      - name: Actual browser camera capture and release (configured test device)
+        env:
+          HOME: /root
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+        run: node tests/native-media/camera-frames.browser.mjs
