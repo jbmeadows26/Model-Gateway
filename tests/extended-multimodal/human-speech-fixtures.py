@@ -60,8 +60,8 @@ with tempfile.TemporaryDirectory() as tmp:
         assert len(matches)==1 and 8<=len(matches[0].split())<=20
         assert re.fullmatch(r"[A-Z0-9 ']+",matches[0])
         source=d/(id+".flac");p=OUT/(id+".wav")
-        subprocess.run(["ffmpeg","-nostdin","-v","error","-i",str(source),"-map","0:a:0","-ac","1","-ar","16000","-c:a","pcm_s16le","-map_metadata","-1",str(p)],check=True,timeout=30)
-        cases.append(row(p,id,matches[0],[speaker],[digest(source)],"lossless PCM16 WAV conversion, no trimming"))
+        subprocess.run(["node",str(Path(__file__).with_name("human-speech-decode.mjs")),str(source),str(p)],check=True,timeout=45)
+        cases.append(row(p,id,matches[0],[speaker],[digest(source)],"Chromium native FLAC to PCM16 WAV, verified against FLAC STREAMINFO PCM MD5, no trimming"))
     # Two distinct speakers in order, separated by 500 ms of zero PCM.
     a,b=cases[0],cases[1];pa,_=read_wave(OUT/a["file"]);pb,_=read_wave(OUT/b["file"])
     mixed=OUT/"two-speaker-sequential.wav"
