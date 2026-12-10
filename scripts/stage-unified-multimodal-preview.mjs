@@ -82,6 +82,14 @@ verifier=verifier.replace(manifestGate,[
  "if(JSON.stringify(observed)!==JSON.stringify(c.manifest))throw Error('Installed manifest mismatch: '+c.key);"
 ].join('\n ')).replace(artifactGate,"if(!bytes)throw Error('Installed artifact absent: '+c.key+' / '+f.path);");
 writeFileSync(dual,verifier+'\nexport {verify};\n');
+// Isolated specialist controls make the fixed-height phone grid overflow. Use
+// a normal scrollable document flow for this QA overlay only; no base UI edits.
+const pagePath=join(out,'workspace.html');
+const html=readFileSync(pagePath,'utf8');
+assert.equal(html.split('<main class="workspace">').length,2);
+writeFileSync(pagePath,html.replace('<main class="workspace">','<main class="workspace" data-isolated-multimodal="true">'));
+const cssPath=join(out,'style.css');
+writeFileSync(cssPath,readFileSync(cssPath,'utf8')+`\n@media (max-width: 700px){\n.workspace[data-isolated-multimodal="true"]{height:auto!important;min-height:100dvh;overflow:visible!important;grid-template-rows:auto!important;align-content:start;}\n.workspace[data-isolated-multimodal="true"] .workarea{display:block;min-height:0;height:auto;overflow:visible;}\n.workspace[data-isolated-multimodal="true"] .composer,.workspace[data-isolated-multimodal="true"] .output,.workspace[data-isolated-multimodal="true"] .composer-scroll,.workspace[data-isolated-multimodal="true"] .output-body{height:auto;max-height:none;min-height:0;overflow:visible!important;}\n}\n`);
 const app=join(out,'app.mjs');
 writeFileSync(app,readFileSync(app,'utf8')+`
 import('./unified-workspace-specialists.mjs').then(({mountSpecialists})=>mountSpecialists({
