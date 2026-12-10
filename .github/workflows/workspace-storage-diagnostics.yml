@@ -50,6 +50,15 @@ jobs:
           LOCAL_QA_ENGINE: ${{ matrix.engine }}
           GATEWAY_TEST_SHA: ${{ github.sha }}
         run: node engineering/unified-workspace/shell-render-diagnostic.browser.mjs
+      - name: Compare offline navigation and scoped worker update requests
+        if: always()
+        env:
+          HOME: /root
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+          GATEWAY_TEST_SHA: ${{ github.sha }}
+        run: |
+          node --check engineering/unified-workspace/offline-navigation-differential.browser.mjs
+          node engineering/unified-workspace/offline-navigation-differential.browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
