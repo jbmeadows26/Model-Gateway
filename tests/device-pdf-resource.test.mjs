@@ -1,0 +1,4 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {pdfResourceEnvelope,PDF_RESOURCE_LIMITS} from '../scripts/device-pdf-resource.mjs';
+const input={inputBytes:1024,pages:1,spans:2,characters:100,width:1024,height:1024,embeddedImagePixels:0};
+test('PDF known allocation floor is not measured peak or physical fit',()=>{const p=pdfResourceEnvelope(input);assert.equal(p.accountedBytes,1024+200+4194304);assert.equal(p.parserPeakBytes,null);assert.equal(p.memoryBudgetBytes,null);assert.equal(p.mode,'sequential-only');assert.equal(p.physicalDeviceVerified,false);});
+test('strict provisional parser caps and measured-peak floor',()=>{for(const [key,value] of [['inputBytes',PDF_RESOURCE_LIMITS.bytes+1],['pages',101],['spans',20001],['characters',1000001],['width',1025],['embeddedImagePixels',4194305],['parserPeakBytes',1]])assert.throws(()=>pdfResourceEnvelope({...input,[key]:value}));});

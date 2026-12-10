@@ -1,0 +1,64 @@
+name: Device resource actual workspace bridge
+on:
+  push:
+    branches: [engineering/device-adaptive-resources]
+    paths:
+      - 'scripts/resource-preview-*.mjs'
+      - 'scripts/stage-resource-preview.mjs'
+      - 'tests/resource-preview*.mjs'
+      - '.github/workflows/device-resource-bridge.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: device-resource-bridge-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: |
+          for f in scripts/resource-preview-*.mjs scripts/stage-resource-preview.mjs tests/resource-preview*.mjs; do node --check "$f"; done
+          node --test tests/device-adaptive-admission.test.mjs tests/device-resource-profiles.test.mjs tests/device-resource-lifecycle.test.mjs tests/device-resource-install.test.mjs tests/device-pdf-resource.test.mjs tests/resource-preview-policy.test.mjs
+  native:
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit, firefox]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+      - run: |
+          GATEWAY_LOCAL_LAB_PREVIEW=1 node scripts/build-vercel-public.mjs
+          node scripts/stage-resource-preview.mjs
+          node --check vercel-public/local-workspace.mjs
+          node --check vercel-public/local-lab/lab.mjs
+      - run: node tests/resource-preview.browser.mjs
+        env:
+          HOME: /root
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: resource-bridge-${{ matrix.engine }}
+          path: resource-bridge-evidence/
+          if-no-files-found: warn
+          retention-days: 7
