@@ -1,4 +1,4 @@
-name: EG84 authorization 006 WebKit diagnostic only
+name: EG84 authorization 007 WebKit diagnostic only
 on:
   push:
     branches: [diagnostic-eg84-webkit-006]
@@ -57,7 +57,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: eg84-webkit-006-diagnostic-only
+          name: eg84-webkit-007-diagnostic-only
           path: advanced-pdf-ocr-evidence/
           if-no-files-found: warn
           retention-days: 7

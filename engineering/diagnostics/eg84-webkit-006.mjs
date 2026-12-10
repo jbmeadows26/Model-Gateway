@@ -1,6 +1,9 @@
-// Authorization #006: runtime-only observation of pinned acceptance candidate.
+// Authorization #007: corrected #006 runtime-only observation of pinned acceptance candidate.
 // No behavior, deadlines, fixture, result assertions or acceptance criteria changed.
-import {readFileSync,writeFileSync,appendFileSync} from 'node:fs';
+import {readFileSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {spawnSync} from 'node:child_process';
 import assert from 'node:assert/strict';
 const patch=(path,changes)=>{
  let text=readFileSync(path,'utf8');
@@ -9,6 +12,7 @@ const patch=(path,changes)=>{
 };
 const outer='engineering/advanced-pdf/ocr.browser.mjs';
 patch(outer,[
+ ["import assert from 'node:assert/strict';","import assert from 'node:assert/strict';\nimport {appendFileSync} from 'node:fs';"],
  ['const server=createServer(', 'const trace=label=>{const line="EG84_PHASE "+new Date().toISOString()+" "+label;console.log(line);appendFileSync("advanced-pdf-ocr-evidence/phase-trace.log",line+"\\n");};\nconst server=createServer('],
  ['browser=await pw[engine].launch();const context=await browser.newContext();','trace("launch:start");browser=await pw[engine].launch();trace("launch:end");trace("context:start");const context=await browser.newContext();trace("context:end");'],
  ['page=await context.newPage();','trace("new-page:start");page=await context.newPage();trace("new-page:end");page.on("console",message=>{const value=message.text();if(/^EG84_PHASE [a-z0-9:_-]+$/.test(value))trace("browser:"+value.slice(11));});'],
@@ -82,4 +86,18 @@ patch('acceptance-florence-ocr/worker.mjs',[
  ['const raw=processor.batch_decode(','phase("generate:end");const raw=processor.batch_decode('],
  ['await modelInstance?.dispose?.();self.postMessage({type:"settled"});','phase("model-dispose:start");await modelInstance?.dispose?.();phase("model-dispose:end");self.postMessage({type:"settled"});']
 ]);
+// Exercise the actual injected trace in a separate process, not just its syntax.
+const instrumented=readFileSync(outer,'utf8');
+const binding=instrumented.split('\n').find(line=>line==="import {appendFileSync} from 'node:fs';");
+const logger=instrumented.split('\n').find(line=>line.startsWith('const trace=label=>'));
+assert(binding&&logger,'Missing injected runtime trace binding');
+const temp=mkdtempSync(join(tmpdir(),'eg84-trace-'));
+try{
+ const target=join(temp,'phase-trace.log'),program=binding+'\n'+logger.replace('"advanced-pdf-ocr-evidence/phase-trace.log"',JSON.stringify(target))+'\ntrace("preflight:start");trace("preflight:end");';
+ const result=spawnSync(process.execPath,['--input-type=module','-e',program],{encoding:'utf8',timeout:5000});
+ assert.equal(result.status,0,result.stderr||String(result.error||'Trace preflight failed'));
+ const lines=readFileSync(target,'utf8').trim().split('\n');
+ assert.equal(lines.length,2);assert(lines[0].endsWith(' preflight:start'));assert(lines[1].endsWith(' preflight:end'));
+ console.log('EG84_TRACE_PREFLIGHT PASS — actual injected runtime import and file writes');
+}finally{rmSync(temp,{recursive:true,force:true});}
 console.log('EG84_DIAGNOSTIC instrumented exact pinned staged assets; no acceptance promotion');
