@@ -28,7 +28,7 @@ globalThis.lab={
  if(!engine)throw Error('Model unavailable');
  if(typeof prompt!=='string'||!prompt.trim()||prompt.length>1000)throw Error('Invalid prompt');
  let answer='',thinking='',done=null,tokens=0;const stream=[];
- for await(const event of engine.chat([{role:'user',content:prompt}],{thinking:true,thinkingBudget:24,maxNewTokens:48,sampling:{temperature:0}})){
+ for await(const event of engine.chat([{role:'user',content:prompt}],{thinking:true,reasoningEffort:'low',thinkingBudget:96,maxNewTokens:128,sampling:{temperature:0}})){
  if(event.type==='token'){
   if(!['think','answer'].includes(event.phase)||typeof event.text!=='string')throw Error('Unrecognized native token event');
   stream.push({phase:event.phase,text:event.text,token:event.token,forced:event.forced===true});

@@ -14,7 +14,7 @@ const server=createServer(async(req,res)=>{const f=allowed[req.url];if(!f||req.m
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const origin='http://127.0.0.1:'+server.address().port;
 const profile=await mkdtemp(join(tmpdir(),'eg-bonsai2-'));
-const evidence={scope:'isolated-bonsai2-webgpu',sha:process.env.GATEWAY_TEST_SHA,engine:'chromium',repairAttempt:1,generation:{thinking:true,thinkingBudget:24,maxNewTokens:48,temperature:0},softwareGpuEvaluation:true,physicalDevice:false,productionApproved:false,independentReview:false,redistributionApproved:false,model:manifest,cases:[],outbound:[],passed:false};
+const evidence={scope:'isolated-bonsai2-webgpu',sha:process.env.GATEWAY_TEST_SHA,engine:'chromium',repairAttempt:2,generation:{thinking:true,reasoningEffort:'low',thinkingBudget:96,maxNewTokens:128,temperature:0},softwareGpuEvaluation:true,physicalDevice:false,productionApproved:false,independentReview:false,redistributionApproved:false,model:manifest,cases:[],outbound:[],passed:false};
 let context;
 try{
  context=await chromium.launchPersistentContext(profile,{headless:true,args:['--enable-unsafe-webgpu','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
@@ -33,10 +33,12 @@ try{
  const newCases=[{id:'heldout-extract',prompt:'The key is J12 and the lock is R53. Return only the lock code.',expected:'R53'},{id:'heldout-case',prompt:'Convert the word CEDAR to lowercase. Return only the converted word.',expected:'cedar'},{id:'heldout-arithmetic',prompt:'What is 8 plus 5? Return only the number.',expected:'13'}];
  for(const c of [...cases,...newCases]){
  const result=await page.evaluate(prompt=>globalThis.lab.run(prompt),c.prompt);
- assert(Array.isArray(result.stream)&&result.stream.length>0&&result.stream.length<=49);
+ assert(Array.isArray(result.stream)&&result.stream.length>0&&result.stream.length<=129);
  assert.equal(result.stream.filter(t=>t.phase==='answer').map(t=>t.text).join(''),result.answer);
  assert.equal(result.stream.filter(t=>t.phase==='think').map(t=>t.text).join(''),result.thinking);
  assert.equal(result.stream.filter(t=>t.phase==='answer').length,result.tokens);
+ assert(Number.isSafeInteger(result.done.stats.newTokens)&&result.done.stats.newTokens<=128);
+ assert(Number.isSafeInteger(result.done.stats.thinkTokens)&&result.done.stats.thinkTokens<=96);
  const verdict=cases.includes(c)?assessQualityCase(c.id,result.answer):{status:result.answer.trim()===c.expected?'conforms':'nonconforming'};
  evidence.cases.push({id:c.id,expected:c.expected,...result,verdict});console.log(JSON.stringify(evidence.cases.at(-1)));
  }
@@ -48,6 +50,8 @@ try{
  evidence.nativeNaturalCompletionVerified=evidence.cases.every(c=>c.done.reason==='eos');
  assert(evidence.fixtureGatePassed,'Bonsai failed strict general conformance; no promotion');
  assert(evidence.nativeNaturalCompletionVerified,'Bonsai did not naturally complete every fixture; no promotion');
+ evidence.reasoningNaturallyCompleted=evidence.cases.every(c=>c.done.stats.thinkingTruncated===false&&!c.stream.some(t=>t.forced));
+ assert(evidence.reasoningNaturallyCompleted,'Forced reasoning termination; no promotion');
  evidence.passed=true;
 }catch(e){evidence.failure=String(e.stack??e);throw e;}
 finally{await context?.close();await rm(profile,{recursive:true,force:true});server.close();await mkdir('bonsai2-evidence',{recursive:true});await writeFile('bonsai2-evidence/result.json',JSON.stringify(evidence,null,2));console.log(JSON.stringify(evidence));}
