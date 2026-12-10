@@ -10,6 +10,8 @@ const manifest=JSON.parse(await readFile(resolve(root,'manifest.json'),'utf8'));
 const evidence={sha:process.env.GATEWAY_TEST_SHA,engine,model:manifest.model,revision:manifest.revision,runtime:manifest.runtime,scope:'actual-pdf-raster-to-native-ocr-narrow-fixtures',outbound:[],cases:[],diagnostics:[],localRequestFailures:[],passed:false};
 const server=createServer(async(req,res)=>{try{
  const u=new URL(req.url,'http://localhost');if(req.method!=='GET'||!u.pathname.startsWith('/local-lab/'))return res.writeHead(403).end();
+ // A cached worker URL must not silently obtain code from the HTTP server offline.
+ if(privatePhase&&u.pathname==='/local-lab/pdf-assets/pdf.worker.mjs'){evidence.localRequestFailures.push({asset:'pdf.worker.mjs',failure:'unexpected-server-request-offline'});return res.writeHead(503).end();}
  let p=resolve(root,'.'+decodeURIComponent(u.pathname.slice('/local-lab'.length)));if(p!==root&&!p.startsWith(root+sep))return res.writeHead(403).end();
  if((await stat(p)).isDirectory())p=resolve(p,'index.html');
  res.setHeader('Content-Type',{'.html':'text/html','.mjs':'text/javascript','.js':'text/javascript','.json':'application/json','.css':'text/css','.wasm':'application/wasm'}[extname(p)]||'application/octet-stream');
@@ -36,24 +38,51 @@ try{
   const rgb=await page.evaluate(({item,tax,total})=>{const c=document.createElement('canvas');c.width=c.height=512;const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,512,512);ctx.fillStyle='black';ctx.font='bold 56px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';['ITEM '+item,'TAX '+tax,'TOTAL '+total].forEach((s,i)=>ctx.fillText(s,256,[110,256,402][i],480));const rgba=ctx.getImageData(0,0,512,512).data,rgb=new Uint8Array(512*512*3);for(let i=0,j=0;i<rgba.length;i+=4){rgb[j++]=rgba[i];rgb[j++]=rgba[i+1];rgb[j++]=rgba[i+2];}return Array.from(rgb);},spec);
   const bytes=Uint8Array.from(rgb);const pdf=scanPdf(bytes,{mixed:spec.mixed});docs.push({spec,pdf,sourcePixelsSha256:createHash('sha256').update(bytes).digest('hex'),pdfSha256:createHash('sha256').update(pdf).digest('hex')});
  }
- await page.evaluate(async()=>{
+ await page.evaluate(async({engine})=>{
   const nativeParser=await import('./pdf-assets/pdf.mjs');
-  // Start a dedicated real PDF worker from the exact previously verified
-  // official release bytes, without a second URL fetch or fake-worker fallback.
+  // Dedicated real workers only. The #007 trace localized WebKit's stall to
+  // document load on the blob module worker, then originalDestroy. Use the
+  // installed same-origin module URL for WebKit (the previously passing URL
+  // transport), with no fake-worker fallback and no offline server access.
   const expectedWorkerHash='8336aabf764cb08c818555a2fd2545e4fed10837146de927564875c93b3c4f83';
   const parser={version:nativeParser.version,OPS:nativeParser.OPS,AnnotationMode:nativeParser.AnnotationMode,
    getDocument(options){
     // Keep PDF.js's public worker port API; ingest owns cancellation and task
     // disposal. No private API, network fallback or parser setting changes.
     if(!window.pdfWorkerBytes)throw Error('Verified offline worker absent');
-    const url=URL.createObjectURL(new Blob([window.pdfWorkerBytes],{type:'text/javascript'}));
-    let port,wrapped,task;
-    const release=()=>{try{wrapped?.destroy();}finally{port?.terminate();URL.revokeObjectURL(url);}};
+    const fromCacheUrl=engine==='webkit';
+    const url=fromCacheUrl?new URL('./pdf-assets/pdf.worker.mjs',location.href).href:URL.createObjectURL(new Blob([window.pdfWorkerBytes],{type:'text/javascript'}));
+    let port,wrapped,task,released=false;
+    const release=()=>{if(released)return;released=true;try{wrapped?.destroy();}finally{port?.terminate();if(!fromCacheUrl)URL.revokeObjectURL(url);}};
     try{
      port=new Worker(url,{type:'module'});
      wrapped=new nativeParser.PDFWorker({port});
      task=nativeParser.getDocument({...options,worker:wrapped});
      const originalDestroy=task.destroy.bind(task);
+     // WebKit diagnostic #007: task.promise never settled; at the existing
+     // parser deadline, originalDestroy also never settled. Terminate the
+     // dedicated port on cancellation rather than await an unresponsive worker.
+     // Never turn an incomplete load/cleanup into an accepted result.
+     if(fromCacheUrl){
+      let loaded=false,teardown;
+      const began=performance.now();
+      let rejectTerminated;
+      const terminated=new Promise((_,reject)=>{rejectTerminated=reject;});
+      const documentReady=Promise.race([task.promise.then(doc=>{loaded=true;return doc;}),terminated]);
+      const destroy=()=>teardown??=(async()=>{
+       if(!loaded){
+        try{rejectTerminated(Error('PDF worker terminated before document initialization'));}finally{release();}
+        // Best-effort PDF.js bookkeeping, never wait for a dead worker.
+        void Promise.resolve().then(originalDestroy).catch(()=>{});
+        return;
+       }
+       let timer;
+       try{
+        await Promise.race([Promise.resolve().then(originalDestroy),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('PDF worker teardown exceeded parser deadline')),Math.max(0,30000-(performance.now()-began)));})]);
+       }finally{clearTimeout(timer);release();}
+      })();
+      return {promise:documentReady,set onPassword(callback){task.onPassword=callback;},destroy};
+     }
      let disposed=false;
      let teardown;
      const destroy=()=>teardown??=(async()=>{try{await originalDestroy();}finally{if(!disposed){disposed=true;release();}}})();
@@ -71,7 +100,7 @@ try{
    const actual=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
    if(actual!==expectedWorkerHash)throw Error('PDF worker integrity mismatch');
    window.pdfWorkerBytes=bytes;
-   return {sha256:actual,bytes:bytes.byteLength,source:'installed-cache',workerMode:'dedicated-module'};
+   return {sha256:actual,bytes:bytes.byteLength,source:'installed-cache',workerMode:'dedicated-module',transport:engine==='webkit'?'same-origin-cache-url':'verified-blob'};
   };
   const {runPdfOcr,OCR_MODEL,OCR_REVISION}=await import('./pdf-assets/ocr-pipeline.mjs');
   const {withDeviceResourceLease}=await import('./pdf-assets/device-resource-lease.mjs');
@@ -105,7 +134,7 @@ try{
    const result=await runPdfOcr(new Blob([pdf],{type:'application/pdf'}),{parser,pages,signal,withLease:withDeviceResourceLease,recognize,onDiagnostic:d=>{void window.recordPdfDiagnostic(d);},dispose:()=>{worker.terminate();worker=null;return true;}});
    return {result,seen};
   };
- });
+ },{engine});
  // Actual OCR offline. Parser assets are installed in the same-origin SW shell; cold worker
  // fetch may fail in some engines: preserve the failure, do not enable networking as fallback.
  evidence.parserCache=await page.evaluate(async()=>{const c=await caches.open('eg-local-shell-v1-florence-ocr');const names=['pdf.mjs','pdf.worker.mjs','ingest.mjs','ocr-pipeline.mjs'];const rows=[];for(const name of names){const url=new URL('./pdf-assets/'+name,location.href).href;const res=await c.match(url);let sha256=null;if(res){const data=await res.arrayBuffer();sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),v=>v.toString(16).padStart(2,'0')).join('');}rows.push({name,present:!!res,sha256});}return {controller:navigator.serviceWorker.controller?.scriptURL===new URL('./sw.js',location.href).href,rows};});
@@ -124,5 +153,5 @@ try{
  if(d.spec.mixed){assert.equal(out.result.pages[0].status,'text-layer-only');assert.equal(out.result.pages[0].textSpans.map(x=>x.text).join(''),'COVER');}
  const row=out.result.pages.at(-1);assert.equal(row.status,'ocr-unverified');assert.equal(row.ocr.verified,false);assert.equal(row.ocr.page,d.spec.mixed?2:1);assert.match(row.ocr.pixelSha256,/^[a-f0-9]{64}$/);
  assert.deepEqual(row.ocr.observed.fields,{item:d.spec.item,tax:d.spec.tax,total:d.spec.total});
- assert.deepEqual(evidence.outbound,[]);evidence.passed=true;
+ assert.deepEqual(evidence.outbound,[]);assert(!evidence.localRequestFailures.some(x=>x.failure==='unexpected-server-request-offline'),'Offline PDF worker reached HTTP server');evidence.passed=true;
 }finally{await browser?.close();await new Promise(r=>server.close(r));await mkdir('advanced-pdf-ocr-evidence',{recursive:true});await writeFile('advanced-pdf-ocr-evidence/'+engine+'-'+process.env.PDF_OCR_CASE+'.json',JSON.stringify(evidence,null,2));console.log(JSON.stringify(evidence));}
