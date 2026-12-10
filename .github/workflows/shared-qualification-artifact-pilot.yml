@@ -27,6 +27,8 @@ jobs:
         run: |
           node --test qualification-framework/planner-handoff.test.mjs
           node qualification-framework/planner-handoff.mjs
+      - name: Standardize observed qualification performance and storage evidence
+        run: python3 qualification-framework/performance.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -34,5 +36,6 @@ jobs:
           path: |
             qualification-artifact-pilot/report.json
             qualification-artifact-pilot/planner-handoff.json
+            qualification-artifact-pilot/performance.json
           if-no-files-found: error
           retention-days: 7
