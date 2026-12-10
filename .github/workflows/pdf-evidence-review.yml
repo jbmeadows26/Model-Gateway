@@ -1,0 +1,29 @@
+name: Independent PDF machine evidence reviewer
+on:
+  push:
+    branches: [engineering/advanced-pdf-processing]
+    paths: ['engineering/qa/pdf-evidence-review.py', '.github/workflows/pdf-evidence-review.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  evidence-review:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Recompute exact-head evidence gates without inference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 engineering/qa/pdf-evidence-review.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pdf-machine-evidence-review
+          path: pdf-evidence-review/result.json
+          if-no-files-found: error
+          retention-days: 7

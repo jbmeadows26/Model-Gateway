@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {admitPdf,LIMITS} from './ingest.mjs';
+import {pdfFixture} from './fixtures.mjs';
+const blob=(s,type='application/pdf')=>new Blob([s],{type});
+test('valid byte admission and stable digest',async()=>{const a=await admitPdf(blob(pdfFixture()));const b=await admitPdf(blob(pdfFixture()));assert.match(a.sha256,/^[a-f0-9]{64}$/);assert.equal(a.sha256,b.sha256);});
+test('reject type mismatch',()=>assert.rejects(admitPdf(blob(pdfFixture(),'image/png')),{code:'unsupported-format'}));
+test('reject fake header',()=>assert.rejects(admitPdf(blob('fake %%EOF')),{code:'invalid-header'}));
+test('reject missing trailer',()=>assert.rejects(admitPdf(blob('%PDF-1.4\ntruncated')),{code:'invalid-trailer'}));
+test('reject over-limit and empty input',async()=>{await assert.rejects(admitPdf(blob(new Uint8Array(LIMITS.bytes+1))),{code:'byte-limit'});await assert.rejects(admitPdf(blob('')),{code:'byte-limit'});});
+test('reject cancelled admission',()=>{const c=new AbortController();c.abort();return assert.rejects(admitPdf(blob(pdfFixture()),c.signal),{code:'cancelled'});});

@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {chunkPdf} from './chunks.mjs';
+import {LIMITS,PARSER_VERSION} from './ingest.mjs';
+const make=(...pages)=>({schema:'gateway.pdf-extraction.candidate.v1',parserVersion:PARSER_VERSION,sha256:'a'.repeat(64),pages:pages.map((texts,i)=>({number:i+1,source:'pdf-text-layer',order:'parser-content-order-unverified',classification:texts.some(t=>t.trim())?'text-present':'needs-ocr-or-empty',spans:texts.map((text,index)=>({text,index}))}))});
+test('no cross-page chunks; stable identifiers',()=>{const x=make(['ABC'],['DEF']);const a=chunkPdf(x);assert.deepEqual(a,chunkPdf(x));assert.deepEqual(a.chunks.map(c=>[c.page,c.text]),[[1,'ABC'],[2,'DEF']]);assert.notEqual(a.chunks[0].id,a.chunks[1].id);});
+test('bounded chunks retain exact original citation slices',()=>{const x=make(['ABCDE','FG','HIJK']);const a=chunkPdf(x,{maxChars:4});assert.deepEqual(a.chunks.map(c=>c.text),['ABCD','EFGH','IJK']);for(const c of a.chunks)for(const z of c.citations)assert.equal(c.text.slice(z.chunkStart,z.chunkEnd),x.pages[c.page-1].spans[z.span].text.slice(z.start,z.end));});
+test('unicode surrogate pairs remain intact at chunk boundaries',()=>{const x=chunkPdf(make(['A😀B😀']),{maxChars:2});assert.deepEqual(x.chunks.map(c=>c.text),['A','😀','B','😀']);});
+test('blank pages explicitly unresolved, no inferred content',()=>{const x=chunkPdf(make([],['  '],['X']));assert.deepEqual(x.pages.map(p=>p.needsFurtherAssessment),[true,true,false]);assert.equal(x.mixedContent,'not-assessed');assert.equal(x.chunks.at(-1).interpretation,'none');});
+test('reject invalid identity and forged page ordering',()=>{const a=make(['X']);a.sha256='bad';assert.throws(()=>chunkPdf(a),{code:'invalid-extraction-record'});const b=make(['X']);b.pages[0].number=2;assert.throws(()=>chunkPdf(b),{code:'invalid-extraction-record'});});
+test('reject invalid span index and contradictory classification',()=>{const a=make(['X']);a.pages[0].spans[0].index=1;assert.throws(()=>chunkPdf(a),{code:'invalid-extraction-record'});const b=make(['X']);b.pages[0].classification='needs-ocr-or-empty';assert.throws(()=>chunkPdf(b),{code:'invalid-extraction-record'});});
+test('reject extraction and caller limits',()=>{assert.throws(()=>chunkPdf(make(['A'.repeat(LIMITS.characters+1)])),{code:'invalid-extraction-record'});assert.throws(()=>chunkPdf(make(['X']),{maxChars:1}),{code:'invalid-chunk-limit'});assert.throws(()=>chunkPdf(make(...Array.from({length:101},()=>[]))),{code:'invalid-extraction-record'});});

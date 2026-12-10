@@ -1,0 +1,47 @@
+name: PDF exact-source isolated resource lease QA
+on:
+  push:
+    branches: [engineering/advanced-pdf-processing]
+    paths: ['engineering/qa/advanced-pdf-lease.browser.mjs', '.github/workflows/advanced-pdf-lease-qa.yml']
+permissions:
+  contents: read
+jobs:
+  cross-tab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 7be7f1d90a327891e02503f9baf0dcb90ec4d896
+          path: pdf-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 0a954c03512ff140368130615a8f41e5c8ef205e
+          path: resource-source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: |
+          test "$(git -C pdf-source rev-parse HEAD)" = "7be7f1d90a327891e02503f9baf0dcb90ec4d896"
+          test "$(git -C resource-source rev-parse HEAD)" = "0a954c03512ff140368130615a8f41e5c8ef205e"
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.64.0
+          node --check engineering/qa/advanced-pdf-lease.browser.mjs
+          node engineering/qa/advanced-pdf-lease.browser.mjs
+        env:
+          HOME: /root
+          GATEWAY_TEST_SHA: ${{ github.sha }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pdf-cross-tab-lease-qa
+          path: pdf-lease-qa-evidence/
+          if-no-files-found: warn
+          retention-days: 7
