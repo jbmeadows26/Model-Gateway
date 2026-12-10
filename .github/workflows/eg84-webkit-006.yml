@@ -1,0 +1,63 @@
+name: EG84 authorization 006 WebKit diagnostic only
+on:
+  push:
+    branches: [diagnostic-eg84-webkit-006]
+    paths: ['.github/workflows/eg84-webkit-006.yml']
+permissions:
+  contents: read
+jobs:
+  webkit-scan-diagnostic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: c410e593e9e4257d90613b3733286e70fe9b72f3
+          path: qualified-model-source
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 0a954c03512ff140368130615a8f41e5c8ef205e
+          path: resource-track
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Stage pinned local candidate and resource adapter
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --omit=optional --no-audit --no-fund playwright@1.64.0 pdfjs-dist@6.5.438
+          test "$(git -C resource-track rev-parse HEAD)" = "0a954c03512ff140368130615a8f41e5c8ef205e"
+          cd qualified-model-source
+          test "$(git rev-parse HEAD)" = "c410e593e9e4257d90613b3733286e70fe9b72f3"
+          GATEWAY_LOCAL_CANDIDATE=smollm2 node scripts/build-local-lab.mjs
+          mv .local-lab-build ../acceptance-smollm2
+          cd ..
+          node engineering/advanced-pdf/verify-pdf-artifact.mjs
+          node scripts/build-florence-ocr-candidate.mjs
+          node engineering/advanced-pdf/stage-ocr.mjs
+          node engineering/diagnostics/eg84-webkit-006.mjs
+          node --check engineering/advanced-pdf/ocr.browser.mjs
+          node --check acceptance-florence-ocr/worker.mjs
+          node --check acceptance-florence-ocr/pdf-assets/ingest.mjs
+          node --check acceptance-florence-ocr/pdf-assets/ocr-pipeline.mjs
+          node --check acceptance-florence-ocr/pdf-assets/device-resource-lease.mjs
+      - name: Actual offline PDF raster to pinned native OCR
+        env:
+          HOME: /root
+          LOCAL_QA_ENGINE: webkit
+          PDF_OCR_CASE: scan
+          GATEWAY_TEST_SHA: ${{ github.sha }}
+        run: node engineering/advanced-pdf/ocr.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eg84-webkit-006-diagnostic-only
+          path: advanced-pdf-ocr-evidence/
+          if-no-files-found: warn
+          retention-days: 7
