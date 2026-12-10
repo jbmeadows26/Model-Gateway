@@ -30,12 +30,14 @@ export async function startMicrophone({consent, signal, env = globalThis} = {}) 
   const hiddenPending = () => { if (env.document.visibilityState !== 'visible') cancelPending(); };
   signal.addEventListener('abort',cancelPending,{once:true});
   env.document.addEventListener('visibilitychange',hiddenPending);
+  env.addEventListener?.('pagehide',cancelPending,{once:true});
   let stream;
   try { stream = await Promise.race([request,cancelled]); }
   catch (error) { request.then(stopTracks,()=>{}); throw error; }
   finally {
     signal.removeEventListener('abort',cancelPending);
     env.document.removeEventListener('visibilitychange',hiddenPending);
+    env.removeEventListener?.('pagehide',cancelPending);
   }
   if (signal.aborted || env.document.visibilityState !== 'visible') { stopTracks(stream); throw abortError(); }
   let recorder;
@@ -55,6 +57,7 @@ export async function startMicrophone({consent, signal, env = globalThis} = {}) 
     env.clearTimeout(durationTimer); env.clearTimeout(stopTimer);
     signal.removeEventListener('abort',cancel);
     env.document.removeEventListener('visibilitychange',hidden);
+    env.removeEventListener?.('pagehide',cancel);
     for (const track of tracks) track.removeEventListener('ended',ended);
     recorder.ondataavailable=null; recorder.onstop=null; recorder.onerror=null;
     try { if (recorder.state !== 'inactive') recorder.stop(); } catch {}
@@ -83,6 +86,7 @@ export async function startMicrophone({consent, signal, env = globalThis} = {}) 
   };
   signal.addEventListener('abort',cancel,{once:true});
   env.document.addEventListener('visibilitychange',hidden);
+  env.addEventListener?.('pagehide',cancel,{once:true});
   for(const track of tracks) track.addEventListener('ended',ended,{once:true});
   try {
     if (signal.aborted || tracks.length===0 || tracks.some(t=>t.readyState!=='live')) throw abortError();

@@ -72,3 +72,13 @@ test('compressed uploads cannot impersonate a locally captured recording',async(
 import {validateTimestamps,videoLimits,selectedVideoFrames} from '../../scripts/native-media/video-frames.mjs';
 test('selected video timestamps reject ambiguous, oversized and unordered requests',()=>{assert.deepEqual(validateTimestamps([0,1,2],3),[0,1,2]);for(const x of [[],[0,0],[2,1],[-1],[3],[NaN],Array.from({length:videoLimits.frames+1},(_,i)=>i)])assert.throws(()=>validateTimestamps(x,3));assert.throws(()=>validateTimestamps([0],31));});
 test('video without consent or with unsupported type fails before decode',async()=>{const signal=new AbortController().signal;await assert.rejects(selectedVideoFrames(new Blob([new Uint8Array(64)],{type:'video/mp4'}),{signal,consume:async()=>{}}),/consent/);await assert.rejects(selectedVideoFrames(new Blob([new Uint8Array(64)],{type:'application/octet-stream'}),{consent:true,signal,consume:async()=>{}}),/Unsupported/);});
+
+test('pagehide stops active capture and rejects late permission grants',async()=>{
+ for(const pending of [true,false]){
+  let grant;const f=fixture(pending?{request:()=>new Promise(r=>grant=r)}:{});
+  const events=new EventTarget();f.env.addEventListener=events.addEventListener.bind(events);f.env.removeEventListener=events.removeEventListener.bind(events);
+  if(pending){const p=f.start();events.dispatchEvent(new Event('pagehide'));grant(f.stream);await assert.rejects(p,{name:'AbortError'});await Promise.resolve();}
+  else{const s=await f.start();f.rec.emit(16);events.dispatchEvent(new Event('pagehide'));await assert.rejects(s.result,{name:'AbortError'});}
+  assert.equal(f.track.readyState,'ended');
+ }
+});
