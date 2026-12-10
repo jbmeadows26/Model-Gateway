@@ -1,0 +1,86 @@
+name: Unified multimodal workspace admission and native evaluation
+on:
+  push:
+    branches: [engineering/unified-multimodal-workspace]
+    paths:
+      - scripts/unified-workspace-*.mjs
+      - scripts/stage-unified-multimodal-preview.mjs
+      - tests/unified-workspace-*.mjs
+      - .github/workflows/unified-workspace-admission.yml
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: |
+          node --check scripts/stage-unified-multimodal-preview.mjs
+          node --check scripts/unified-workspace-specialists.mjs
+          node --check tests/unified-workspace-specialists.browser.mjs
+          node --test tests/unified-workspace-admission.test.mjs tests/unified-workspace-media.test.mjs
+  native:
+    needs: policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit, firefox]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: c410e593e9e4257d90613b3733286e70fe9b72f3
+          path: qualified-model-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b7bdf088cddb68c5035088f361a72fd9a75bda19
+          path: verified-resource-source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Stage pinned isolated candidates
+        run: |
+          npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+          cd qualified-model-source
+          test "$(git rev-parse HEAD)" = "c410e593e9e4257d90613b3733286e70fe9b72f3"
+          GATEWAY_LOCAL_CANDIDATE=smollm2 node scripts/build-local-lab.mjs
+          mv .local-lab-build ../acceptance-smollm2
+          GATEWAY_LOCAL_CANDIDATE=qwen-coder node scripts/build-local-lab.mjs
+          mv .local-lab-build ../acceptance-qwen-coder
+          cd ..
+          node scripts/build-smolvlm-vision-candidate.mjs
+          node scripts/build-whisper-transcription-candidate.mjs
+          node scripts/stage-private-dual-preview.mjs
+          test "$(git -C verified-resource-source rev-parse HEAD)" = "b7bdf088cddb68c5035088f361a72fd9a75bda19"
+          node scripts/stage-unified-multimodal-preview.mjs
+          node --check private-dual-preview/local-vision/lab.mjs
+          node --check private-dual-preview/local-speech/lab.mjs
+          node --check private-dual-preview/private-dual-offline-sw.js
+      - name: Run real image and speech inference through the same workspace
+        env:
+          HOME: /root
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+          GATEWAY_TEST_SHA: ${{ github.sha }}
+        run: node tests/unified-workspace-specialists.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unified-specialists-${{ matrix.engine }}
+          path: unified-specialist-evidence/
+          if-no-files-found: warn
+          retention-days: 7

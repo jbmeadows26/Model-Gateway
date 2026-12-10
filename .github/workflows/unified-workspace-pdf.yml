@@ -1,0 +1,44 @@
+name: Unified workspace local PDF product flow
+on:
+  push:
+    branches: [engineering/unified-multimodal-workspace]
+    paths: ['engineering/unified-workspace/workspace-pdf*', '.github/workflows/unified-workspace-pdf.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit, firefox]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 703dc8d3fb3976eafb86a26690ffb9951680c552
+          path: verified-pdf-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 22a3d4846930e91f44676d60874c91687721de68
+          path: verified-resource-source
+          persist-credentials: false
+      - name: Stage existing PDF runtime and actual workspace
+        run: |
+          test "$(git -C verified-pdf-source rev-parse HEAD)" = "703dc8d3fb3976eafb86a26690ffb9951680c552"
+          test "$(git -C verified-resource-source rev-parse HEAD)" = "22a3d4846930e91f44676d60874c91687721de68"
+          npm install --no-save --package-lock=false --ignore-scripts --omit=optional --no-audit --no-fund playwright@1.64.0 pdfjs-dist@6.5.438
+          node verified-pdf-source/engineering/advanced-pdf/verify-pdf-artifact.mjs
+          node engineering/unified-workspace/workspace-pdf-stage.mjs --pdf-only
+      - name: Exercise the local document UI and actual parser
+        env:
+          HOME: /root
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+        run: node engineering/unified-workspace/workspace-pdf.browser.mjs
