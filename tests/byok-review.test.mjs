@@ -33,3 +33,15 @@ test('fail closed on endpoint mutation, provider failure, wrong response model, 
  }
  await assert.rejects(runCustomerReview({selection,apiKey,consent:grant(selection),transport:async()=>{throw Error(apiKey);}}),e=>!e.message.includes(apiKey));
 });
+
+test('cancel while waiting for provider or body; late or stalled transport cannot approve',async()=>{
+ for(const phase of ['transport','body']){
+  const c=new AbortController();let entered,resolveTransport;
+  const started=new Promise(r=>entered=r);
+  const transport=()=>phase==='transport'?new Promise(r=>{resolveTransport=r;entered();}):Promise.resolve(new Response(new ReadableStream({pull(){entered();return new Promise(()=>{});},cancel(){return new Promise(()=>{});}})));
+  const p=runCustomerReview({selection,apiKey,consent:grant(selection),transport,signal:c.signal});
+  await started;c.abort();
+  let timer;try{await Promise.race([assert.rejects(p,e=>e.code==='review-cancelled-or-timeout'),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('cancel stalled')),1000);})]);}finally{clearTimeout(timer);}
+  resolveTransport?.(result());
+ }
+});
