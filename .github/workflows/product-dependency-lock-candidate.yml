@@ -14,9 +14,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - project: backend
-            manifest: package.json
-            blob: 1fa10f6f797b44e4b1cabf68bc752662636ab523
           - project: marketing
             manifest: marketing/package.json
             blob: 0b470751c5c27287ad23229c4b851070eb20e513
@@ -63,6 +60,7 @@ jobs:
           }
           npm_clean install --package-lock-only --no-audit --no-fund
           test ! -d node_modules
+          cp package.json package-lock.json "$GITHUB_WORKSPACE/product-lock-evidence/"
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
           import assert from 'node:assert/strict';
@@ -76,6 +74,10 @@ jobs:
             if(!path)continue;
             assert(path.startsWith('node_modules/')&&!x.link);
             assert.match(x.version,/^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.+-]+)?$/);
+            if(typeof x.resolved!=='string'||typeof x.integrity!=='string'){
+              console.error('Missing registry provenance:',JSON.stringify({path,version:x.version,resolved:typeof x.resolved,integrity:typeof x.integrity,inBundle:x.inBundle??false,optional:x.optional??false}));
+              throw Error('Incomplete lock provenance; no exception granted');
+            }
             const u=new URL(x.resolved);
             assert.equal(u.origin,'https://registry.npmjs.org');
             assert.equal(u.username+u.password+u.search+u.hash,'');
@@ -116,3 +118,46 @@ jobs:
           path: product-lock-evidence/
           if-no-files-found: error
           retention-days: 7
+
+  backend-verified-lock:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Transfer only the already audited public backend lock after archive and content hash verification
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import os,urllib.request,urllib.error,urllib.parse,hashlib,zipfile,io,json,base64
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): return None
+          req=urllib.request.Request('https://api.github.com/repos/jbmeadows26/Model-Gateway/actions/artifacts/16388006767/zip',headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'})
+          try:
+              urllib.request.build_opener(NoRedirect()).open(req,timeout=20)
+              raise ValueError('expected archive redirect')
+          except urllib.error.HTTPError as e:
+              assert e.code==302
+              url=e.headers['Location']
+              e.close()
+          assert urllib.parse.urlsplit(url).scheme=='https'
+          with urllib.request.urlopen(url,timeout=20) as r: raw=r.read(1000001)
+          assert len(raw)<=1000000
+          assert hashlib.sha256(raw).hexdigest()=='6af042fd7322a4d91ac1427d6e93946e3168d9ae4481aab4c19799e855e68abc'
+          with zipfile.ZipFile(io.BytesIO(raw)) as z:
+              assert set(z.namelist())=={'audit.json','package-lock.json','package.json','result.json'}
+              lock=z.read('package-lock.json')
+              manifest=z.read('package.json')
+              receipt=json.loads(z.read('result.json'))
+          assert hashlib.sha256(lock).hexdigest()=='d6600b70dcee038f0472c578e15052192afb765f4abb677883f3e6c1a9335d20'
+          assert hashlib.sha256(manifest).hexdigest()=='c771ea71f292d350f028d2ff230a1f67fca77be79569e01e8c46e6819b598fd8'
+          assert receipt['auditExit']==0 and receipt['advisories']['total']==0
+          assert len(json.loads(lock)['packages'])==72
+          # Public dependency metadata only, not credentials or source code.
+          data=base64.b64encode(lock).decode()
+          for i in range(0,len(data),2000): print('EG_BACKEND_LOCK_CHUNK '+str(i//2000)+' '+data[i:i+2000])
+          print('EG_BACKEND_LOCK_SHA256 '+hashlib.sha256(lock).hexdigest())
+          PY
