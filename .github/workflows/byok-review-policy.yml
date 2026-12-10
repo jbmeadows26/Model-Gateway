@@ -1,0 +1,20 @@
+name: Customer BYOK review transport policy
+on:
+  push:
+    branches: [engineering/independent-document-review]
+    paths: ['local-review/byok-review.mjs', 'tests/byok-review.test.mjs', '.github/workflows/byok-review-policy.yml']
+permissions:
+  contents: read
+concurrency:
+  group: byok-review-policy
+  cancel-in-progress: false
+jobs:
+  policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test explicit customer-funded review transport without any provider credential or network inference
+        run: node --test tests/byok-review.test.mjs
