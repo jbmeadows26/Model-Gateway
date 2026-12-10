@@ -47,7 +47,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 0a954c03512ff140368130615a8f41e5c8ef205e
+          ref: b7bdf088cddb68c5035088f361a72fd9a75bda19
           path: verified-resource-source
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -66,7 +66,7 @@ jobs:
           node scripts/build-smolvlm-vision-candidate.mjs
           node scripts/build-whisper-transcription-candidate.mjs
           node scripts/stage-private-dual-preview.mjs
-          test "$(git -C verified-resource-source rev-parse HEAD)" = "0a954c03512ff140368130615a8f41e5c8ef205e"
+          test "$(git -C verified-resource-source rev-parse HEAD)" = "b7bdf088cddb68c5035088f361a72fd9a75bda19"
           node scripts/stage-unified-multimodal-preview.mjs
           node --check private-dual-preview/local-vision/lab.mjs
           node --check private-dual-preview/local-speech/lab.mjs

@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 const out='private-dual-preview';
 const resourceSource='verified-resource-source/scripts';
-for(const name of ['device-resource-install.mjs','device-resource-lease.mjs'])cpSync(join(resourceSource,name),join(out,name));
+for(const name of ['device-resource-install.mjs','device-resource-lease.mjs','device-resource-profiles.mjs'])cpSync(join(resourceSource,name),join(out,name));
 const specs=[
  {task:'vision',label:'SmolVLM image',key:'vision',directory:'acceptance-smolvlm-vision',scope:'/local-vision/',shell:'eg-local-shell-v1-smolvlm-vision',cache:'eg-local-model-v1-smolvlm-vision',model:'HuggingFaceTB/SmolVLM-256M-Instruct',revision:'c2bf2d847b92fbb2abe5a5b6e8825c99efcfade2'},
  {task:'transcription',label:'Whisper speech',key:'transcription',directory:'acceptance-whisper-transcription',scope:'/local-speech/',shell:'eg-local-shell-v1-whisper-transcription',cache:'eg-local-model-v1-whisper-transcription',model:'Xenova/whisper-tiny.en',revision:'2652e278597dfbdcae0e1fb71608abc7b39a991b'}
@@ -28,6 +28,7 @@ const config=specs.map(({directory,...c})=>{
  const body=upgraded.slice(loop,finish).replaceAll('controller.signal','active');
  const pre=`import {runReservedInstall} from '../device-resource-install.mjs';
 import {withDeviceResourceLease} from '../device-resource-lease.mjs';
+import {pinnedArtifactProfile} from '../device-resource-profiles.mjs';
 import {verify} from '../private-dual-workspace.mjs';
 const expectedCandidate=${JSON.stringify(exact)};
 async function verifyInstalled(signal){
@@ -39,7 +40,9 @@ async function verifyInstalled(signal){
   if(JSON.stringify(manifest)!==JSON.stringify(expectedCandidate.manifest))throw Error('Pinned installation manifest mismatch.');
   const files=manifest.files;
   if(!Array.isArray(files)||!files.length||files.some(f=>!Number.isSafeInteger(f.size)||f.size<=0))throw Error('Invalid model storage requirements.');
-  const artifactBytes=files.reduce((n,f)=>n+f.size,0),temporaryBytes=Math.max(...files.map(f=>f.size));
+  const profile=pinnedArtifactProfile(expectedCandidate.task,manifest);
+  if(profile.evaluationOnly!==true||profile.profileReviewed!==false||profile.manifestIntegrityVerified!==false)throw Error('Unexpected specialist resource profile.');
+  const artifactBytes=profile.artifactBytes,temporaryBytes=Math.max(...files.map(f=>f.size));
   await runReservedInstall({signal:controller.signal,consent:$("consent").checked,artifactBytes,temporaryBytes,
    estimate:()=>navigator.storage.estimate(),alreadyVerified:verifyInstalled,
    install:async active=>{
@@ -94,7 +97,7 @@ import('./unified-workspace-specialists.mjs').then(({mountSpecialists})=>mountSp
  const header=/^const assets=new Set\((.*)\),runtimeAssets=new Map\((.*)\);$/.exec(lines[1]);
  assert(header,'Base shell header drift');
  const assets=JSON.parse(header[1]),runtimeAssets=JSON.parse(header[2]);
- assets.push('/unified-workspace-media.mjs','/unified-workspace-specialists.mjs','/unified-specialist-config.mjs','/device-resource-install.mjs','/device-resource-lease.mjs');
+ assets.push('/unified-workspace-media.mjs','/unified-workspace-specialists.mjs','/unified-specialist-config.mjs','/device-resource-install.mjs','/device-resource-lease.mjs','/device-resource-profiles.mjs');
  for(const c of config)for(const file of ['worker.mjs','model-cache.js','manifest.json',...c.manifest.runtimeFiles])runtimeAssets.push([c.scope+file,c.shell]);
  const digest=createHash('sha256');
  for(const url of [...assets,...runtimeAssets.map(([url])=>url)]){digest.update(url);digest.update(readFileSync(join(out,url==='/workspace'?'workspace.html':url.slice(1).split('?')[0])));}
