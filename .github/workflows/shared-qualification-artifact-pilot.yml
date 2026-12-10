@@ -14,6 +14,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Compile all qualification modules
         run: python -m py_compile qualification-framework/*.py
       - name: Test artifact contract without inference
@@ -22,10 +23,16 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 qualification-framework/artifact_portfolio.py
+      - name: Exercise primary planner consumer on verified inventory
+        run: |
+          node --test qualification-framework/planner-handoff.test.mjs
+          node qualification-framework/planner-handoff.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: qualification-artifact-pilot
-          path: qualification-artifact-pilot/report.json
+          path: |
+            qualification-artifact-pilot/report.json
+            qualification-artifact-pilot/planner-handoff.json
           if-no-files-found: error
           retention-days: 7
