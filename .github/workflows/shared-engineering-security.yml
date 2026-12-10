@@ -92,3 +92,87 @@ jobs:
             -v "$GITHUB_WORKSPACE:/repo:ro" -v "$policy:/policy:ro" \
             "$image" git --config /policy/gitleaks.toml --gitleaks-ignore-path /policy/.gitleaksignore \
             --ignore-gitleaks-allow --redact=100 --no-banner --log-opts="$BASE..$HEAD" /repo
+  dependency-audit:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        project:
+          - .engineering/control-plane
+          - .engineering/control-plane/browser-tools
+          - .engineering/control-plane/cpu-tools
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Audit locked public npm dependencies without installing code
+        env:
+          PROJECT: ${{ matrix.project }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          case "$PROJECT" in
+            .engineering/control-plane|.engineering/control-plane/browser-tools|.engineering/control-plane/cpu-tools) ;;
+            *) exit 1;;
+          esac
+          test -f "$PROJECT/package.json" && test -f "$PROJECT/package-lock.json"
+          test ! -L "$PROJECT/package.json" && test ! -L "$PROJECT/package-lock.json"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          cp "$PROJECT/package.json" "$PROJECT/package-lock.json" "$work/"
+          cd "$work"
+          # Inspect only public registry metadata; reject local, git, private or unpinned entries.
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const manifest=JSON.parse(fs.readFileSync('package.json','utf8'));
+          const lock=JSON.parse(fs.readFileSync('package-lock.json','utf8'));
+          assert.equal(lock.lockfileVersion,3);
+          assert.ok(lock.packages && Object.hasOwn(lock.packages,''));
+          for (const section of ['dependencies','devDependencies','optionalDependencies','peerDependencies']) {
+            assert.deepEqual(manifest[section] ?? {},lock.packages[''][section] ?? {});
+          }
+          let count=0;
+          for (const [path,pkg] of Object.entries(lock.packages)) {
+            if (!path) continue;
+            assert.ok(path.startsWith('node_modules/') && !pkg.link);
+            assert.match(pkg.version,/^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.+-]+)?$/);
+            const url=new URL(pkg.resolved);
+            assert.equal(url.origin,'https://registry.npmjs.org');
+            assert.equal(url.username+url.password+url.search+url.hash,'');
+            assert.match(pkg.integrity,/^sha512-[A-Za-z0-9+/]+={0,2}$/);
+            count++;
+          }
+          assert.ok(count>0);
+          console.log('Locked package entries:',count);
+          NODE
+          # No repository npmrc, credentials, lifecycle scripts or automatic fixes.
+          # A registry failure or malformed audit report cannot count as a pass.
+          set +e
+          env -i PATH="$PATH" HOME="$work" CI=true npm audit --json --audit-level=high --ignore-scripts --registry=https://registry.npmjs.org/ --userconfig=/dev/null --globalconfig=/dev/null > audit.json
+          code=$?
+          set -e
+          AUDIT_EXIT="$code" node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const report=JSON.parse(fs.readFileSync('audit.json','utf8'));
+          assert.equal(report.auditReportVersion,2);
+          assert.ok(!report.error && report.metadata && report.vulnerabilities);
+          const v=report.metadata.vulnerabilities;
+          for(const k of ['info','low','moderate','high','critical','total']) assert.ok(Number.isInteger(v[k]) && v[k]>=0);
+          assert.equal(v.total,v.info+v.low+v.moderate+v.high+v.critical);
+          console.log('Advisory counts:',JSON.stringify(v));
+          for(const [name, finding] of Object.entries(report.vulnerabilities)) {
+            console.log('Advisory package:',JSON.stringify(name),'severity:',JSON.stringify(finding.severity));
+          }
+          assert.equal(Number(process.env.AUDIT_EXIT),0,'npm audit failed or found a high/critical advisory');
+          assert.equal(v.high+v.critical,0,'high/critical advisories block acceptance');
+          NODE
