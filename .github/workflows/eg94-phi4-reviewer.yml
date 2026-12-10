@@ -26,7 +26,7 @@ jobs:
           ref: 584d0aabaf599454c3691322a4261878a3a4cc56
           path: historical-repair
           persist-credentials: false
-      - name: Verify official model, exact weights, frozen controls and locked runtime
+      - name: Verify split Q4 artifact within unchanged staging budget and frozen controls
         run: |
           set -eu
           test "$(git -C frozen-review-source rev-parse HEAD)" = b36d3256d91990027aa310f7d2b24c786bfd7793
@@ -71,7 +71,7 @@ jobs:
           import {qualityCases,assessQualityCase} from './frozen-review-source/tests/private-quality-fixtures.mjs';
           import {extra} from '/tmp/eg94-review/work/frozen-extra.mjs';
           const frozen=qualityCases.filter(c=>c.role!=='coding'),cases=[...frozen,...extra],e=JSON.parse(readFileSync('/tmp/eg94-review/result/evidence.json','utf8'));
-          assert.equal(e.model,'onnx-community/Phi-4-mini-instruct-ONNX-MHA');const manifest=JSON.parse(readFileSync('/tmp/eg94-review/work/model-manifest.json','utf8'));assert.equal(e.revision,manifest.revision);assert.match(e.revision,/^128b67a[a-f0-9]{33}$/);assert.equal(e.sha,process.env.GITHUB_SHA);
+          assert.equal(e.model,'onnx-community/Phi-4-mini-instruct-ONNX');const manifest=JSON.parse(readFileSync('/tmp/eg94-review/work/model-manifest.json','utf8'));assert.equal(e.revision,manifest.revision);assert.equal(e.revision,'e61f45fc5fabba2aee31ff85ba4cf99219b4bf28');assert.equal(e.sha,process.env.GITHUB_SHA);
           assert.equal(e.network,'docker-none');assert.equal(e.passed,true);assert.equal(cases.length,23);assert.equal(e.cases.length,23);assert.equal(new Set(e.cases.map(x=>x.id)).size,23);
           for(const c of cases){const r=e.cases.find(x=>x.id===c.id);assert(r);assert(frozen.includes(c)?assessQualityCase(c.id,r.answer).status==='conforms':r.answer.trim()===c.expected);}
           console.log('PHI4 REVIEW STRICT SCREEN PASS: 23/23 including actual archived native coder output; actual source-code review and authorization remain required')

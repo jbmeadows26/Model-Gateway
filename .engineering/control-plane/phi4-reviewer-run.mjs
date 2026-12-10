@@ -5,7 +5,7 @@ import {readFile,writeFile} from 'node:fs/promises';
 import {qualityCases,assessQualityCase} from './private-quality-fixtures.mjs';
 import {extra} from './frozen-extra.mjs';
 const manifest=JSON.parse(await readFile('/model-manifest.json','utf8'));
-assert.equal(manifest.model,'onnx-community/Phi-4-mini-instruct-ONNX-MHA');assert.match(manifest.revision,/^128b67a[a-f0-9]{33}$/);assert.equal(manifest.upstream,'microsoft/Phi-4-mini-instruct');assert.equal(manifest.redistributionApproved,false);
+assert.equal(manifest.model,'onnx-community/Phi-4-mini-instruct-ONNX');assert.equal(manifest.revision,'e61f45fc5fabba2aee31ff85ba4cf99219b4bf28');assert.equal(manifest.upstream,'microsoft/Phi-4-mini-instruct');assert.equal(manifest.redistributionApproved,false);
 // Transformers.js 3.8.1 getSession uses filesystem paths in Node when useFSCache is true.
 // Keep all weights on their verified read-only mount, with no remote fallback.
 env.allowRemoteModels=false;env.allowLocalModels=true;env.localModelPath='/models/';env.useFSCache=true;env.cacheDir='/tmp/eg94-transformers-cache';env.useBrowserCache=false;
