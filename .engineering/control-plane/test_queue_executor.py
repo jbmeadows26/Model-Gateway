@@ -73,3 +73,48 @@ class DispatchIdentityTests(unittest.TestCase):
         for run,head,attempt in ((0,H,1),(42,"bad",1),(42,H,0),(True,H,1)):
             with self.subTest(run=run,head=head,attempt=attempt):
                 with self.assertRaises(ValueError): current_jobs(None,run,head,attempt)
+
+
+class ExpiredAdministrativeLeaseTests(unittest.TestCase):
+    def setUp(self):
+        from queue_executor import SCOPE
+        self.state={"schema":1,"revision":0,"lease":None,"tasks":[
+            {"id":k,"priority":i,"attempts":0,"state":"ready","dependencies":[]}
+            for i,k in enumerate(sorted(SCOPE))]}
+        self.leased=claim(self.state,"worker",H,100)
+        self.task=self.leased["lease"]["task"]
+        next(t for t in self.leased["tasks"] if t["id"]==self.task)["evidence"]={"prior":"retained"}
+    def test_unexpired_and_idle_untouched(self):
+        from queue_executor import reconcile_expired_lease
+        self.assertIsNone(reconcile_expired_lease(self.leased,101))
+        self.assertIsNone(reconcile_expired_lease(self.state,1000))
+    def test_expiry_releases_to_audit_preserving_evidence(self):
+        from queue_executor import reconcile_expired_lease
+        from ledger import plan
+        import copy
+        before=copy.deepcopy(self.leased)
+        expiry=self.leased["lease"]["expires"]
+        out=reconcile_expired_lease(self.leased,expiry)
+        row=next(t for t in out["tasks"] if t["id"]==self.task)
+        self.assertEqual(row["state"],"audit")
+        self.assertEqual(row["attempts"],1)
+        self.assertEqual(row["evidence"],{"prior":"retained"})
+        self.assertEqual(row["expiredLeaseAudits"],[{"head":H,"owner":"worker","expires":expiry,"observedAt":expiry,"automaticRetry":False}])
+        self.assertIsNone(out["lease"])
+        self.assertEqual(out["revision"],before["revision"]+1)
+        self.assertEqual(self.leased,before)
+        self.assertEqual(plan(out,expiry)["action"],"claimable")
+        self.assertNotEqual(plan(out,expiry)["task"],self.task)
+        self.assertIsNone(reconcile_expired_lease(out,expiry))
+    def test_unknown_assignment_scope_denied(self):
+        from queue_executor import reconcile_expired_lease
+        self.state["tasks"].append({"id":"unexpected","priority":9,"attempts":0,"state":"ready","dependencies":[]})
+        with self.assertRaises(ValueError): reconcile_expired_lease(self.state,1000)
+    def test_dependent_assignment_remains_blocked(self):
+        from queue_executor import reconcile_expired_lease
+        from ledger import plan
+        for t in self.leased["tasks"]:
+            if t["id"]!=self.task: t["dependencies"]=[self.task]
+        now=self.leased["lease"]["expires"]
+        out=reconcile_expired_lease(self.leased,now)
+        self.assertEqual(plan(out,now),{"action":"idle_or_blocked"})

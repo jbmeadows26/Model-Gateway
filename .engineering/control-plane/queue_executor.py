@@ -6,7 +6,7 @@ import json
 import os
 import time
 from urllib.parse import quote
-from ledger import GitHubStore,REPO,SHA,MAX_ATTEMPTS,validate,plan,claim
+from ledger import GitHubStore,REPO,SHA,MAX_ATTEMPTS,validate,plan,claim,expire,Conflict
 from evidence import independent_review
 
 BASE="https://api.github.com/repos/"+REPO
@@ -113,6 +113,23 @@ def reopen_credential_audit(s, result):
     validate(out)
     return out
 
+def reconcile_expired_lease(s,now):
+    """Dispose an expired administrative lease to audit, never to automatic retry."""
+    by=validate(s)
+    if set(by)!=SCOPE:
+        raise ValueError("assignment scope changed; no recovery")
+    if plan(s,now)["action"]!="audit_expired":
+        return None
+    lease=s["lease"]
+    out=expire(s,now)
+    task=validate(out)[lease["task"]]
+    # Retain any prior evidence and the attempt count. Never expose the lease nonce.
+    task.setdefault("expiredLeaseAudits",[]).append({
+        "head":lease["head"],"owner":lease["owner"],"expires":lease["expires"],
+        "observedAt":now,"automaticRetry":False})
+    validate(out)
+    return out
+
 def main():
     if os.environ.get("GITHUB_REF")!="refs/heads/engineering/control-plane" or os.environ.get("GITHUB_EVENT_NAME")!="push":
         raise ValueError("wrong workflow scope")
@@ -135,7 +152,20 @@ def main():
         s,blob=api.load()
         if set(validate(s))!=SCOPE:
             raise ValueError("assignment scope changed; no dispatch")
-        p=plan(s,int(time.time()))
+        now=int(time.time())
+        p=plan(s,now)
+        if p["action"]=="audit_expired":
+            updated=reconcile_expired_lease(s,now)
+            try:
+                api.save(s,blob,updated)
+            except Conflict:
+                # Re-read and replan within the same bounded dispatch loop.
+                continue
+            check,_=api.load()
+            if check!=updated:
+                raise ValueError("expired lease audit not persisted")
+            print("EXPIRED LEASE AUDITED:",json.dumps({"task":p["task"],"revision":updated["revision"],"automaticRetry":False}))
+            continue
         if p["action"]!="claimable":
             print("QUEUE STOP:",json.dumps(p));return
         task=p["task"]
