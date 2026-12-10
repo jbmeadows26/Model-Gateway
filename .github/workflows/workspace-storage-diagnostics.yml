@@ -43,6 +43,13 @@ jobs:
           LOCAL_QA_ENGINE: ${{ matrix.engine }}
           GATEWAY_TEST_SHA: ${{ github.sha }}
         run: node engineering/unified-workspace/storage-lifecycle.browser.mjs
+      - name: Isolate exact shell navigation and answer display
+        if: always()
+        env:
+          HOME: /root
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+          GATEWAY_TEST_SHA: ${{ github.sha }}
+        run: node engineering/unified-workspace/shell-render-diagnostic.browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
