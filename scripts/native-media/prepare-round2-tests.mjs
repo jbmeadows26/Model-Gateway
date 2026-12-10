@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync} from 'node:fs';
 function inject(s,anchor,extra){assert(s.includes(anchor),'Frozen test anchor missing');return s.replace(anchor,extra+anchor);}
 let asr=readFileSync('tests/whisper-private-transcription.browser.mjs','utf8');
+// Native Firefox controlled navigation passed 4/4 without routing local URLs.
+// Preserve the same external request policy, but leave local navigation to the SW.
+const oldRoute="await context.route('**/*',r=>{const url=r.request().url();if(url.startsWith(origin+'/'))return r.continue();";
+assert.equal(asr.split(oldRoute).length,2,'Frozen ASR route anchor drift');
+asr=asr.replace(oldRoute,"await context.route(u=>u.origin!==origin,r=>{const url=r.request().url();");
 // Chromium's prerecorded fake microphone is a native MediaRecorder stream, not mocked inference.
 asr=asr.replace("browser=await {chromium,webkit,firefox}[engine].launch();",[
  "const launch={};if(engine==='chromium'){const capturePath=resolve('native-media-microphone.wav');await writeFile(capturePath,audio);launch.args=['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--use-file-for-fake-audio-capture='+capturePath+'%noloop'];}",
@@ -29,7 +34,9 @@ asr=inject(asr,' // Invalid audio must fail without dispatching model execution.
  }else evidence.capture={status:'unverified',reason:'Pinned human speech microphone fixture not configured on this engine'};
 `);
 asr=inject(asr,' assert.deepEqual(evidence.outbound,[]);',`
- await page.reload();await page.getByText('Model stored on this device.',{exact:true}).waitFor({timeout:120000});
+ evidence.beforeOfflineReload=await page.evaluate(async()=>{const names=await caches.keys(),reg=await navigator.serviceWorker.getRegistration('./');const name='eg-local-shell-v2-native-media-whisper';let sha256=null;if(names.includes(name)){const r=await(await caches.open(name)).match(new URL('./',location.href).href);if(r)sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await r.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');}return {sha256,controller:navigator.serviceWorker.controller?.scriptURL??null,active:reg?.active?.scriptURL??null,online:navigator.onLine};});
+ assert.equal(evidence.beforeOfflineReload.sha256,createHash('sha256').update(await readFile(resolve(root,'index.html'))).digest('hex'));
+ const navigation=await page.reload();assert.equal(navigation?.status(),200);await page.getByText('Model stored on this device.',{exact:true}).waitFor({timeout:120000});
  const reloadStart=await page.evaluate(()=>window.__runs.length);
  await page.locator('#audio-file').setInputFiles({name:'speech.wav',mimeType:'audio/wav',buffer:audio});await page.locator('#run').click();
  await page.waitForFunction(()=>!document.querySelector('#run').disabled&&document.querySelector('#cancel').disabled,null,{timeout:180000});
