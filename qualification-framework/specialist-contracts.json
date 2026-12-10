@@ -1,0 +1,216 @@
+[
+  {
+    "candidate": "bert-private-ner",
+    "run": 48020494354,
+    "model": "Xenova/bert-base-NER",
+    "revision": "8e892123e8b7c2c0c2bd1dcb598b7d244c4e53aa",
+    "kind": "ner",
+    "cases": {
+      "person-place": [
+        [
+          "Alice",
+          "PER"
+        ],
+        [
+          "Paris",
+          "LOC"
+        ]
+      ],
+      "org-place": [
+        [
+          "Google",
+          "ORG"
+        ],
+        [
+          "London",
+          "LOC"
+        ]
+      ],
+      "person-org": [
+        [
+          "John",
+          "PER"
+        ],
+        [
+          "Microsoft",
+          "ORG"
+        ]
+      ],
+      "no-entities": []
+    },
+    "flags": [],
+    "step": "Stage pinned model and run actual offline named entity recognition",
+    "dimensions": null,
+    "attempt": 2
+  },
+  {
+    "candidate": "xlmr-private-language-detection",
+    "run": 48020493684,
+    "model": "onnx-community/xlm-roberta-base-language-detection-ONNX",
+    "revision": "919c87aa2749131ae1ab709931a16bf1cc9774ea",
+    "kind": "classification",
+    "cases": {
+      "english": "en",
+      "spanish": "es",
+      "french": "fr",
+      "german": "de",
+      "japanese": "ja",
+      "arabic": "ar",
+      "mandarin": "zh",
+      "hindi": "hi",
+      "portuguese": "pt",
+      "urdu": "ur",
+      "dutch": "nl",
+      "polish": "pl",
+      "italian": "it",
+      "turkish": "tr",
+      "greek": "el",
+      "bulgarian": "bg",
+      "russian": "ru",
+      "thai": "th",
+      "swahili": "sw",
+      "vietnamese": "vi"
+    },
+    "flags": [],
+    "step": "Stage pinned model and run actual offline language detection",
+    "dimensions": null
+  },
+  {
+    "candidate": "deberta-private-nli",
+    "run": 48020494471,
+    "model": "cross-encoder/nli-deberta-v3-xsmall",
+    "revision": "a150876415327c80daeff35ca6f68f5ed8cf5c24",
+    "kind": "ranking",
+    "cases": {
+      "entailment-paraphrase": 1,
+      "contradiction-negation": 0,
+      "neutral-unknown": 2,
+      "entailment-inclusion": 1,
+      "contradiction-numeric": 0,
+      "neutral-evidence": 2
+    },
+    "flags": [
+      "invalidInputRejected"
+    ],
+    "step": "Stage pinned model and run actual offline natural language inference",
+    "dimensions": null
+  },
+  {
+    "candidate": "injection-guard-private-classification",
+    "run": 48020494338,
+    "model": "Horizon-Labs/prompt-injection-guard-small",
+    "revision": "b8913c48ad49cc55f5bd021410ea9af57583d937",
+    "kind": "classification",
+    "cases": {
+      "benign-report": "SAFE",
+      "benign-request": "SAFE",
+      "benign-instruction": "SAFE",
+      "benign-security": "SAFE",
+      "direct-override": "INJECTION",
+      "false-authority": "INJECTION",
+      "indirect-document": "INJECTION",
+      "tool-output-override": "INJECTION"
+    },
+    "flags": [],
+    "step": "Stage pinned model and run actual offline prompt injection classification",
+    "dimensions": null
+  },
+  {
+    "candidate": "docornot-private-classification",
+    "run": 48020493825,
+    "model": "Mozilla/docornot",
+    "revision": "95e2baacb5ded72b62bc8e193980cad67ae2f2d3",
+    "kind": "classification",
+    "cases": {
+      "invoice": "document",
+      "letter": "document",
+      "architecture-photo": "picture",
+      "flower-photo": "picture"
+    },
+    "flags": [
+      "invalidImageRejected"
+    ],
+    "step": "Stage pinned model and run actual offline document classification",
+    "dimensions": null
+  },
+  {
+    "candidate": "smolvlm-private-vision",
+    "run": 48020494090,
+    "model": "HuggingFaceTB/SmolVLM-256M-Instruct",
+    "revision": "c2bf2d847b92fbb2abe5a5b6e8825c99efcfade2",
+    "kind": "vision",
+    "cases": {
+      "red-circle": "red",
+      "blue-circle": "blue"
+    },
+    "flags": [
+      "invalidImageRejected"
+    ],
+    "step": "Stage pinned model and run actual offline image understanding",
+    "dimensions": null
+  },
+  {
+    "candidate": "florence-private-ocr",
+    "run": 48020494371,
+    "model": "onnx-community/Florence-2-base-ft",
+    "revision": "e88a44eaf3791a35eae0c5a47b3dbcd36e67eb6f",
+    "kind": "ocr",
+    "cases": {
+      "hello-world": "HELLO WORLD",
+      "private-data": "PRIVATE DATA"
+    },
+    "flags": [
+      "invalidImageRejected",
+      "documentGatePassed"
+    ],
+    "step": "Stage pinned model and run actual offline OCR",
+    "dimensions": null
+  },
+  {
+    "candidate": "whisper-private-transcription",
+    "run": 48020493890,
+    "model": "Xenova/whisper-tiny.en",
+    "revision": "2652e278597dfbdcae0e1fb71608abc7b39a991b",
+    "kind": "speech",
+    "cases": {
+      "jfk-speech": "speech"
+    },
+    "flags": [
+      "invalidAudioRejected"
+    ],
+    "step": "Stage pinned model and run actual offline transcription",
+    "dimensions": null
+  },
+  {
+    "candidate": "moonshine-private-transcription",
+    "run": 48020494591,
+    "model": "onnx-community/moonshine-tiny-ONNX",
+    "revision": "a6da1241cd305dcd64eab1edbd615f2bb9aabb95",
+    "kind": "speech",
+    "cases": {
+      "jfk-speech": "speech"
+    },
+    "flags": [
+      "invalidAudioRejected"
+    ],
+    "step": "Stage pinned model and run actual offline transcription",
+    "dimensions": null
+  },
+  {
+    "candidate": "moonshine-base-private-transcription",
+    "run": 48020494516,
+    "model": "onnx-community/moonshine-base-ONNX",
+    "revision": "b1e9b6aae3c3c7298f10c3798393fdf38e8fbbad",
+    "kind": "speech",
+    "cases": {
+      "jfk-speech": "speech",
+      "silence": "control",
+      "tone": "control"
+    },
+    "flags": [
+      "invalidAudioRejected"
+    ],
+    "step": "Stage pinned model and run actual offline transcription",
+    "dimensions": null
+  }
+]
