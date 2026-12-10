@@ -20,13 +20,25 @@ try{
   const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
   const ctx=new OfflineAudioContext(1,16000,16000),audio=await ctx.decodeAudioData(bytes.buffer);
   if(audio.numberOfChannels!==1||audio.sampleRate!==16000||audio.length!==n)throw Error('Decoded FLAC dimensions differ');
-  const samples=audio.getChannelData(0),pcm=new Uint8Array(n*2),view=new DataView(pcm.buffer);
-  for(let i=0;i<n;i++){const x=samples[i]*32768;if(!Number.isInteger(x)||x< -32768||x>32767)throw Error('PCM sample is not exact signed 16-bit');view.setInt16(i*2,x,true);}
-  let binary='';for(let i=0;i<pcm.length;i+=8192)binary+=String.fromCharCode(...pcm.subarray(i,i+8192));return btoa(binary);
+  return Array.from(audio.getChannelData(0));
  },{encoded:raw.toString('base64'),n});
- const pcm=Buffer.from(decoded,'base64');assert.equal(pcm.length,n*2);
- assert.equal(createHash('md5').update(pcm).digest('hex'),expected,'Original FLAC PCM checksum mismatch');
+ assert.equal(decoded.length,n);assert(decoded.every(x=>Number.isFinite(x)&&x>=-1&&x<=1),'Invalid normalized samples');
+ // Audio decoders may normalize integer PCM to floats using different scales.
+ // Recover only a byte-for-byte checksum match to the original FLAC PCM.
+ // These three fixed inverse mappings are source-integrity checks, not model-score tuning.
+ const modes=[['signed-32768',x=>x*32768],['signed-32767',x=>x*32767],['asymmetric',x=>x*(x<0?32768:32767)]];
+ let pcm,conversion;
+ const attempts=[];
+ for(const [mode,scale] of modes){
+  const candidate=Buffer.alloc(n*2);let valid=true;
+  for(let i=0;i<n;i++){const v=Math.round(scale(decoded[i]));if(v< -32768||v>32767){valid=false;break;}candidate.writeInt16LE(v,i*2);}
+  if(!valid){attempts.push({mode,status:'out-of-range'});continue;}
+  const hash=createHash('md5').update(candidate).digest('hex');attempts.push({mode,hash});
+  if(hash===expected){pcm=candidate;conversion=mode;break;}
+ }
+ assert(pcm,'Original FLAC PCM checksum mismatch: '+JSON.stringify({expected,attempts}));
+ assert.equal(createHash('md5').update(pcm).digest('hex'),expected);
  const header=Buffer.alloc(44);header.write('RIFF');header.writeUInt32LE(36+pcm.length,4);header.write('WAVEfmt ',8);header.writeUInt32LE(16,16);header.writeUInt16LE(1,20);header.writeUInt16LE(1,22);header.writeUInt32LE(rate,24);header.writeUInt32LE(rate*2,28);header.writeUInt16LE(2,32);header.writeUInt16LE(16,34);header.write('data',36);header.writeUInt32LE(pcm.length,40);
  await writeFile(output,Buffer.concat([header,pcm]),{flag:'wx'});
- console.log(JSON.stringify({source:source.split('/').at(-1),samples:n,pcmMD5:expected,browser:browser.version(),exactSourcePCM:true}));
+ console.log(JSON.stringify({source:source.split('/').at(-1),samples:n,pcmMD5:expected,conversion,browser:browser.version(),exactSourcePCM:true}));
 }finally{await browser?.close();}
