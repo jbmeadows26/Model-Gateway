@@ -1,0 +1,47 @@
+name: Advanced PDF source-addressed layout
+on:
+  push:
+    branches: [engineering/advanced-pdf-processing]
+    paths: ['engineering/advanced-pdf-structure/**', '.github/workflows/advanced-pdf-structure.yml']
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --test engineering/advanced-pdf-structure/structure.test.mjs engineering/advanced-pdf/chunks.test.mjs
+  parser-layout:
+    needs: contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit, firefox]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Stage independently pinned PDF.js parser bytes
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --omit=optional --no-audit --no-fund playwright@1.64.0 pdfjs-dist@6.5.438
+          node engineering/advanced-pdf/verify-pdf-artifact.mjs
+      - name: Extract actual PDF table geometry and source spans
+        env:
+          HOME: /root
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+        run: node engineering/advanced-pdf-structure/browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pdf-layout-${{ matrix.engine }}
+          path: pdf-structure-evidence/
+          if-no-files-found: warn
+          retention-days: 7
