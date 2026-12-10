@@ -26,7 +26,7 @@ jobs:
           node-version: '24'
       - name: Validate exact fixture and runtime baseline before staging
         run: |
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)" = "$GITHUB_SHA"
           node --check tests/bonsai2-lab/app.mjs
           node --check tests/bonsai2-webgpu.browser.mjs
       - name: Install pinned qualification tools
