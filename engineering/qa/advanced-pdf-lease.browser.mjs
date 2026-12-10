@@ -34,7 +34,7 @@ export function start({hang=false,failTerminate=false,holdDispose=false}={}){
  const parser=createOwnedPdfParser({version:PARSER_VERSION,OPS:{},PDFWorker:class{destroy(){}},getDocument:()=>({promise:hang?new Promise(r=>resolveLate=r):Promise.resolve(validDoc),destroy:hang?never:async()=>{}})},()=>{const url=URL.createObjectURL(new Blob(['setInterval(()=>postMessage("beat"),20)'],{type:'text/javascript'}));return {url,revoke:()=>{state.revoked++;URL.revokeObjectURL(url);}};},{createPort:url=>{state.created++;const worker=new Worker(url,{type:'module'});worker.onmessage=()=>state.beats++;return {terminate(){if(failTerminate)throw Error('injected termination failure');state.terminated++;worker.terminate();}};}});
  const file=new Blob(['%PDF-1.4\\n%%EOF\\n'],{type:'application/pdf'});
  window.job={state,c,release,late:()=>resolveLate?.(validDoc),parser};
- window.job.promise=runPdfOcr(file,{parser,pages:[1],signal:c.signal,withLease:withDeviceResourceLease,recognize:()=>{throw Error('unexpected OCR');},dispose:async()=>{state.disposeEntered=true;if(holdDispose)await barrier;return true;}}).then(x=>{state.result=x.pages[0].status;state.finished=true;},e=>{state.error=e.code||e.message;state.finished=true;});
+ window.job.promise=runPdfOcr(file,{parser,pages:[1],signal:c.signal,withLease:withDeviceResourceLease,recognize:()=>{throw Error('unexpected OCR');},dispose:async()=>{state.disposeEntered=true;if(holdDispose)await barrier;return true;}}).then(x=>{state.result=x.pages[0].status;state.finished=true;},e=>{state.error=e.message;state.errorName=e.name;state.errorCode=e.code??null;state.isAbortReason=e===c.signal.reason;state.finished=true;});
 }
 export async function locks(){const r=await navigator.locks.query();return {held:r.held.filter(x=>x.name===DEVICE_RESOURCE_LOCK).length,pending:r.pending.filter(x=>x.name===DEVICE_RESOURCE_LOCK).length};}
 window.h={start,locks};
@@ -80,7 +80,7 @@ try{
     assert.equal(row.afterAbort.state.terminated,1);assert.equal(row.afterAbort.state.revoked,1);assert.equal(row.afterAbort.released,true);assert.equal(row.afterAbort.state.finished,false);
     await a.evaluate(()=>job.late());await a.evaluate(()=>job.release());
     await wait(a,()=>job.state.finished);row.firstFinal=await snap(a);
-    assert.match(row.firstFinal.state.error,/cancel/i);assert.equal(row.firstFinal.state.terminated,1);assert.equal(row.firstFinal.state.revoked,1);
+    assert.equal(row.firstFinal.state.errorName,'AbortError');assert.equal(row.firstFinal.state.errorCode,20);assert.equal(row.firstFinal.state.isAbortReason,true);assert.equal(row.firstFinal.state.result,undefined);assert.equal(row.firstFinal.state.terminated,1);assert.equal(row.firstFinal.state.revoked,1);
    }
    await wait(b,()=>job.state.finished);row.secondFinal=await snap(b);
    assert.equal(row.secondFinal.state.result,'text-layer-only');assert.equal(row.secondFinal.state.error,null);assert.equal(row.secondFinal.state.created,1);assert.equal(row.secondFinal.state.terminated,1);assert.equal(row.secondFinal.state.revoked,1);assert.equal(row.secondFinal.released,true);
