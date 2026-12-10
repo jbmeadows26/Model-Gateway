@@ -27,13 +27,17 @@ globalThis.lab={
  async run(prompt){
  if(!engine)throw Error('Model unavailable');
  if(typeof prompt!=='string'||!prompt.trim()||prompt.length>1000)throw Error('Invalid prompt');
- let answer='',done=null,tokens=0;
- for await(const event of engine.chat([{role:'user',content:prompt}],{thinking:false,maxNewTokens:48,sampling:{temperature:0}})){
- if(event.type==='token'&&event.phase==='answer'){answer+=event.text;tokens++;}
+ let answer='',thinking='',done=null,tokens=0;const stream=[];
+ for await(const event of engine.chat([{role:'user',content:prompt}],{thinking:true,thinkingBudget:24,maxNewTokens:48,sampling:{temperature:0}})){
+ if(event.type==='token'){
+  if(!['think','answer'].includes(event.phase)||typeof event.text!=='string')throw Error('Unrecognized native token event');
+  stream.push({phase:event.phase,text:event.text,token:event.token,forced:event.forced===true});
+  if(event.phase==='answer'){answer+=event.text;tokens++;}else thinking+=event.text;
+ }
  if(event.type==='done')done={reason:event.reason,stats:event.stats};
  }
  if(!done||!tokens||!answer.trim())throw Error('Missing native completion');
- return {answer,tokens,done};
+ return {answer,tokens,thinking,stream,done};
  },
  dispose(){engine?.dispose();engine=null;}
 };

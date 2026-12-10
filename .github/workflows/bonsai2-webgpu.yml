@@ -1,13 +1,8 @@
-name: Bonsai 2 2B isolated WebGPU candidate
+name: EG78 Bonsai native thinking corrective attempt 1
 on:
-  workflow_dispatch:
-  pull_request:
-    paths:
-      - '.github/workflows/bonsai2-webgpu.yml'
-      - 'scripts/build-bonsai2-webgpu-candidate.mjs'
-      - 'tests/bonsai2-webgpu.browser.mjs'
-      - 'tests/bonsai2-lab/**'
-      - 'tests/private-quality-fixtures.mjs'
+  push:
+    branches: [repair/bonsai2-general]
+    paths: ['tests/bonsai2-lab/app.mjs', 'tests/bonsai2-webgpu.browser.mjs', '.github/workflows/bonsai2-webgpu.yml']
 permissions:
   contents: read
 concurrency:
@@ -15,10 +10,11 @@ concurrency:
   cancel-in-progress: true
 jobs:
   candidate:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/repair/bonsai2-general'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     container:
-      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
       options: --ipc=host
     steps:
       - uses: actions/checkout@v4
@@ -28,6 +24,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Validate exact fixture and runtime baseline before staging
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node --check tests/bonsai2-lab/app.mjs
+          node --check tests/bonsai2-webgpu.browser.mjs
       - name: Install pinned qualification tools
         run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0 typescript@5.9.3
       - name: Build pinned isolated runtime and verify artifact

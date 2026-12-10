@@ -14,7 +14,7 @@ const server=createServer(async(req,res)=>{const f=allowed[req.url];if(!f||req.m
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const origin='http://127.0.0.1:'+server.address().port;
 const profile=await mkdtemp(join(tmpdir(),'eg-bonsai2-'));
-const evidence={scope:'isolated-bonsai2-webgpu',sha:process.env.GATEWAY_TEST_SHA,engine:'chromium',softwareGpuEvaluation:true,physicalDevice:false,productionApproved:false,independentReview:false,redistributionApproved:false,model:manifest,cases:[],outbound:[],passed:false};
+const evidence={scope:'isolated-bonsai2-webgpu',sha:process.env.GATEWAY_TEST_SHA,engine:'chromium',repairAttempt:1,generation:{thinking:true,thinkingBudget:24,maxNewTokens:48,temperature:0},softwareGpuEvaluation:true,physicalDevice:false,productionApproved:false,independentReview:false,redistributionApproved:false,model:manifest,cases:[],outbound:[],passed:false};
 let context;
 try{
  context=await chromium.launchPersistentContext(profile,{headless:true,args:['--enable-unsafe-webgpu','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
@@ -33,6 +33,10 @@ try{
  const newCases=[{id:'heldout-extract',prompt:'The key is J12 and the lock is R53. Return only the lock code.',expected:'R53'},{id:'heldout-case',prompt:'Convert the word CEDAR to lowercase. Return only the converted word.',expected:'cedar'},{id:'heldout-arithmetic',prompt:'What is 8 plus 5? Return only the number.',expected:'13'}];
  for(const c of [...cases,...newCases]){
  const result=await page.evaluate(prompt=>globalThis.lab.run(prompt),c.prompt);
+ assert(Array.isArray(result.stream)&&result.stream.length>0&&result.stream.length<=49);
+ assert.equal(result.stream.filter(t=>t.phase==='answer').map(t=>t.text).join(''),result.answer);
+ assert.equal(result.stream.filter(t=>t.phase==='think').map(t=>t.text).join(''),result.thinking);
+ assert.equal(result.stream.filter(t=>t.phase==='answer').length,result.tokens);
  const verdict=cases.includes(c)?assessQualityCase(c.id,result.answer):{status:result.answer.trim()===c.expected?'conforms':'nonconforming'};
  evidence.cases.push({id:c.id,expected:c.expected,...result,verdict});console.log(JSON.stringify(evidence.cases.at(-1)));
  }
