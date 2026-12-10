@@ -6,7 +6,9 @@ export function createAdmissionController({memoryBudgetBytes=null,storage=null,r
  const jobs=new Map();
  const memory=budget(memoryBudgetBytes);
  const invalidBudget=memoryBudgetBytes!==null&&memory===null;
- const free=storage&&bytes(storage.quota)&&bytes(storage.usage)&&storage.usage<=storage.quota?storage.quota-storage.usage:null;
+ const validStorage=e=>e&&bytes(e.quota)&&bytes(e.usage)&&e.usage<=e.quota?Object.freeze({quota:e.quota,usage:e.usage}):null;
+ storage=validStorage(storage);
+ let free=storage?storage.quota-storage.usage:null;
  const parallel=parallelConsent===true&&typeof reportedMemoryGiB==='number'&&Number.isFinite(reportedMemoryGiB)&&reportedMemoryGiB>=8&&memory!==null;
  const allowed=new Set(Array.isArray(backends)?backends:[]);
  function deny(code,reason,disposition='reject'){return {admitted:false,code,reason,disposition};}
@@ -51,13 +53,20 @@ export function createAdmissionController({memoryBudgetBytes=null,storage=null,r
   if(!job||job.token!==token||runtimeDisposed!==true||storageSettled!==true)return false;
   jobs.delete(token.id);
   // Recreate the controller with a fresh storage estimate after writes before admitting another download.
-  if(job.storageBytes>0)storage=null;
+  if(job.storageBytes>0){storage=null;free=null;}
   return true;
+ }
+ // Refresh only after every outstanding storage writer has settled. Never discard
+ // active runtime reservations to refresh an estimate, or accept a caller-mutated snapshot.
+ function refreshStorage(estimate){
+  if([...jobs.values()].some(job=>job.storageBytes>0))return false;
+  storage=validStorage(estimate);free=storage?storage.quota-storage.usage:null;
+  return storage!==null;
  }
  // The original estimate may no longer be valid after a write, even if installation failed.
  const originalReserve=reserve;
  function admit(request){if(request?.artifactState==='needs-install'&&storage===null)return deny('STORAGE_UNKNOWN','Refresh storage estimate after any download before admitting another.');return originalReserve(request);}
- return Object.freeze({reserve:admit,releaseAfterDisposal,snapshot:()=>({activeJobs:jobs.size,maxConcurrent:parallel?2:1,memoryBudgetBytes:memory,storageEstimateFreeBytes:storage===null?null:free})});
+ return Object.freeze({reserve:admit,releaseAfterDisposal,refreshStorage,snapshot:()=>({activeJobs:jobs.size,maxConcurrent:parallel?2:1,memoryBudgetBytes:memory,storageEstimateFreeBytes:storage===null?null:free})});
 }
 export async function detectResourceHints(env=globalThis){
  const nav=env.navigator??{};

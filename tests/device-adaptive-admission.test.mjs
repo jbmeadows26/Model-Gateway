@@ -19,3 +19,26 @@ test('API hints never establish available RAM or verified backend',async()=>{con
 test('denied storage APIs remain unknown',async()=>{const h=await detectResourceHints({navigator:{deviceMemory:NaN,storage:{estimate:async()=>{throw Error('denied')},persisted:async()=>{throw Error('denied')}}}});assert.equal(h.storageEstimate,null);assert.equal(h.persisted,null);assert.equal(h.reportedMemoryGiB,null);});
 
 test('zero is insufficient, invalid supplied budgets are not unknown',()=>{const base={id:'zero',backend:'wasm',modelRevision:'x',quantization:'q8',artifactState:'verified',artifactBytes:1,contextTokens:1,inputTokens:1,maxContextTokens:2,outputTokens:1,runtimeBytes:1,gpuBytes:0,contextBytes:0,inputBytes:0,initializationBytes:0,temporaryBytes:0,profileReviewed:true,sequentialEligible:true};assert.equal(createAdmissionController({memoryBudgetBytes:0,backends:['wasm']}).reserve(base).code,'MEMORY_INSUFFICIENT');for(const v of [-1,NaN,Infinity,'8'])assert.equal(createAdmissionController({memoryBudgetBytes:v,backends:['wasm']}).reserve(base).code,'INVALID_MEMORY_BUDGET');});
+
+// Controlled accounting tests, not measured RAM or model inference.
+test('fresh storage after concurrent writes settle preserves active runtime reservations',()=>{
+ const make=(id,state='needs-install')=>({id,backend:'wasm',modelRevision:id,quantization:'q8',artifactState:state,artifactBytes:100,contextTokens:20,inputTokens:10,maxContextTokens:40,outputTokens:10,runtimeBytes:30,gpuBytes:0,contextBytes:10,inputBytes:5,initializationBytes:5,temporaryBytes:10,profileReviewed:true,sequentialEligible:true,downloadTemporaryBytes:10});
+ const settled={runtimeDisposed:true,storageSettled:true};
+ const c=createAdmissionController({storage:{quota:260,usage:0},memoryBudgetBytes:120,reportedMemoryGiB:8,parallelConsent:true,backends:['wasm']});
+ const a=c.reserve(make('a')),b=c.reserve(make('b'));assert(a.admitted&&b.admitted);
+ assert.equal(c.refreshStorage({quota:260,usage:0}),false);
+ assert(c.releaseAfterDisposal(a.token,settled));assert.equal(c.snapshot().storageEstimateFreeBytes,null);
+ assert.equal(c.refreshStorage({quota:260,usage:100}),false);
+ assert.equal(c.reserve(make('c')).code,'STORAGE_UNKNOWN');
+ assert(c.releaseAfterDisposal(b.token,settled));assert(c.reserve(make('live','verified')).admitted);
+ assert(c.refreshStorage({quota:330,usage:201}));assert.equal(c.reserve(make('c')).code,'STORAGE_INSUFFICIENT');
+ assert(c.refreshStorage({quota:330,usage:200}));assert(c.reserve(make('c')).admitted);
+ assert.equal(c.snapshot().activeJobs,2);
+});
+test('invalid refresh revokes stale estimate and immutable input snapshot',()=>{
+ const initial={quota:130,usage:0};
+ const c=createAdmissionController({storage:initial,backends:['wasm']});initial.usage=130;
+ assert.equal(c.snapshot().storageEstimateFreeBytes,130);
+ assert.equal(c.refreshStorage({quota:1,usage:2}),false);assert.equal(c.snapshot().storageEstimateFreeBytes,null);
+ assert(c.refreshStorage({quota:200,usage:10}));assert.equal(c.snapshot().storageEstimateFreeBytes,190);
+});
