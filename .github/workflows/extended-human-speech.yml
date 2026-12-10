@@ -1,0 +1,76 @@
+name: Multi-speaker human speech accuracy
+on:
+  push:
+    branches: [engineering/extended-vision-audio-accuracy]
+    paths: ['tests/extended-multimodal/human-speech*', '.github/workflows/extended-human-speech.yml']
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Freeze real corpus inputs and original references
+        run: |
+          command -v ffmpeg
+          python3 tests/extended-multimodal/human-speech-fixtures.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: human-speech-fixtures
+          path: human-speech-fixtures/
+          if-no-files-found: error
+          retention-days: 7
+  native:
+    needs: fixtures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit, firefox]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: human-speech-fixtures
+          path: human-speech-fixtures
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: c410e593e9e4257d90613b3733286e70fe9b72f3
+          path: qualified-model-source
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Existing model and unchanged speech metrics
+        run: |
+          node --check tests/extended-multimodal/human-speech.browser.mjs
+          node --test tests/extended-multimodal/metrics.test.mjs
+          npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+          cd qualified-model-source
+          test "$(git rev-parse HEAD)" = c410e593e9e4257d90613b3733286e70fe9b72f3
+          GATEWAY_LOCAL_CANDIDATE=smollm2 node scripts/build-local-lab.mjs
+          mv .local-lab-build ../acceptance-smollm2
+          cd ..
+          node scripts/build-moonshine-base-transcription-candidate.mjs
+      - name: Real offline human speech inference
+        env:
+          HOME: /root
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+          GATEWAY_TEST_SHA: ${{ github.sha }}
+        run: node tests/extended-multimodal/human-speech.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: human-speech-accuracy-${{ matrix.engine }}
+          path: human-speech-accuracy-evidence/
+          if-no-files-found: error
+          retention-days: 7
