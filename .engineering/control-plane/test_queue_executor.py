@@ -32,3 +32,44 @@ class CredentialAuditRecheckTests(unittest.TestCase):
         self.assertEqual([t["state"] for t in result["tasks"] if t["id"]!="EG94-credential-isolation"],["audit","audit"])
         next(t for t in s["tasks"] if t["id"]=="EG94-credential-isolation")["attempts"]=2
         self.assertIsNone(reopen_credential_audit(s,{"decision":"verified"}))
+
+
+class DispatchIdentityTests(unittest.TestCase):
+    def setUp(self):
+        from queue_executor import REPO
+        self.run=42
+        self.attempt=1
+        self.r={"id":self.run,"run_attempt":self.attempt,"head_sha":H,
+                "head_branch":"engineering/control-plane","event":"push",
+                "path":".github/workflows/eg94-control-plane.yml",
+                "repository":{"full_name":REPO},"head_repository":{"full_name":REPO}}
+        self.jobs=[{"id":10,"run_id":self.run,"run_attempt":self.attempt,
+                    "head_sha":H,"status":"in_progress"}]
+    def request(self,method,url):
+        self.assertEqual(method,"GET")
+        return {"total_count":len(self.jobs),"jobs":self.jobs} if "/jobs?" in url else self.r
+    def read(self):
+        from queue_executor import current_jobs
+        return current_jobs(self,self.run,H,self.attempt)
+    def test_current_in_progress_job_permitted(self):
+        self.assertEqual(self.read(),self.jobs)
+    def test_foreign_head_repository_denied(self):
+        self.r["head_repository"]={"full_name":"foreign/repo"}
+        with self.assertRaises(ValueError): self.read()
+    def test_empty_or_duplicate_jobs_denied(self):
+        original=self.jobs[:]
+        for rows in ([],original+original):
+            with self.subTest(rows=rows):
+                self.jobs=rows
+                with self.assertRaises(ValueError): self.read()
+    def test_wrong_run_attempt_head_or_id_denied(self):
+        original=self.jobs[0]
+        for field,value in (("run_id",43),("run_attempt",2),("head_sha","b"*40),("id",0),("id",True)):
+            with self.subTest(field=field,value=value):
+                self.jobs=[dict(original,**{field:value})]
+                with self.assertRaises(ValueError): self.read()
+    def test_invalid_dispatch_identity_denied_before_api(self):
+        from queue_executor import current_jobs
+        for run,head,attempt in ((0,H,1),(42,"bad",1),(42,H,0),(True,H,1)):
+            with self.subTest(run=run,head=head,attempt=attempt):
+                with self.assertRaises(ValueError): current_jobs(None,run,head,attempt)

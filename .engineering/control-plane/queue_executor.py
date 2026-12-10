@@ -13,16 +13,29 @@ BASE="https://api.github.com/repos/"+REPO
 SCOPE={"EG94-credential-isolation","EG94-security-audit","EG94-event-routing"}
 
 def current_jobs(api,run,head,attempt):
+    if (type(run) is not int or type(attempt) is not int or min(run,attempt)<1
+        or not isinstance(head,str) or not SHA.fullmatch(head)):
+        raise ValueError("invalid qualification identity")
     r=api.request("GET",BASE+"/actions/runs/"+str(run))
     if (r.get("id")!=run or r.get("head_sha")!=head or r.get("run_attempt")!=attempt
         or r.get("head_branch")!="engineering/control-plane" or r.get("event")!="push"
         or r.get("path","").split("@")[0]!=".github/workflows/eg94-control-plane.yml"
-        or r.get("repository",{}).get("full_name")!=REPO):
+        or r.get("repository",{}).get("full_name")!=REPO
+        or r.get("head_repository",{}).get("full_name")!=REPO):
         raise ValueError("wrong qualification run")
     j=api.request("GET",BASE+"/actions/runs/"+str(run)+"/jobs?filter=latest&per_page=100")
-    if j.get("total_count")!=len(j.get("jobs",[])) or len(j["jobs"])>100:
+    jobs=j.get("jobs",[])
+    if not isinstance(jobs,list) or not jobs or j.get("total_count")!=len(jobs) or len(jobs)>100:
         raise ValueError("incomplete jobs")
-    return j["jobs"]
+    # The current dispatch job and unrelated jobs may still be running.
+    # Required credential jobs must separately be completed and successful.
+    if any(not isinstance(x,dict) or type(x.get("id")) is not int or x["id"]<1
+           or x.get("run_id")!=run or x.get("run_attempt")!=attempt
+           or x.get("head_sha")!=head for x in jobs):
+        raise ValueError("qualification job identity mismatch")
+    if len({x["id"] for x in jobs})!=len(jobs):
+        raise ValueError("duplicate qualification job identity")
+    return jobs
 
 def credentials(api,jobs,head):
     result={"decision":"audit","reason":"credential isolation not verified","head":head}
