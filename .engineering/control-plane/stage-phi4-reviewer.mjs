@@ -14,11 +14,17 @@ const metadata=async(id,prefix)=>{const x=await(await get('api/models/'+id+'/rev
 const m=await metadata(model,'e61f45fc5fabba2aee31ff85ba4cf99219b4bf28'),u=await metadata(upstream,'cfbefac'),revision=m.sha,upstreamRevision=u.sha;
 assert.equal(u.cardData?.license,'mit');if(m.cardData?.license!==undefined)assert.equal(m.cardData.license,'mit');
 const card=await(await get(model+'/resolve/'+revision+'/README.md')).text();
-assert(card.includes('https://huggingface.co/'+upstream)&&/ONNX weights/i.test(card),'conversion attribution missing');
+// This exact publisher card is YAML metadata, not narrative prose.
+// Require an explicit single base_model identity in both the pinned card and model API.
+assert(/^---\r?\nbase_model:\r?\n[ \t]*-[ \t]+microsoft\/Phi-4-mini-instruct\r?\n---\s*$/.test(card),'pinned base_model attribution missing');
+const declaredBase=Array.isArray(m.cardData?.base_model)?m.cardData.base_model:[m.cardData?.base_model];
+assert.deepEqual(declaredBase,[upstream],'API base_model attribution mismatch');
+const cardDigest=createHash('sha1').update('blob '+Buffer.byteLength(card)+'\0').update(card).digest('hex');
 const lic=await(await get(upstream+'/resolve/'+upstreamRevision+'/LICENSE')).text();
 assert(/MIT License/i.test(lic)&&/Permission is hereby granted/i.test(lic)&&/Microsoft/i.test(lic),'upstream MIT permission missing');
 const tree=await(await get('api/models/'+model+'/tree/'+revision+'?recursive=true&expand=false')).json();
 assert(Array.isArray(tree)&&tree.length<500);
+assert.equal(tree.find(f=>f.path==='README.md'&&f.type==='file')?.oid,cardDigest,'pinned attribution card blob mismatch');
 const allowed=/^(config|generation_config|tokenizer|tokenizer_config|special_tokens_map|added_tokens|vocab)\.json$|^(merges\.txt|tokenizer\.model|chat_template\.jinja|README\.md|LICENSE(?:\.txt)?|NOTICE(?:\.txt)?)$|^onnx\/model_q4\.onnx(?:_data(?:_\d+)?)?$/;
 const files=tree.filter(f=>f.type==='file'&&allowed.test(f.path)).map(f=>({path:f.path,size:f.size,sha256:f.lfs?.oid??null,gitBlob:f.oid}));
 assert(files.some(f=>f.path==='config.json')&&files.some(f=>f.path==='tokenizer.json')&&files.some(f=>f.path==='onnx/model_q4.onnx'));
@@ -29,7 +35,7 @@ console.log('PHI4 STAGING INVENTORY:',JSON.stringify({model,revision,files}));
 assert.equal(new Set(files.map(f=>f.path)).size,files.length);
 const bytes=files.reduce((n,f)=>n+f.size,0);
 assert(bytes>1_000_000_000&&bytes<4_000_000_000&&files.every(f=>Number.isSafeInteger(f.size)&&f.size>0&&/^[a-f0-9]{40}$/.test(f.gitBlob)&&(!f.sha256||/^[a-f0-9]{64}$/.test(f.sha256))&&(!f.path.startsWith('onnx/')||f.sha256)));
-const manifest={model,revision,upstream,upstreamRevision,license:'MIT upstream; conversion attributed; isolated internal evaluation only, redistribution unapproved',licenseSHA256:createHash('sha256').update(lic).digest('hex'),bytes,files,productionApproved:false,redistributionApproved:false};
+const manifest={model,revision,upstream,upstreamRevision,license:'MIT upstream; conversion attributed; isolated internal evaluation only, redistribution unapproved',licenseSHA256:createHash('sha256').update(lic).digest('hex'),conversionLicenseDeclared:m.cardData?.license??null,attribution:{baseModel:upstream,cardGitBlob:cardDigest},bytes,files,productionApproved:false,redistributionApproved:false};
 console.log('PINNED PHI4 REVIEWER INPUTS:',JSON.stringify(manifest));
 await writeFile(manifestPath,JSON.stringify(manifest,null,2));
 await mkdir(root,{recursive:true});

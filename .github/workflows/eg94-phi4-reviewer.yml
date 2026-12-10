@@ -26,7 +26,7 @@ jobs:
           ref: 584d0aabaf599454c3691322a4261878a3a4cc56
           path: historical-repair
           persist-credentials: false
-      - name: Verify split Q4 artifact within unchanged staging budget and frozen controls
+      - name: Verify split Q4 identity, pinned base-model attribution and unchanged staging budget
         run: |
           set -eu
           test "$(git -C frozen-review-source rev-parse HEAD)" = b36d3256d91990027aa310f7d2b24c786bfd7793
