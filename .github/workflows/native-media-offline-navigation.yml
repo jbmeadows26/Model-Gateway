@@ -1,0 +1,41 @@
+name: Native media offline navigation diagnostic
+on:
+  push:
+    branches: [engineering/native-voice-video-frames]
+    paths: ['engineering/native-media/offline-navigation.browser.mjs', '.github/workflows/native-media-offline-navigation.yml']
+permissions:
+  contents: read
+jobs:
+  firefox-navigation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: c410e593e9e4257d90613b3733286e70fe9b72f3
+          path: qualified-model-source
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Isolate native browser navigation without model staging
+        env:
+          HOME: /root
+          GATEWAY_TEST_SHA: ${{ github.sha }}
+        run: |
+          test "$(git -C qualified-model-source rev-parse HEAD)" = c410e593e9e4257d90613b3733286e70fe9b72f3
+          npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+          node engineering/native-media/offline-navigation.browser.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: native-media-navigation-firefox
+          path: native-media-navigation-evidence/
+          if-no-files-found: error
+          retention-days: 7

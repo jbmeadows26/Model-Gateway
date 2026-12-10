@@ -1,0 +1,47 @@
+name: Selected native video frame regression
+on:
+  push:
+    branches: [engineering/native-voice-video-frames]
+    paths: ['scripts/native-media/video-frames.mjs','tests/native-video-frames.browser.mjs','.github/workflows/native-video-frame-regression.yml']
+permissions:
+  contents: read
+concurrency:
+  group: native-video-frames-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native-video:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit, firefox]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Inexpensive syntax and admission preflight
+        run: |
+          node --check scripts/native-media/video-frames.mjs
+          node --check tests/native-video-frames.browser.mjs
+          node --test tests/native-media/lifecycle.test.mjs
+      - run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+      - name: Native offline selected video frame and cleanup checks
+        env:
+          HOME: /root
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+          GATEWAY_TEST_SHA: ${{ github.sha }}
+        run: node tests/native-video-frames.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-video-${{ matrix.engine }}
+          path: native-video-evidence/
+          if-no-files-found: warn
+          retention-days: 7

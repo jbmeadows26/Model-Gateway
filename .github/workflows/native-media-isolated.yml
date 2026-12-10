@@ -1,0 +1,148 @@
+name: Native media isolated regression
+on:
+  push:
+    branches: [engineering/native-voice-video-frames]
+    paths: ['scripts/native-media/**','!scripts/native-media/video-frames.mjs','tests/native-media/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-media-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  lifecycle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/native-media/lifecycle.test.mjs
+  browser:
+    needs: lifecycle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit, firefox]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+      - name: Native media primitives (not model qualification)
+        env:
+          HOME: /root
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+          GATEWAY_TEST_SHA: ${{ github.sha }}
+        run: node tests/native-media/primitives.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-media-${{ matrix.engine }}
+          path: native-media-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+  native-asr:
+    needs: lifecycle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit, firefox]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: c410e593e9e4257d90613b3733286e70fe9b72f3
+          path: qualified-model-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Stage original pinned Whisper runtime and native-media shell
+        run: |
+          npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+          (cd qualified-model-source && test "$(git rev-parse HEAD)" = "c410e593e9e4257d90613b3733286e70fe9b72f3" && GATEWAY_LOCAL_CANDIDATE=smollm2 node scripts/build-local-lab.mjs)
+          mv qualified-model-source/.local-lab-build acceptance-smollm2
+          node scripts/build-whisper-transcription-candidate.mjs
+          node scripts/native-media/stage-whisper.mjs
+          node --check acceptance-whisper-transcription/lab.mjs
+          node --check acceptance-whisper-transcription/worker.mjs
+          node --check acceptance-whisper-transcription/sw.js
+      - name: Run original frozen native offline speech acceptance on revised shell
+        env:
+          HOME: /root
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+          GATEWAY_TEST_SHA: ${{ github.sha }}
+        run: |
+          node scripts/native-media/prepare-round2-tests.mjs
+          node tests/native-media-asr-round2.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-media-asr-${{ matrix.engine }}
+          path: whisper-transcription-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+  native-tts:
+    needs: lifecycle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit, firefox]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: c410e593e9e4257d90613b3733286e70fe9b72f3
+          path: qualified-model-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Stage pinned Kokoro and explicit local playback
+        run: |
+          npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+          (cd qualified-model-source && test "$(git rev-parse HEAD)" = "c410e593e9e4257d90613b3733286e70fe9b72f3" && GATEWAY_LOCAL_CANDIDATE=smollm2 node scripts/build-local-lab.mjs)
+          mv qualified-model-source/.local-lab-build acceptance-smollm2
+          node scripts/build-kokoro-tts-candidate.mjs
+          node scripts/native-media/stage-kokoro.mjs
+          node --check acceptance-kokoro-tts/lab.mjs
+          node scripts/native-media/prepare-round2-tests.mjs
+      - name: Original frozen Kokoro acceptance plus playback lifecycle
+        env:
+          HOME: /root
+          LOCAL_QA_ENGINE: ${{ matrix.engine }}
+          GATEWAY_TEST_SHA: ${{ github.sha }}
+        run: node tests/native-media-tts-round2.browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-media-tts-${{ matrix.engine }}
+          path: kokoro-tts-evidence/
+          if-no-files-found: warn
+          retention-days: 7
