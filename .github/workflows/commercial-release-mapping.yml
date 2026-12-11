@@ -28,6 +28,58 @@ jobs:
           set -eu
           if [ "$PROJECT" = marketing ]; then (cd marketing && npm ci --ignore-scripts --no-audit --no-fund); else npm ci --ignore-scripts --no-audit --no-fund; fi
           node scripts/verify-release-license-sources.mjs "$PROJECT"
+      - name: Verify bundled wasm-util against exact standalone publisher archive
+        if: matrix.project == 'marketing'
+        run: |
+          set -eu
+          export EG_PACK_DIR="$(mktemp -d)"
+          npm pack @tybys/wasm-util@0.10.3 --ignore-scripts --json --pack-destination "$EG_PACK_DIR" > "$EG_PACK_DIR/pack.json"
+          python3 - <<'PY'
+          import os, pathlib, json, tarfile, hashlib, base64
+          from pathlib import Path
+          tmp=Path(os.environ['EG_PACK_DIR'])
+          pack=json.loads((tmp/'pack.json').read_text())[0]
+          assert pack['name']=='@tybys/wasm-util' and pack['version']=='0.10.3'
+          archive=tmp/Path(pack['filename']).name
+          assert 'sha512-'+base64.b64encode(hashlib.sha512(archive.read_bytes()).digest()).decode()==pack['integrity']
+          lock=json.loads(Path('marketing/package-lock.json').read_text())
+          child='node_modules/@tailwindcss/oxide-wasm32-wasi/node_modules/@tybys/wasm-util'
+          assert lock['packages'][child]['version']=='0.10.3' and lock['packages'][child]['inBundle']
+          root=Path('marketing')/child
+          local=json.loads((root/'package.json').read_text())
+          assert local['name']==pack['name'] and local['version']==pack['version']
+          out=Path('security-license-evidence/release-source')
+          out.mkdir(parents=True,exist_ok=True)
+          with tarfile.open(archive,'r:gz') as t:
+              entries={}
+              for m in t.getmembers():
+                  if not m.isfile(): continue
+                  p=pathlib.PurePosixPath(m.name)
+                  assert p.parts[0]=='package' and '..' not in p.parts and not p.is_absolute()
+                  key='/'.join(p.parts[1:])
+                  assert key not in entries and m.size<=16*1024*1024
+                  entries[key]=t.extractfile(m).read()
+              compared=[]; mismatches=[]
+              for p in sorted(root.rglob('*')):
+                  if p.is_symlink(): raise AssertionError('Unexpected bundled symlink')
+                  if not p.is_file(): continue
+                  rel=p.relative_to(root).as_posix()
+                  if rel.startswith('node_modules/'): continue
+                  b=p.read_bytes()
+                  row={'path':rel,'sha256':hashlib.sha256(b).hexdigest()}
+                  if entries.get(rel)==b: compared.append(row)
+                  else: mismatches.append(row)
+              notices=[]
+              for p,b in entries.items():
+                  if pathlib.PurePosixPath(p).name.lower() not in ('license','license.md','license.txt','copying'): continue
+                  name='wasm-util-'+hashlib.sha256(b).hexdigest()+'.txt'
+                  (out/name).write_bytes(b)
+                  notices.append({'archivePath':p,'file':name,'sha256':hashlib.sha256(b).hexdigest()})
+              payload=[x for x in compared if x['path']!='package.json' and x['path'].endswith(('.js','.mjs','.cjs','.wasm'))]
+              report={'version':'0.10.3','publisherArchiveIntegrity':pack['integrity'],'lockedBundledPath':child,'matchedFiles':compared,'unmatchedFiles':mismatches,'noticeCandidates':notices,'allInstalledPackageFilesMatch':bool(payload) and not mismatches,'redistributionApproved':False}
+              (out/'wasm-util-archive-comparison.json').write_text(json.dumps(report,indent=2)+'\n')
+              print(json.dumps({'matched':len(compared),'unmatched':len(mismatches),'noticeCandidates':len(notices),'executableMatches':len(payload),'redistributionApproved':False}))
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -63,12 +115,115 @@ jobs:
           assert(!d.files.some(f=>f.path.startsWith('_next/')&&f.path.endsWith('.map')));
           console.log('Verified exact emitted chunk hashes; no marketing source maps distributed; unmapped='+m.unmapped);
           JS
+      - name: Resolve unmapped marketing assets by exact publisher bytes or generated-data grammar
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import {createHash} from 'node:crypto';
+          import {execFileSync} from 'node:child_process';
+          const hash=b=>createHash('sha256').update(b).digest('hex');
+          const m=JSON.parse(fs.readFileSync('security-license-evidence/private-bundle-mapping.json'));
+          const d=JSON.parse(fs.readFileSync('security-license-evidence/distribution-inventory.json'));
+          const lock=JSON.parse(fs.readFileSync('marketing/package-lock.json'));
+          const vendor='marketing/node_modules/next';
+          assert.equal(JSON.parse(fs.readFileSync(vendor+'/package.json')).version,lock.packages['node_modules/next'].version);
+          assert.equal(lock.packages['node_modules/next'].version,'16.5.1');
+          const unresolved=m.records.filter(r=>!r.mapSha256||!r.sources.length);
+          const files=[];
+          function walk(dir){for(const e of fs.readdirSync(dir,{withFileTypes:true})){const p=path.join(dir,e.name);if(e.isDirectory())walk(p);else if(e.isFile()&&/\.(?:js|mjs|cjs|css)$/.test(p))files.push(p)}}
+          walk(vendor+'/dist');
+          const observations=[];
+          for(const r of unresolved){
+            const b=fs.readFileSync(path.join('vercel-public',r.path));
+            assert.equal(hash(b),r.sha256);
+            assert.equal(d.files.find(f=>f.path===r.path)?.sha256,r.sha256);
+            const matches=files.filter(p=>fs.statSync(p).size===b.length&&fs.readFileSync(p).equals(b)).map(p=>path.relative(vendor,p));
+            const s=b.toString('utf8').trim();
+            const name=path.basename(r.path);
+            let generator=null;
+            // Never evaluate generated JS. Require a known global, valid JSON payload,
+            // and the exact callback suffix; reject every additional executable token.
+            const patterns={
+              '_buildManifest.js':/^self\.__BUILD_MANIFEST\s*=\s*([\s\S]+);\s*self\.__BUILD_MANIFEST_CB\s*&&\s*self\.__BUILD_MANIFEST_CB\(\);?$/,
+              '_clientMiddlewareManifest.js':/^self\.__MIDDLEWARE_MATCHERS\s*=\s*([\s\S]+);\s*self\.__MIDDLEWARE_MATCHERS_CB\s*&&\s*self\.__MIDDLEWARE_MATCHERS_CB\(\);?$/,
+            };
+            if(patterns[name]){
+              const match=s.match(patterns[name]);
+              if(match){try{const value=JSON.parse(match[1]);if(name==='_buildManifest.js'&&value&&typeof value==='object'&&!Array.isArray(value)||name==='_clientMiddlewareManifest.js'&&Array.isArray(value))generator={kind:'strict JSON assignment plus fixed callback',source:'packages/next/src/shared/lib/turbopack/manifest-loader.ts',sourceBlob:'b80791ad71a2a1c854d072ccc17cdaf5fd8efcfb'};}catch{}}
+            }
+            if(name==='_ssgManifest.js'&&/^self\.__SSG_MANIFEST\s*=\s*new Set\(\[\]\);\s*self\.__SSG_MANIFEST_CB\s*&&\s*self\.__SSG_MANIFEST_CB\(\);?$/.test(s))generator={kind:'empty SSG set plus fixed callback',source:'packages/next/src/build/index.ts',sourceBlob:'23d06bf8888bc843c5741ef4d3aae372478817ba'};
+            observations.push({path:r.path,sha256:r.sha256,exactInstalledPublisherMatches:matches,generator,classification:matches.length?'byte-identical installed Next asset':generator?'recognized generated-data grammar':'unresolved'});
+          }
+          const report={schema:'eg.unmapped-marketing-assets.v1',sourceCommit:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),nextVersion:lock.packages['node_modules/next'].version,nextIntegrity:lock.packages['node_modules/next'].integrity,reviewedNextRevision:'22ab07987c4de8e903097dd651c3a8ee99816a2a',observations,nativePublicAssets:d.files.filter(f=>/\.(?:node|so(?:\.\d+)*|dll|dylib|wasm)$/i.test(f.path)),unresolved:observations.filter(r=>r.classification==='unresolved').length,redistributionApproved:false};
+          fs.writeFileSync('security-license-evidence/unmapped-marketing-assets.json',JSON.stringify(report,null,2)+'\n');
+          console.log(JSON.stringify({observations,unresolved:report.unresolved,redistributionApproved:false}));
+          JS
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: private-bundle-mapping
           path: |
             security-license-evidence/private-bundle-mapping.json
+            security-license-evidence/unmapped-marketing-assets.json
             security-license-evidence/distribution-inventory.json
+          if-no-files-found: error
+          retention-days: 14
+
+  backend-file-trace:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Trace exact backend entrypoints using existing locked Next file tracer
+        run: |
+          set -eu
+          npm ci --ignore-scripts --no-audit --no-fund
+          (cd marketing && npm ci --ignore-scripts --no-audit --no-fund)
+          mkdir -p security-license-evidence
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import {createRequire} from 'node:module';
+          import {createHash} from 'node:crypto';
+          import {execFileSync} from 'node:child_process';
+          const require=createRequire(import.meta.url);
+          const tracer=require('./marketing/node_modules/next/dist/compiled/@vercel/nft');
+          assert.equal(typeof tracer.nodeFileTrace,'function');
+          const lock=JSON.parse(fs.readFileSync('marketing/package-lock.json'));
+          const root=process.cwd();
+          const entries=['api/gateway/[...path].mjs','api/gateway/dispatch.mjs'];
+          const result=[];
+          for(const entry of entries){
+            const t=await tracer.nodeFileTrace([entry],{base:root,processCwd:root,mixedModules:true});
+            const files=[...t.fileList].sort().map(p=>{
+              const real=fs.realpathSync(p);
+              assert(real.startsWith(root+path.sep),'Trace escaped repository');
+              return {path:p,sha256:createHash('sha256').update(fs.readFileSync(real)).digest('hex')};
+            });
+            assert(files.some(f=>f.path===entry));
+            const warnings=[...t.warnings].map(w=>String(w));
+            const names=['@netlify/dev-utils','@netlify/runtime-utils','callsite','decache','@neondatabase/serverless'];
+            result.push({entry,files,warnings,observations:names.map(name=>({name,files:files.filter(f=>('/'+f.path+'/').includes('/node_modules/'+name+'/')).map(f=>f.path)}))});
+          }
+          const report={schema:'eg.backend-file-trace.v1',sourceCommit:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),tracer:'Next bundled @vercel/nft',nextVersion:lock.packages['node_modules/next'].version,nextIntegrity:lock.packages['node_modules/next'].integrity,result,actualVercelFunctionPackageVerified:false,redistributionApproved:false};
+          fs.writeFileSync('security-license-evidence/backend-file-trace.json',JSON.stringify(report,null,2)+'\n');
+          console.log(JSON.stringify(result.map(r=>({entry:r.entry,files:r.files.length,warnings:r.warnings,observations:r.observations}))));
+          JS
+          git diff --exit-code -- package-lock.json marketing/package-lock.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-file-trace
+          path: security-license-evidence/backend-file-trace.json
           if-no-files-found: error
           retention-days: 14
