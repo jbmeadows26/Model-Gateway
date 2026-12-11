@@ -15,13 +15,15 @@ async function add(path,owner){
  files.set(name,b);records.push({owner,source:relative(root,path),sha256:sha,file:name,size:b.length});
 }
 const pattern=/^(?:licen[sc]e|notice|copying|copyright|third[-_ ]?party)(?:[._ -].*)?$/i;
-for(const name of ["next","react","react-dom","scheduler"]){
+for(const name of ["next","react","react-dom","scheduler","@swc/helpers"]){
  const dir=join(root,"node_modules",name),pkg=JSON.parse(await readFile(join(dir,"package.json")));
  assert.equal(pkg.version,lock.packages["node_modules/"+name].version);
  const before=records.length;
  for(const e of await readdir(dir,{withFileTypes:true}))if(e.isFile()&&pattern.test(e.name))await add(join(dir,e.name),name+"@"+pkg.version);
  assert(records.length>before,"Direct client framework notice absent: "+name);
 }
+assert.equal(lock.packages["node_modules/@swc/helpers"].version,"0.5.24");
+assert(records.some(r=>r.owner==="@swc/helpers@0.5.24"&&r.sha256==="d96eba1f1881334d50ffc144276dfa98e147a415e7c591ecdfcb81680361dc91"),"Mapped SWC helper notice missing or changed");
 const next=lock.packages["node_modules/next"].version;
 async function walk(dir){
  for(const e of await readdir(dir,{withFileTypes:true})){

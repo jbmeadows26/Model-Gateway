@@ -340,7 +340,42 @@ jobs:
           for(const r of inv.records)assert.equal(notices.find(f=>f.path==='third-party-notices/'+r.file)?.sha256,r.sha256);
           assert(inv.records.some(r=>r.owner==='@neondatabase/serverless@1.0.2'&&r.sha256===expectedNotice),'Public Neon notice missing');
           assert.equal(notices.find(f=>f.path==='third-party-notices/'+expectedNotice+'.txt')?.sha256,expectedNotice);
-          const report={schema:'eg.vercel-build-output-license.v1',sourceCommit,cliVersion:'58.4.4',settingsBasis:'local settings derived from tracked vercel.json; no credentials, remote settings or deployment',entries,files:all,backendByteMatches,neonLicensePackages:entries.length,neonLicenseCarrier:'backend/neon-store.mjs',neonPublicNoticeVerified:true,neonStandaloneFunctionNoticeVerified:false,neonLicenseSha256:expectedNotice,observations,nativeFiles,sharp,noticeReferences:inv.records.length,actualLocalBuildOutputVerified:true,deployedPackageVerified:false,independentApproval:false,redistributionApproved:false};
+          // Use identifiers collected from this exact normal builder invocation.
+          // Every marketing JS/CSS file must match the private map record or an
+          // exact installed Next asset; no inference from a different preview build.
+          const mapping=JSON.parse(fs.readFileSync('security-license-evidence/private-bundle-mapping.json'));
+          const emitted=all.filter(f=>f.root==='static'&&f.path.startsWith('_next/')&&/\.(?:js|mjs|css)$/i.test(f.path));
+          assert.equal(emitted.length,mapping.records.length,'Normal marketing file count differs from private map');
+          assert(!all.some(f=>f.root==='static'&&f.path.endsWith('.map')),'Private source maps leaked');
+          const nextRoot=path.resolve('marketing/node_modules/next'),publisherFiles=[];
+          function scan(dir){for(const e of fs.readdirSync(dir,{withFileTypes:true})){const p=path.join(dir,e.name);if(e.isDirectory())scan(p);else if(e.isFile()&&/\.(?:js|mjs|cjs|css)$/i.test(p))publisherFiles.push(p);}}
+          scan(path.join(nextRoot,'dist'));
+          const excludedMarketing=['client-only','@tailwindcss/oxide-wasm32-wasi','@napi-rs/wasm-runtime','@tybys/wasm-util'];
+          const approvedMapRoots=['turbopack:///[project]/marketing/node_modules/next/','turbopack:///[project]/marketing/node_modules/@swc/helpers/','turbopack:///[project]/marketing/app/','turbopack:///[turbopack]/'];
+          const mappedAssets=[];
+          for(const r of mapping.records){
+            const actual=emitted.find(f=>f.path===r.path);
+            assert(actual&&actual.sha256===r.sha256,'Actual normal output differs from private map: '+r.path);
+            const bytes=fs.readFileSync(path.join(staticRoot,r.path));
+            assert.equal(hash(bytes),r.sha256);
+            const sources=r.sources;
+            const matches=r.mapSha256&&sources.length?[]:publisherFiles.filter(p=>fs.statSync(p).size===bytes.length&&fs.readFileSync(p).equals(bytes)).map(p=>path.relative(nextRoot,p));
+            mappedAssets.push({path:r.path,sha256:r.sha256,mapSha256:r.mapSha256,sources,exactNextAssetMatches:matches,unrecognizedSources:sources.filter(s=>!approvedMapRoots.some(prefix=>s.startsWith(prefix))),flaggedSources:sources.filter(s=>excludedMarketing.some(n=>s.includes('/node_modules/'+n+'/')))});
+          }
+          const browserFindings={assets:mappedAssets,unknownAssets:mappedAssets.filter(r=>!r.sources.length&&!r.exactNextAssetMatches.length).map(r=>r.path),unknownSources:mappedAssets.flatMap(r=>r.unrecognizedSources),flaggedSources:mappedAssets.flatMap(r=>r.flaggedSources),scope:'Exact normal Vercel builder JS/CSS source identifiers and byte-identical Next assets; prebundled upstream code still needs license review',redistributionApproved:false};
+          fs.writeFileSync('security-license-evidence/normal-browser-provenance.json',JSON.stringify(browserFindings,null,2)+'\n');
+          assert.equal(browserFindings.unknownAssets.length,0,'Unmapped normal browser assets');
+          assert.equal(browserFindings.unknownSources.length,0,'Unexpected normal browser source identifiers');
+          assert.equal(browserFindings.flaggedSources.length,0,'Flagged browser dependency source identifiers present');
+          const compiledComponents=[...new Set(mappedAssets.flatMap(r=>r.sources.map(s=>s.match(/\/node_modules\/next\/dist\/compiled\/([^/]+)\//)?.[1]).filter(Boolean)))].sort();
+          for(const n of compiledComponents)assert(inv.records.some(r=>r.source.startsWith('node_modules/next/dist/compiled/'+n+'/')&&/\/(?:license|notice|copying)(?:\.|$)/i.test(r.source)),'No packaged compiled-component notice: '+n);
+          assert(inv.records.some(r=>r.owner==='@swc/helpers@0.5.24'&&r.sha256==='d96eba1f1881334d50ffc144276dfa98e147a415e7c591ecdfcb81680361dc91'),'SWC helper notice missing');
+          const backendExclusions=['@netlify/dev-utils','@netlify/runtime-utils','callsite','decache'];
+          for(const n of backendExclusions)assert.equal(observations.find(r=>r.name===n).files.length,0,'Alternate adapter dependency in Vercel output: '+n);
+          assert.equal(nativeFiles.length,0,'Unexpected native payload in normal release');
+          assert.equal(sharp.length,0,'Sharp/libvips files present');
+          console.log(JSON.stringify({normalBrowserAssets:mappedAssets.length,unmapped:browserFindings.unknownAssets.length,flaggedSources:browserFindings.flaggedSources.length,compiledComponents,backendExclusions,sharpNativeFiles:nativeFiles.length}));
+          const report={schema:'eg.vercel-build-output-license.v1',sourceCommit,cliVersion:'58.4.4',settingsBasis:'local settings derived from tracked vercel.json; no credentials, remote settings or deployment',entries,files:all,backendByteMatches,normalBrowserMappingVerified:true,normalBrowserAssets:mappedAssets.length,compiledComponents,neonLicensePackages:entries.length,neonLicenseCarrier:'backend/neon-store.mjs',neonPublicNoticeVerified:true,neonStandaloneFunctionNoticeVerified:false,neonLicenseSha256:expectedNotice,observations,nativeFiles,sharp,noticeReferences:inv.records.length,actualLocalBuildOutputVerified:true,deployedPackageVerified:false,independentApproval:false,redistributionApproved:false};
           fs.writeFileSync('security-license-evidence/vercel-build-output-license.json',JSON.stringify(report,null,2)+'\n');
           console.log(JSON.stringify({entries,files:all.length,nativeFiles,sharp,observations,noticeReferences:inv.records.length,redistributionApproved:false}));
           JS
@@ -349,6 +384,8 @@ jobs:
         if: always()
         with:
           name: vercel-build-output-license
-          path: security-license-evidence/vercel-build-output-license.json
+          path: |
+            security-license-evidence/vercel-build-output-license.json
+            security-license-evidence/normal-browser-provenance.json
           if-no-files-found: error
           retention-days: 14
