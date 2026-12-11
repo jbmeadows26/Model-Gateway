@@ -9,8 +9,35 @@ concurrency:
   group: eg94-gemma-reviewer
   cancel-in-progress: false
 jobs:
-  native-reviewer:
+  rejected-reviewer-quarantine:
     if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify recorded rejection and prevent automatic native retry
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          j=json.loads(Path('.engineering/control-plane/audit-disposition.json').read_text())
+          rows=[r for r in j['modelDispositions'] if r['model']=='litert-community/gemma-4-E2B-it-litert-lm' and r['revision']=='cccc664ea93091c52eeb7867ad4e5466357e14f3']
+          assert len(rows)==1 and rows[0]['status']=='rejected'
+          e=rows[0]['followUp']
+          assert e['run']==48834563179 and e['job']==150157685319
+          assert e['passed']==18 and e['total']==23 and e['status']=='rejected'
+          assert len(e['falseAccepts'])==2 and len(e['falseRejects'])==3
+          assert e['automaticRetry'] is False and e['modelPromotion'] is False
+          assert j['routineRetry'] is False and j['modelPromotion'] is False
+          print('QUARANTINE VERIFIED: native reviewer remains REJECTED, no inference; not a reviewer qualification PASS.')
+          PY
+  native-reviewer:
+    # Retained verbatim below for historical reproducibility. The exact rejected
+    # checkpoint cannot be automatically requalified from this branch.
+    # A different approved candidate requires a separate bounded reviewed change.
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
