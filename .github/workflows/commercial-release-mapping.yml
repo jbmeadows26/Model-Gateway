@@ -307,8 +307,17 @@ jobs:
           const backendByteMatches=[];
           for(const entry of entries){
             const own=funcFiles.filter(f=>f.path.startsWith(entry+'/'));
-            assert.equal(own.filter(f=>f.path===entry+'/'+noticePath).length,1,'Neon license missing in '+entry);
-            assert.equal(own.find(f=>f.path===entry+'/'+noticePath).sha256,expectedNotice,'Neon license differs from reviewed archive');
+            const carrier=entry+'/backend/neon-store.mjs';
+            assert.equal(own.filter(f=>f.path===carrier).length,1,'Neon notice carrier missing in '+entry);
+            const packaged=fs.readFileSync(path.join(functions,carrier));
+            const start=Buffer.from('/* BEGIN NEON PUBLISHER NOTICE\n');
+            const end=Buffer.from('END NEON PUBLISHER NOTICE */\n');
+            assert.equal(packaged.indexOf(start),0,'Notice boundary missing in '+entry);
+            const endAt=packaged.indexOf(end,start.length);
+            assert(endAt>start.length,'Notice terminator missing in '+entry);
+            const embedded=packaged.subarray(start.length,endAt);
+            assert.equal(hash(embedded),expectedNotice,'Embedded Neon license differs from reviewed archive');
+            assert.deepEqual(embedded,fs.readFileSync(noticePath),'Publisher notice bytes changed in '+entry);
             for(const f of own){
               const rel=f.path.slice(entry.length+1);
               if(rel==='.vc-config.json')continue;
@@ -329,7 +338,9 @@ jobs:
           const inv=JSON.parse(fs.readFileSync(path.join(staticRoot,'third-party-notices/inventory.json')));
           const sourceCommit=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();assert.equal(inv.sourceCommit,sourceCommit);
           for(const r of inv.records)assert.equal(notices.find(f=>f.path==='third-party-notices/'+r.file)?.sha256,r.sha256);
-          const report={schema:'eg.vercel-build-output-license.v1',sourceCommit,cliVersion:'58.4.4',settingsBasis:'local settings derived from tracked vercel.json; no credentials, remote settings or deployment',entries,files:all,backendByteMatches,neonLicensePackages:entries.length,neonLicenseSha256:expectedNotice,observations,nativeFiles,sharp,noticeReferences:inv.records.length,actualLocalBuildOutputVerified:true,deployedPackageVerified:false,independentApproval:false,redistributionApproved:false};
+          assert(inv.records.some(r=>r.owner==='@neondatabase/serverless@1.0.2'&&r.sha256===expectedNotice),'Public Neon notice missing');
+          assert.equal(notices.find(f=>f.path==='third-party-notices/'+expectedNotice+'.txt')?.sha256,expectedNotice);
+          const report={schema:'eg.vercel-build-output-license.v1',sourceCommit,cliVersion:'58.4.4',settingsBasis:'local settings derived from tracked vercel.json; no credentials, remote settings or deployment',entries,files:all,backendByteMatches,neonLicensePackages:entries.length,neonLicenseCarrier:'backend/neon-store.mjs',neonPublicNoticeVerified:true,neonStandaloneFunctionNoticeVerified:false,neonLicenseSha256:expectedNotice,observations,nativeFiles,sharp,noticeReferences:inv.records.length,actualLocalBuildOutputVerified:true,deployedPackageVerified:false,independentApproval:false,redistributionApproved:false};
           fs.writeFileSync('security-license-evidence/vercel-build-output-license.json',JSON.stringify(report,null,2)+'\n');
           console.log(JSON.stringify({entries,files:all.length,nativeFiles,sharp,observations,noticeReferences:inv.records.length,redistributionApproved:false}));
           JS

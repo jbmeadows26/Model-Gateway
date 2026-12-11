@@ -71,6 +71,14 @@ for(const p of polyfillComponents){
  const file=p.sha256+".txt";files.set(file,b);
  records.push({owner:p.name+"@"+p.version+" (Next nomodule polyfill)",source:"https://registry.npmjs.org/"+p.name+"/-/"+p.name+"-"+p.version+".tgz#package/"+p.member,sha256:p.sha256,file,size:b.length,publisherArchiveIntegrity:p.archiveIntegrity,sourceNoticeBlob:p.sourceBlob,polyfillSourceRevision:"22ab07987c4de8e903097dd651c3a8ee99816a2a",verifiedArtifact:16489144707});
 }
+// Include the full exact Neon publisher notice in the release's public notices as well as both functions.
+const neonNotice=await readFile(resolve("licenses/neon/serverless-1.0.2.txt"));
+const neonSha=hash(neonNotice);
+assert.equal(neonSha,"52d77cad9a5d509fed860399f75f0798b24d27c49be5616f8ff15a42bd98c249");
+const neonLock=JSON.parse(await readFile(resolve("package-lock.json")));
+assert.equal(neonLock.packages["node_modules/@neondatabase/serverless"].version,"1.0.2");
+const neonFile=neonSha+".txt";files.set(neonFile,neonNotice);
+records.push({owner:"@neondatabase/serverless@1.0.2",source:"licenses/neon/serverless-1.0.2.txt",sha256:neonSha,file:neonFile,size:neonNotice.length,publisherArchiveIntegrity:neonLock.packages["node_modules/@neondatabase/serverless"].integrity});
 for(const [name,b] of files)await writeFile(join(dest,name),b,{flag:"wx"});
 const git=(()=>{try{return execFileSync("git",["-c","safe.directory="+process.cwd(),"rev-parse","HEAD"],{encoding:"utf8",stdio:["ignore","pipe","ignore"]}).trim();}catch{return null;}})();
 const sourceCommit=git??process.env.VERCEL_GIT_COMMIT_SHA;assert.match(sourceCommit??"",/^[a-f0-9]{40}$/);if(git&&process.env.VERCEL_GIT_COMMIT_SHA)assert.equal(git,process.env.VERCEL_GIT_COMMIT_SHA);

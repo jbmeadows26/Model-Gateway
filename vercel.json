@@ -8,12 +8,10 @@
   ],
   "functions": {
     "api/gateway/[...path].mjs": {
-      "maxDuration": 60,
-      "includeFiles": "licenses/neon/serverless-1.0.2.txt"
+      "maxDuration": 60
     },
     "api/gateway/dispatch.mjs": {
-      "maxDuration": 60,
-      "includeFiles": "licenses/neon/serverless-1.0.2.txt"
+      "maxDuration": 60
     }
   },
   "headers": [
