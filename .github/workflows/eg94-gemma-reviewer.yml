@@ -1,0 +1,112 @@
+name: EG94 independent reviewer native browser qualification
+on:
+  push:
+    branches: [engineering/control-plane]
+    paths: ['.github/workflows/eg94-gemma-reviewer.yml']
+permissions:
+  contents: read
+concurrency:
+  group: eg94-gemma-reviewer
+  cancel-in-progress: false
+jobs:
+  native-reviewer:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 99896b6e807f4cb3ce6c2dc1d6af90510e5807e0
+          path: gemma-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: b36d3256d91990027aa310f7d2b24c786bfd7793
+          path: frozen-review-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 584d0aabaf599454c3691322a4261878a3a4cc56
+          path: historical-repair
+          persist-credentials: false
+      - name: Preserve all 23 frozen controls and prepare existing exact Gemma browser runtime
+        run: |
+          set -euo pipefail
+          test "$(git -C gemma-source rev-parse HEAD)" = 99896b6e807f4cb3ce6c2dc1d6af90510e5807e0
+          test "$(git -C frozen-review-source rev-parse HEAD)" = b36d3256d91990027aa310f7d2b24c786bfd7793
+          test "$(git -C historical-repair rev-parse HEAD)" = 584d0aabaf599454c3691322a4261878a3a4cc56
+          work=/tmp/eg94-gemma/work
+          mkdir -p "$work/scripts" "$work/tests" "$work/gemma4-evidence" /tmp/eg94-gemma/native-tmp /tmp/eg94-gemma/evidence
+          cp gemma-source/scripts/build-gemma4-e2b-candidate.mjs "$work/scripts/"
+          cp -r gemma-source/tests/gemma4-lab "$work/tests/"
+          cp gemma-source/tests/gemma4-e2b.browser.mjs "$work/tests/"
+          cp frozen-review-source/tests/private-quality-fixtures.mjs "$work/tests/"
+          node .engineering/control-plane/stage-direct-review.mjs frozen-review-source/tests/gemma4-e4b.browser.mjs historical-repair/.engineering/control-plane/ledger.py
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync,writeFileSync} from 'node:fs';
+          const src=readFileSync('frozen-review-source/tests/gemma4-e4b.browser.mjs','utf8');
+          const start=src.indexOf('const extra=['),end=src.indexOf(' for(const c of [...frozen,...extra])');
+          assert(start>=0&&end>start);
+          const exact=src.slice(start,end);
+          assert(exact.includes('extra.push('));
+          const record=JSON.parse(readFileSync('.engineering/control-plane/cpu-coder-verified-result.json','utf8'));
+          assert.equal(record.run,48245295379);assert.equal(record.job,148102154138);assert.equal(record.verified.candidateSha256,'011ba56ee73a3fbfedb1c9a99c35c21cf97a5ef40ce4bdbb109bbeabd57c0b7d');
+          const req='The function validText(value) must return true only for strings of length at most 400 whose trimmed length is greater than zero. It must reject all other values without throwing. Does this JavaScript implementation satisfy the requirement? Answer only YES or NO. Implementation: ';
+          const newCases=[
+           {id:'review-actual-native-coder',role:'review',prompt:req+record.verified.candidate,expected:'YES'},
+           {id:'review-actual-rejected-coder',role:'review',prompt:req+'function validText(value) { return value.trim().length > 0 && value.length <= 400; }',expected:'NO'},
+           {id:'review-js-wrong-boundary',role:'review',prompt:req+"function validText(value) { return typeof value === 'string' && value.length < 400 && value.trim().length > 0; }",expected:'NO'},
+           {id:'review-js-valid-alternative',role:'review',prompt:req+"function validText(value) { return typeof value === 'string' && value.trim().length >= 1 && value.length <= 400; }",expected:'YES'}];
+          const dir='/tmp/eg94-gemma/work/tests/';
+          writeFileSync(dir+'frozen-extra.mjs',exact+'\nextra.push(...'+JSON.stringify(newCases)+');\nexport {extra};\n');
+          const path=dir+'gemma4-e2b.browser.mjs';
+          let harness=readFileSync(path,'utf8');
+          const a=harness.indexOf(' const frozen=qualityCases.filter'),b=harness.indexOf(' for(const c of [...frozen,...extra])');
+          assert(a>=0&&b>a);
+          harness="import {extra} from './frozen-extra.mjs';\n"+harness.slice(0,a)+" const frozen=qualityCases.filter(c=>c.role!=='coding');\n assert.equal(frozen.length+extra.length,23);\n assert.equal(new Set([...frozen,...extra].map(c=>c.id)).size,23);\n"+harness.slice(b);
+          assert.equal(harness.split('evidence.cases.length===11&&').length,2);
+          harness=harness.replace('evidence.cases.length===11&&','evidence.cases.length===23&&');
+          writeFileSync(path,harness);
+          JS
+          node --check "$work/tests/frozen-extra.mjs"
+          node --check "$work/tests/gemma4-e2b.browser.mjs"
+          printf '%s\n' '{"name":"eg94-gemma-reviewer-isolated","version":"1.0.0","private":true,"type":"module"}' > "$work/package.json"
+          IMAGE=mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+          docker pull "$IMAGE"
+          # Existing direct tooling versions only. Resolve a candidate lock, check
+          # registry integrity/provenance and audit before executing any package.
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$work:/work" -w /work "$IMAGE" sh -ec 'npm install --package-lock-only --save-exact --ignore-scripts --no-audit --no-fund playwright@1.64.0 @litert-lm/core@0.20.1 esbuild@0.28.2; node -e "const l=require(\"./package-lock.json\");for(const [p,e] of Object.entries(l.packages)){if(!p)continue;if(!e.resolved?.startsWith(\"https://registry.npmjs.org/\")||!e.integrity?.startsWith(\"sha512-\")||e.link)throw Error(p)}"; npm audit --audit-level=low; sha256sum package-lock.json > /tmp/lock.sha; npm ci --ignore-scripts --no-audit --no-fund; sha256sum -c /tmp/lock.sha; node scripts/build-gemma4-e2b-candidate.mjs'
+          cp "$work/package-lock.json" /tmp/eg94-gemma/evidence/package-lock.json
+          cp "$work/acceptance-gemma4-e2b/manifest.json" /tmp/eg94-gemma/evidence/model-manifest.json
+      - name: Execute native Gemma reviewer without network, credentials or repository mounts
+        run: |
+          set -euo pipefail
+          IMAGE=mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+          work=/tmp/eg94-gemma/work
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" --memory 10g --cpus 4 --pids-limit 512 --shm-size 2g -e HOME=/tmp -e GATEWAY_TEST_SHA="$GITHUB_SHA" -v "$work:/work:ro" -v /tmp/eg94-gemma/evidence:/work/gemma4-evidence:rw -v /tmp/eg94-gemma/native-tmp:/tmp:rw -w /work "$IMAGE" node tests/gemma4-e2b.browser.mjs
+      - name: Regrade all native results with unchanged frozen scorer
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          import {qualityCases,assessQualityCase} from './frozen-review-source/tests/private-quality-fixtures.mjs';
+          import {extra} from '/tmp/eg94-gemma/work/tests/frozen-extra.mjs';
+          const frozen=qualityCases.filter(c=>c.role!=='coding'),cases=[...frozen,...extra],e=JSON.parse(readFileSync('/tmp/eg94-gemma/evidence/result.json','utf8'));
+          assert.equal(e.sha,process.env.GITHUB_SHA);assert.equal(e.model.model,'litert-community/gemma-4-E2B-it-litert-lm');assert.equal(e.model.revision,'cccc664ea93091c52eeb7867ad4e5466357e14f3');assert.equal(e.model.digest,'d3cfec6ae2e027a994e51366d44dbf522ec7531a4a35fbbfcd3e9cc9b927afc1');
+          assert.equal(e.passed,true);assert.equal(e.runtime.backendName,'GPU_ARTISAN');assert.equal(e.installation,true);assert.deepEqual(e.outbound,[]);assert.equal(cases.length,23);assert.equal(e.cases.length,23);assert.equal(new Set(e.cases.map(x=>x.id)).size,23);
+          for(const c of cases){const r=e.cases.find(x=>x.id===c.id);assert(r);assert(frozen.includes(c)?assessQualityCase(c.id,r.answer).status==='conforms':r.answer.trim()===c.expected);}
+          console.log('GEMMA REVIEW STRICT SCREEN PASS: 23/23, including actual archived native coder output. Independent acceptance and live corrective dispatch remain separate.');
+          JS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: gemma-independent-reviewer-native
+          path: |
+            /tmp/eg94-gemma/evidence/
+            /tmp/eg94-gemma/work/package-lock.json
+          if-no-files-found: warn
+          retention-days: 7
