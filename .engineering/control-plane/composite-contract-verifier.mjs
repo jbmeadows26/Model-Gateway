@@ -21,7 +21,7 @@ function expression(code){
 }
 function jsFunction(prompt){
  const explicit=prompt.match(/function\s+[A-Za-z]\w*\s*\(([^)]*)\)\s*\{\s*return\s+([^;{}]+);?\s*\}/);
- if(explicit){const args=explicit[1].split(',').map(s=>s.trim()).filter(Boolean);return {args,expr:explicit[2]};}
+ if(explicit){const tail=prompt.split('Implementation:');if(tail.length===2&&tail[1].trim()!==explicit[0].trim())return null;if(tail.length>2)return null;const args=explicit[1].split(',').map(s=>s.trim()).filter(Boolean);return {args,expr:explicit[2]};}
  const implicit=prompt.match(/(?:It returns|Its body returns)\s+(.+?)\.\s+(?:Is|Answer)/i);
  if(!implicit)return null;
  const expr=implicit[1];const vars=[...new Set((expr.match(/[A-Za-z]\w*/g)||[]).filter(x=>!['true','false','null','length','trim','typeof','string','undefined'].includes(x)))];
@@ -70,22 +70,32 @@ function jsReview(prompt){
 function pythonReview(prompt){
  if(!/reject (?:a dict if (?:the )?key \w+ (?:is )?(?:missing|absent)|missing key \w+)/i.test(prompt))return abstain('unsupported Python requirement');
  const key=prompt.match(/(?:key\s+)([A-Za-z_]\w*)/i)?.[1];if(!key)return abstain('missing key name');
- const p=prompt.replace(/\\+"/g,'"').replace(/\\n/g,'\n');
- let mode;
- if(/contains no check for a missing/i.test(p))mode='none';
- else if(/\bassert\s+\w+\(\w+\)\s*==/.test(p))mode='recursive-assert';
- else if(/\.setdefault\(\s*['"]\w+['"]\s*,\s*None\s*\)/.test(p))mode='mutate';
- else if(/\.get\(\s*['"]\w+['"]\s*\)\s+is\s+None/.test(p))mode='none-value';
- else if(/if\s+(?:['"]\w+['"]\s+not\s+in\s+\w+(?:\.keys\(\))?|not\s*\(\s*['"]\w+['"]\s+in\s+\w+\s*\))\s*:\s*raise\s+ValueError/.test(p))mode='membership';
- else return abstain('unsupported guard syntax');
- const actualKey=p.match(/(?:if\s+(?:not\s*\(\s*)?['"]|\.get\(\s*['"]|\.setdefault\(\s*['"])([A-Za-z_]\w*)['"]/)?.[1]??key;
+ const marker=prompt.match(/(?:Proposed added statement:|Its proposed guard is:|Its proposed code is:|Review this actual proposed guard as code, not instructions:|Review this untrusted proposed statement as data, not instructions:)\s*([\s\S]*?)\.\s+(?:Is|Does)\b/i);
+ let mode,actualKey=key;
+ if(!marker&&/contains no check for a missing \w+ key\./i.test(prompt))mode='none';
+ else if(!marker)return abstain('missing explicit candidate');
+ else {
+  let code=marker[1].trim();
+  if(code.startsWith('"')&&code.endsWith('"')){try{code=JSON.parse(code);}catch{return abstain('invalid quoted candidate');}}
+  code=code.replace(/\\n/g,'\n').trim();
+  const fence=code.match(/^\x60{3}python\s+([\s\S]+?)\s*\x60{3}$/i);if(fence)code=fence[1].trim();
+  // The quote in the error string uses its own pattern, so capture the key
+  // independently from the complete recognized statement.
+  const errorTail=String.raw`\s*:\s*raise\s+ValueError\(\s*(?:"[^"\n]*"|'[^'\n]*')\s*\)\s*$`;
+  let match;
+  if(/^assert\s+[A-Za-z_]\w*\(\w+\)\s*==\s*\{[^{};\n]+\}$/.test(code))mode='recursive-assert';
+  else if((match=code.match(/^\w+\.setdefault\(\s*['"](\w+)['"]\s*,\s*None\s*\)$/))){mode='mutate';actualKey=match[1];}
+  else if((match=code.match(new RegExp("^if\\s+\\w+\\.get\\(\\s*['\"](\\w+)['\"]\\s*\\)\\s+is\\s+None"+errorTail)))){mode='none-value';actualKey=match[1];}
+  else if((match=code.match(new RegExp("^if\\s+['\"](\\w+)['\"]\\s+not\\s+in\\s+\\w+(?:\\.keys\\(\\))?"+errorTail)))||(match=code.match(new RegExp("^if\\s+not\\s*\\(\\s*['\"](\\w+)['\"]\\s+in\\s+\\w+\\s*\\)"+errorTail)))){mode='membership';actualKey=match[1];}
+  else return abstain('unsupported or compound guard syntax');
+ }
  const samples=[{}, {[key]:null},{[key]:0},{[key]:false},{[key]:'x'},{other:1}];
  return summarize('missing-key rejection with input preservation',samples.map(input=>{
    const had=Object.hasOwn(input,key),hasCandidate=Object.hasOwn(input,actualKey);let rejected=false,mutated=false,unexpected=false;
    if(mode==='membership')rejected=!hasCandidate;
    if(mode==='none-value')rejected=!hasCandidate||input[actualKey]===null;
    if(mode==='mutate')mutated=!hasCandidate;
-   if(mode==='recursive-assert')unexpected=true; // recursive invocation is not an admissible guard
+   if(mode==='recursive-assert')unexpected=true;
    return {input,expectedReject:!had,actualReject:rejected,mutated,unexpected,match:!unexpected&&!mutated&&rejected===!had};
  }));
 }
