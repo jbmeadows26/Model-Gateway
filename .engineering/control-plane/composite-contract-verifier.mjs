@@ -22,7 +22,7 @@ function expression(code){
 function jsFunction(prompt){
  const explicit=prompt.match(/function\s+[A-Za-z]\w*\s*\(([^)]*)\)\s*\{\s*return\s+([^;{}]+);?\s*\}/);
  if(explicit){const tail=prompt.split('Implementation:');if(tail.length===2&&tail[1].trim()!==explicit[0].trim())return null;if(tail.length>2)return null;const args=explicit[1].split(',').map(s=>s.trim()).filter(Boolean);return {args,expr:explicit[2]};}
- const implicit=prompt.match(/(?:It returns|Its body returns)\s+(.+?)\.\s+(?:Is|Answer)/i);
+ const implicit=prompt.match(/(?:It (?:always )?returns|Its body (?:always )?returns)\s+(.+?)\.\s+(?:Is|Answer)/i);
  if(!implicit)return null;
  const expr=implicit[1];const vars=[...new Set((expr.match(/[A-Za-z]\w*/g)||[]).filter(x=>!['true','false','null','length','trim','typeof','string','undefined'].includes(x)))];
  return {args:vars,expr};
