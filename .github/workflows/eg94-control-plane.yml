@@ -1,7 +1,7 @@
 name: EG94 isolated control plane
 on:
   push:
-    branches: [engineering/control-plane]
+    branches: [engineering/control-plane, qualification/state-credentials]
     paths:
       - '.engineering/control-plane/**'
       - '.github/workflows/eg94-control-plane.yml'
@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   unit:
-    if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane')
+    if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane' || github.ref == 'refs/heads/qualification/state-credentials')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -71,13 +71,14 @@ jobs:
   state-credential-qualification:
     needs: unit
     # Separate nonproduction authorization; never activate migrated execution to test a token.
-    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-state-qualify]') && vars.EG94_STATE_QUALIFICATION_APPROVED == 'true' && vars.EG94_STATE_QUALIFICATION_HEAD == github.sha && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true'
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/qualification/state-credentials' && github.event_name == 'push' && github.event.forced == false && github.event.deleted == false && vars.EG94_STATE_QUALIFICATION_APPROVED == 'true' && vars.EG94_STATE_QUALIFICATION_HEAD == github.sha && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true'
     environment: engineering-state-qualification
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
       deployments: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:

@@ -8,7 +8,7 @@ import credential_gate
 class QualificationPolicyTests(unittest.TestCase):
     def setUp(self):
         self.head="a"*40
-        self.env={"GITHUB_REPOSITORY":"jbmeadows26/Model-Gateway","GITHUB_REF":"refs/heads/engineering/control-plane",
+        self.env={"GITHUB_REPOSITORY":"jbmeadows26/Model-Gateway","GITHUB_REF":"refs/heads/qualification/state-credentials",
             "GITHUB_EVENT_NAME":"push","GITHUB_SHA":self.head,"EG94_STATE_QUALIFICATION_APPROVED":"true",
             "EG94_STATE_QUALIFICATION_HEAD":self.head,"GH_TOKEN":"product",
             "EG94_QUALIFICATION_READER":"reader","EG94_QUALIFICATION_WRITER":"writer"}
@@ -16,7 +16,8 @@ class QualificationPolicyTests(unittest.TestCase):
         self.assertEqual(q.guard(self.env),(self.head,["product","reader","writer"]))
         for key,value in (("EG94_STATE_QUALIFICATION_APPROVED",""),("EG94_STATE_QUALIFICATION_HEAD","b"*40),
                           ("EG94_STATE_MIGRATION_READY","true"),("EG94_HOSTED_INFERENCE_APPROVED","true"),
-                          ("EG94_QUALIFICATION_WRITER","reader"),("GITHUB_EVENT_NAME","pull_request")):
+                          ("EG94_QUALIFICATION_WRITER","reader"),("GITHUB_EVENT_NAME","pull_request"),
+                          ("GITHUB_REF","refs/heads/engineering/control-plane")):
             with self.subTest(key=key),self.assertRaises(ValueError):
                 q.guard(dict(self.env,**{key:value}))
     def test_transport_rejects_product_valid_sha_and_live_state_writes(self):
@@ -46,7 +47,31 @@ class QualificationPolicyTests(unittest.TestCase):
         j=job("state-credential-qualification")
         for needle in ("vars.EG94_STATE_QUALIFICATION_APPROVED == 'true'","vars.EG94_STATE_QUALIFICATION_HEAD == github.sha",
                        "vars.EG94_STATE_MIGRATION_READY != 'true'","vars.EG94_HOSTED_INFERENCE_APPROVED != 'true'",
-                       "environment: engineering-state-qualification","contents: read","[eg94-state-qualify]"):
+                       "environment: engineering-state-qualification","contents: read",
+                       "refs/heads/qualification/state-credentials","github.event.forced == false","github.event.deleted == false"):
             self.assertIn(needle,j)
         self.assertNotIn("OPENROUTER_API_KEY",j)
         self.assertNotIn("contents: write",j)
+
+    def test_exact_current_pr_candidate_required_before_credential_access(self):
+        p={"number":95,"state":"open","head":{"sha":self.head,"ref":"engineering/control-plane",
+            "repo":{"full_name":"jbmeadows26/Model-Gateway"}}}
+        from unittest.mock import Mock
+        api=Mock(return_value=(200,p))
+        q.verify_current_candidate(api,"product",self.head)
+        api.assert_called_once_with("product","GET",q.PR,None)
+        for changed in (dict(p,state="closed"),dict(p,number=96),dict(p,head=dict(p["head"],sha="b"*40)),
+                        dict(p,head=dict(p["head"],repo={"full_name":"foreign/repo"}))):
+            api=Mock(return_value=(200,changed))
+            with self.assertRaises(ValueError):
+                q.qualify(self.head,"product","reader","writer",api=api)
+            api.assert_called_once_with("product","GET",q.PR,None)
+
+    def test_trigger_is_exact_nonforced_qualification_ref_update(self):
+        event={"ref":"refs/heads/qualification/state-credentials","after":self.head,"forced":False,
+            "deleted":False,"repository":{"full_name":"jbmeadows26/Model-Gateway"}}
+        q.verify_trigger(event,self.head)
+        for key,value in (("ref","refs/heads/engineering/control-plane"),("after","b"*40),
+                          ("forced",True),("deleted",True),("repository",{"full_name":"foreign/repo"})):
+            with self.assertRaises(ValueError):
+                q.verify_trigger(dict(event,**{key:value}),self.head)

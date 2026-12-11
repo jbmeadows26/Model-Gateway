@@ -14,6 +14,8 @@ PRODUCT="https://api.github.com/repos/jbmeadows26/Model-Gateway"
 STATE=PRODUCT+"-State"
 LEGACY="engineering/control-plane-state"
 DISPOSABLE="qualification/disposable-cas-20261211"
+QUALIFICATION_BRANCH="qualification/state-credentials"
+PR=PRODUCT+"/pulls/95"
 NAMES=("control-plane-state.json","control-plane-budget.json",
        "control-plane-pilot-disposition.json","control-plane-lock-test.json")
 LOCK="/contents/.engineering/"+NAMES[-1]
@@ -25,7 +27,7 @@ def read_url(base,name,branch):
 def guard(env):
     head=env.get("GITHUB_SHA","")
     if (env.get("GITHUB_REPOSITORY")!="jbmeadows26/Model-Gateway"
-        or env.get("GITHUB_REF")!="refs/heads/engineering/control-plane"
+        or env.get("GITHUB_REF")!="refs/heads/"+QUALIFICATION_BRANCH
         or env.get("GITHUB_EVENT_NAME")!="push"
         or env.get("EG94_STATE_QUALIFICATION_APPROVED")!="true"
         or not SHA.fullmatch(head) or env.get("EG94_STATE_QUALIFICATION_HEAD")!=head
@@ -39,7 +41,7 @@ def guard(env):
 
 def request(token,method,url,body=None):
     reads={read_url(base,name,LEGACY) for base in (PRODUCT,STATE) for name in NAMES}
-    reads.update({read_url(STATE,NAMES[-1],DISPOSABLE),ENV,ENV+"/deployment-branch-policies?per_page=100"})
+    reads.update({read_url(STATE,NAMES[-1],DISPOSABLE),ENV,ENV+"/deployment-branch-policies?per_page=100",PR})
     if method=="GET":
         if url not in reads or body is not None: raise ValueError("qualification read outside scope")
     elif method=="PUT":
@@ -93,10 +95,20 @@ def check_environment(api,token):
         raise ValueError("qualification environment protection not verified")
     r=expect(api,token,"GET",ENV+"/deployment-branch-policies?per_page=100",{200})
     rows=r.get("branch_policies",[])
-    if r.get("total_count")!=1 or len(rows)!=1 or rows[0].get("name")!="engineering/control-plane" or rows[0].get("type")!="branch":
+    if r.get("total_count")!=1 or len(rows)!=1 or rows[0].get("name")!=QUALIFICATION_BRANCH or rows[0].get("type")!="branch":
         raise ValueError("qualification environment branch rule not verified")
 
+def verify_current_candidate(api,product,head):
+    p=expect(api,product,"GET",PR,{200})
+    h=p.get("head",{})
+    if (p.get("number")!=95 or p.get("state")!="open" or h.get("sha")!=head
+        or h.get("ref")!="engineering/control-plane"
+        or h.get("repo",{}).get("full_name")!="jbmeadows26/Model-Gateway"):
+        raise ValueError("approved qualification head is not current PR #95")
+
+
 def qualify(head,product,reader,writer,api=request):
+    verify_current_candidate(api,product,head)
     check_environment(api,product)
     snapshot={}
     for name in NAMES:
@@ -147,16 +159,23 @@ def qualify(head,product,reader,writer,api=request):
     for name,expected in snapshot.items():
         if object_at(api,product,PRODUCT,name,LEGACY)!=expected or object_at(api,reader,STATE,name,LEGACY)!=expected:
             raise ValueError("live or staged state changed during qualification")
+    verify_current_candidate(api,product,head)
     return {"exactHead":head,"snapshotFiles":4,"denialControls":5,
             "disposableCAS":True,"finalRevision":released["revision"],
             "migrationActivated":False,"hostedContact":False}
+
+def verify_trigger(event,head):
+    if (event.get("ref")!="refs/heads/"+QUALIFICATION_BRANCH or event.get("after")!=head
+        or event.get("forced") is not False or event.get("deleted") is not False
+        or event.get("repository",{}).get("full_name")!="jbmeadows26/Model-Gateway"):
+        raise ValueError("exact non-forced qualification ref update required")
+
 
 def main():
     head,tokens=guard(os.environ)
     with open(os.environ["GITHUB_EVENT_PATH"],encoding="utf-8") as f:
         event=json.load(f)
-    if "[eg94-state-qualify]" not in event.get("head_commit",{}).get("message",""):
-        raise ValueError("explicit qualification trigger missing")
+    verify_trigger(event,head)
     print("RESTRICTED STATE QUALIFICATION:",json.dumps(qualify(head,*tokens),sort_keys=True))
     print("Scope control evidence only; independent server-side repository selection and activation approval still required.")
 if __name__=="__main__": main()
