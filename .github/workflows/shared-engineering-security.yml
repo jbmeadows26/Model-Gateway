@@ -53,8 +53,41 @@ jobs:
             for file in test_artifact_pilot.py test_artifact_portfolio.py test_attempts.py test_canonical.py test_extended.py test_specialist.py; do test -f "$file"; done
             python3 -m unittest -v test_artifact_pilot test_artifact_portfolio test_attempts test_canonical test_extended test_specialist
           fi
-          # Control-plane-specific tests remain in its existing isolated push workflow.
+          # Control-plane-specific tests run in the separate PR job and isolated push workflow.
           printf 'Security contracts executed for exact head %s\n' "$EXPECTED_HEAD"
+  control-plane-regressions:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'engineering/control-plane'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Run exact-head control-plane and supervisor regression suites
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          # Merge-only ancestry updates may not trigger the branch push suite.
+          # Run the same deterministic tests without any provider or write token.
+          python3 - <<'PY'
+          import pathlib, subprocess, sys
+          root=pathlib.Path(".engineering/control-plane").resolve()
+          supervisor="test_github_supervisor.py"
+          tests=sorted(p.stem for p in root.glob("test_*.py") if p.name!=supervisor)
+          assert tests and (root/supervisor).is_file()
+          subprocess.run([sys.executable,"-m","unittest","-v",*tests],cwd=root,check=True)
+          PY
+          install -d "$RUNNER_TEMP/eg94-pr-supervisor"
+          cp .engineering/control-plane/{github_supervisor,test_github_supervisor}.py "$RUNNER_TEMP/eg94-pr-supervisor/"
+          cd "$RUNNER_TEMP/eg94-pr-supervisor"
+          python3 -m unittest discover -s . -p 'test_*.py' -v
+          printf 'Control-plane deterministic regression passed at %s\n' "$EXPECTED_HEAD"
   secret-scan:
     if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false
     runs-on: ubuntu-24.04
