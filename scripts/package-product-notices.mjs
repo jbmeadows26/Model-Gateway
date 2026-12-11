@@ -33,7 +33,7 @@ async function walk(dir){
 }
 await walk(join(root,"node_modules/next/dist/compiled"));
 for(const [name,b] of files)await writeFile(join(dest,name),b,{flag:"wx"});
-const inv={schema:"eg.preview-product-notices.v1",sourceCommit:execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim(),records,scope:"candidate client-framework and compiled-component notices; complete distribution mapping pending",redistributionApproved:false,independentReview:false};
+const inv={schema:"eg.preview-product-notices.v1",sourceCommit:execFileSync("git",["-c","safe.directory="+process.cwd(),"rev-parse","HEAD"],{encoding:"utf8"}).trim(),records,scope:"candidate client-framework and compiled-component notices; complete distribution mapping pending",redistributionApproved:false,independentReview:false};
 await writeFile(join(dest,"inventory.json"),JSON.stringify(inv,null,2)+"\n");
 const links=records.map(r=>'<li><a href="./'+r.file+'">'+esc(r.owner+" — "+r.source)+'</a></li>').join("");
 await writeFile(join(dest,"index.html"),'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Third-party notices</title><main><h1>Third-party notices</h1><p>Candidate framework and compiled-component notices. Full redistribution review is pending.</p><ul>'+links+'</ul><p><a href="./inventory.json">Notice inventory</a></p><p><a href="/local-lab/notices/index.html">Local model and runtime notices</a></p><p><a href="/workspace">Return to workspace</a></p></main></html>');
