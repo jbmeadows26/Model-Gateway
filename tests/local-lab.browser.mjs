@@ -72,10 +72,53 @@ try{
  const reloadAnswer=(await page.locator("#answer").innerText()).trim();assert(reloadAnswer);
  answers.push({prompt:reloadPrompt,answer:reloadAnswer,afterOfflineReload:true});
  assert.deepEqual(outbound,[]);
+ // Tamper with a same-size cached model config after genuine offline execution.
+ await page.evaluate(async()=>{
+  const c=await caches.open("eg-local-model-v1-smollm2"),key=new URL("models/HuggingFaceTB/SmolLM2-135M-Instruct/config.json",location.href).href;
+  const original=await c.match(key);if(!original)throw Error("Model config missing");
+  const bytes=new Uint8Array(await original.arrayBuffer());bytes[0]^=1;
+  await c.put(key,new Response(bytes,{headers:original.headers}));
+ });
+ // A fresh worker must consume the modified cache, not an old in-memory pipeline.
+ await page.reload();await page.getByText("Model stored on this device.",{exact:true}).waitFor({timeout:30000});
+ await page.locator("#prompt").fill("Name one animal.");await page.locator("#run").click();
+ await page.getByText("Model artifact integrity failed; remove and reinstall the model.",{exact:true}).waitFor({timeout:180000});
+ assert.equal((await page.locator("#answer").innerText()).trim(),"");
+ assert(await page.locator("#run").isDisabled());
+ assert.equal(await page.evaluate(async()=> (await caches.keys()).includes("eg-local-model-v1-smollm2")),false);
+ assert.deepEqual(outbound,[]);
  await page.locator("#remove").click();await page.getByText("Model removed.",{exact:true}).waitFor();
  assert(await page.locator("#run").isDisabled());
+ // A corrupt executable must not be served or execute before worker validation.
+ const executable=await page.evaluate(async()=>{
+  const c=await caches.open("eg-local-shell-v1"),key=new URL("./vendor/transformers.min.js",location.href).href;
+  const original=await c.match(key);if(!original)throw Error("Runtime executable missing");
+  const poison=new Response('self.postMessage({type:"tampered-module-executed"}); export const env={};export const pipeline=()=>{};', {headers:{"Content-Type":"text/javascript"}});
+  await c.put(key,poison);
+  try{
+   const denied=await fetch(key);
+   const messages=await new Promise((resolve,reject)=>{
+    const probe=new Worker(new URL("worker.mjs",location.href),{type:"module"}),rows=[];
+    const timer=setTimeout(()=>{probe.terminate();reject(Error("Corrupt executable worker probe timed out"));},30000);
+    const finish=()=>{clearTimeout(timer);probe.terminate();resolve(rows);};
+    probe.onmessage=e=>{rows.push(e.data);if(e.data.type==="error"||e.data.type==="tampered-module-executed"||e.data.type==="result")finish();};
+    probe.onerror=()=>{rows.push({type:"worker-error"});finish();};
+    probe.postMessage({prompt:"Name one animal."});
+   });
+   return {status:denied.status,messages};
+  }finally{await c.put(key,original);}
+ });
+ assert.equal(executable.status,422);
+ assert(!executable.messages.some(m=>m.type==="tampered-module-executed"||m.type==="result"));
+ assert(executable.messages.some(m=>m.type==="error"&&m.message.includes("Runtime integrity failed: vendor/transformers.min.js")||m.type==="worker-error"));
+ assert.deepEqual(outbound,[]);
+ // Reject corrupt cached runtime before enabling execution.
+ await page.evaluate(async()=>{const c=await caches.open("eg-local-shell-v1");await c.put(new URL("./vendor/ort-wasm-simd-threaded.jsep.wasm",location.href).href,new Response("corrupted-runtime"));});
+ await page.reload();
+ await page.getByText("Runtime integrity failed: vendor/ort-wasm-simd-threaded.jsep.wasm",{exact:true}).waitFor({timeout:30000});
+ assert(await page.locator("#run").isDisabled());assert(await page.locator("#install").isDisabled());
  await mkdir("local-lab-evidence",{recursive:true});
- await writeFile("local-lab-evidence/"+engine+".json",JSON.stringify({engine,viewport:"390x844 emulation",actualModelOutputs:answers,offline:true,externalRequests:outbound,realPhone:false,sha:process.env.GITHUB_SHA??null},null,2));
+ await writeFile("local-lab-evidence/"+engine+".json",JSON.stringify({engine,viewport:"390x844 emulation",actualModelOutputs:answers,corruptedRuntimeRejected:true,corruptedExecutableRejected:true,executableProbe:executable,corruptedModelRejected:true,offline:true,externalRequests:outbound,realPhone:false,sha:process.env.GITHUB_SHA??null},null,2));
  await page.screenshot({path:"local-lab-evidence/"+engine+".png"});
  console.log("Actual offline browser model output recorded; not physical-device certification.");
  }catch(error){
