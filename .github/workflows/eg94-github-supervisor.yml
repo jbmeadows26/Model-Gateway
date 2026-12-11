@@ -54,7 +54,8 @@ jobs:
           PUBLISH_INBOX: 'true'
           # Reconcile the bounded repository window on scheduled/manual runs only.
           REPOSITORY_INTAKE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
-          PUBLISH_REPOSITORY_INBOX: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
+          # Historical publication remains disabled until separate owner approval.
+          PUBLISH_REPOSITORY_INBOX: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && vars.EG94_HISTORICAL_PUBLICATION_APPROVED == 'true' && 'true' || 'false' }}
         run: |
           install -d "$RUNNER_TEMP/eg94-supervisor"
           cp .engineering/control-plane/github_supervisor.py "$RUNNER_TEMP/eg94-supervisor/"

@@ -280,3 +280,67 @@ class SharedSecurityCoverageTests(unittest.TestCase):
         a=FakeAPI();a.run['name']='Shared engineering security gate'
         self.assertIn(a.run['name'],EVENT_WORKFLOWS)
         self.assertTrue(collect(a,a.track)['runs'][0]['event_trigger'])
+
+
+class HistoricalPublicationBudgetTests(unittest.TestCase):
+    """Transport fixtures for publication bounds, not live historical posting."""
+    def make_batch(self,count):
+        from unittest.mock import patch
+        a=RepositoryIntakeTests().make_api()
+        rows=[dict(a.run,id=1000+i,run_attempt=1,head_sha="a"*40) for i in range(count)]
+        # Deliberately reverse API order. A real exact identity is retained for
+        # each fixture; no production or live GitHub writes occur in this test.
+        def receipt(api,r):
+            return dict(issue=78,id=r["id"],attempt=r["run_attempt"],head=r["head_sha"],
+                        conclusion="failure",job_count=1,classification="terminal-jobs-verified",
+                        failed_jobs=[r["id"]+5000])
+        return a,patch("github_supervisor.repository_failures",return_value=list(reversed(rows))),patch("github_supervisor.repository_receipt",side_effect=receipt)
+
+    def test_134_receipts_bounded_with_all_deferred_identities_visible(self):
+        from github_supervisor import repository_intake,MAX_HISTORICAL_PUBLICATIONS
+        a,inventory,verify=self.make_batch(134)
+        with inventory,verify:
+            r=repository_intake(a,"2026-12-09T00:00:00Z",write=True)
+        self.assertEqual(MAX_HISTORICAL_PUBLICATIONS,5)
+        self.assertEqual((r["published"],len(r["new_receipts"]),len(r["deferred"])),(5,134,129))
+        self.assertEqual([x["id"] for x in r["deferred"]],list(range(1005,1134)))
+        self.assertEqual(len(a.comments),5)
+        self.assertFalse(r["window_delivery_guaranteed"])
+
+    def test_next_invocation_reconciles_deferred_without_duplicate_writes(self):
+        from github_supervisor import repository_intake
+        a,inventory,verify=self.make_batch(7)
+        with inventory,verify:
+            first=repository_intake(a,"2026-12-09T00:00:00Z",write=True)
+            second=repository_intake(a,"2026-12-09T00:00:00Z",write=True)
+            third=repository_intake(a,"2026-12-09T00:00:00Z",write=True)
+        self.assertEqual((first["published"],second["published"],third["published"]),(5,2,0))
+        self.assertEqual([x["id"] for x in first["deferred"]],[1005,1006])
+        self.assertEqual(second["deferred"],[])
+        self.assertEqual(len(a.comments),7)
+        self.assertEqual(len({x["body"] for x in a.comments}),7)
+
+    def test_default_dry_run_retains_all_verified_receipts_without_posting(self):
+        from github_supervisor import repository_intake
+        a,inventory,verify=self.make_batch(134)
+        with inventory,verify:
+            r=repository_intake(a,"2026-12-09T00:00:00Z")
+        self.assertEqual((r["published"],len(r["deferred"]),len(r["new_receipts"])),(0,134,134))
+        self.assertEqual(a.comments,[])
+        self.assertFalse(r["publication_enabled"])
+
+    def test_unverified_receipt_does_not_consume_budget_or_get_published(self):
+        from github_supervisor import repository_intake
+        a,inventory,verify=self.make_batch(8)
+        # Exercise the same verification failure path with a distinct run.
+        from unittest.mock import patch
+        def receipt(api,r):
+            if r["id"]==1000: raise ValueError("unverified fixture")
+            return dict(issue=78,id=r["id"],attempt=r["run_attempt"],head=r["head_sha"],
+                        conclusion="failure",job_count=1,classification="terminal-jobs-verified",failed_jobs=[r["id"]+5000])
+        with inventory,patch("github_supervisor.repository_receipt",side_effect=receipt):
+            r=repository_intake(a,"2026-12-09T00:00:00Z",write=True)
+        self.assertEqual(r["unverified"],[1000])
+        self.assertEqual(r["published"],5)
+        self.assertEqual([x["id"] for x in r["deferred"]],[1006,1007])
+        self.assertNotIn("eg-supervisor:1000:", "\n".join(x["body"] for x in a.comments))

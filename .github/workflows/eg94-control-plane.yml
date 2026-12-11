@@ -330,7 +330,9 @@ jobs:
           since=(datetime.now(timezone.utc)-timedelta(hours=48)).strftime("%Y-%m-%dT%H:%M:%SZ")
           result=repository_intake(ReadOnly(os.environ["GH_TOKEN"]),since,write=False)
           assert result["published"]==0 and not result["unverified"],result
-          print("LIVE REPOSITORY INTAKE:",json.dumps({"since":since,"inventory":result["inventory"],"newReceipts":len(result["new_receipts"]),"published":0},sort_keys=True))
+          assert len(result["deferred"])==len(result["new_receipts"]) and not result["publication_enabled"],result
+          assert result["publication_limit"]==5 and not result["window_delivery_guaranteed"],result
+          print("LIVE REPOSITORY INTAKE:",json.dumps({"since":since,"inventory":result["inventory"],"newReceipts":len(result["new_receipts"]),"published":0,"deferred":len(result["deferred"]),"publicationLimit":result["publication_limit"]},sort_keys=True))
           PY
       - name: Verify historical GitHub run and exact-head independent review gate
         env:

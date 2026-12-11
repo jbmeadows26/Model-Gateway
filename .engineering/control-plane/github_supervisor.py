@@ -28,6 +28,8 @@ EVENT_WORKFLOWS=frozenset(["Delivery reset Kokoro frozen WAV diagnosis","Custome
 SHA=re.compile(r"[0-9a-f]{40}")
 FAILURES={"failure","cancelled","timed_out","action_required","startup_failure","stale"}
 INBOX="/issues/96/comments"
+# Historical receipts are intentionally slower than current-head triage.
+MAX_HISTORICAL_PUBLICATIONS=5
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs): raise ValueError("redirect denied")
 class API:
@@ -244,8 +246,11 @@ def publish_repository_receipt(api,e,known):
 def repository_intake(api,since,write=False):
     rows=repository_failures(api,since)
     known=existing(api)
-    receipts=[];published=0;unverified=[]
+    receipts=[];published=0;unverified=[];deferred=[]
     pending=[r for r in rows if f"<!-- eg-supervisor:{r['id']}:{r['run_attempt']}:{r['head_sha']} -->" not in known]
+    # Oldest run IDs first, then exact attempt and SHA, independent of API ordering.
+    # The rolling created-time window is not a durable delivery queue.
+    pending.sort(key=lambda r:(r["id"],r["run_attempt"],r["head_sha"]))
     print("EG96 INVENTORY:",len(rows),"NEW EXACT ATTEMPTS:",len(pending),flush=True)
     def verify_one(r):
         try:
@@ -260,9 +265,13 @@ def repository_intake(api,since,write=False):
         if e is None:
             unverified.append(r["id"]);continue
         receipts.append(e)
-        if write:
+        if write and published<MAX_HISTORICAL_PUBLICATIONS:
             published+=publish_repository_receipt(api,e,known)
-    return dict(inventory=len(rows),new_receipts=receipts,published=published,unverified=unverified)
+        else:
+            deferred.append(dict(id=e["id"],attempt=e["attempt"],head=e["head"]))
+    return dict(inventory=len(rows),new_receipts=receipts,published=published,unverified=unverified,
+                deferred=deferred,publication_limit=MAX_HISTORICAL_PUBLICATIONS,
+                publication_enabled=write,window_delivery_guaranteed=False)
 
 def main():
     if os.environ.get("GITHUB_REPOSITORY")!=REPO or os.environ.get("GITHUB_EVENT_NAME") not in {"push","schedule","workflow_run","workflow_dispatch"}: raise ValueError("wrong execution scope")
@@ -290,10 +299,15 @@ def main():
         print("SUPERVISOR DEDUPLICATION PASS")
     if os.environ.get("REPOSITORY_INTAKE")=="true":
         since=(datetime.now(timezone.utc)-timedelta(hours=48)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        result=repository_intake(api,since,write=os.environ.get("PUBLISH_REPOSITORY_INBOX")=="true")
+        # Default to evidence collection. Historical writes need separate opt-in
+        # and only scheduled or manually dispatched default-branch execution.
+        historical_write=(os.environ["GITHUB_EVENT_NAME"] in {"schedule","workflow_dispatch"}
+                          and os.environ.get("PUBLISH_REPOSITORY_INBOX")=="true")
+        result=repository_intake(api,since,write=historical_write)
         print("EG96 REPOSITORY INTAKE:",json.dumps(result,sort_keys=True))
         with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
             f.write("\n## EG96 repository terminal intake (48-hour created-time overlap)\n\n"+json.dumps(result,sort_keys=True)+"\n")
+        print("EG96 DEFERRED:",len(result["deferred"]),"PUBLICATION CAP:",result["publication_limit"],flush=True)
         if result["unverified"]: event_error=True
     if unverified or event_error:
         raise RuntimeError("One or more tracks or triggering event could not be verified; successful independent work preserved")
