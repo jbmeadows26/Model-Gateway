@@ -236,3 +236,13 @@ class CancelledReceiptTests(unittest.TestCase):
             return call(method,path,query,body)
         a.call=bad
         with self.assertRaises(ValueError): repository_receipt(a,a.run)
+
+class RepositoryPublicationTests(unittest.TestCase):
+    def test_real_path_single_receipt_and_fresh_dedup(self):
+        from github_supervisor import repository_receipt,publish_repository_receipt,existing
+        a=RepositoryIntakeTests().make_api()
+        e=repository_receipt(a,a.run)
+        self.assertEqual(publish_repository_receipt(a,e,existing(a)),1)
+        self.assertEqual(publish_repository_receipt(a,e,existing(a)),0)
+        self.assertEqual(len(a.comments),1)
+        self.assertIn("Historical exact-attempt evidence only",a.comments[0]["body"])

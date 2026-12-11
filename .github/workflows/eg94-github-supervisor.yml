@@ -135,3 +135,42 @@ jobs:
           with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
               f.write("## Repository exception coverage — read-only live verification\n\n"+json.dumps(result,sort_keys=True)+"\n")
           PY
+
+  repository-publication-proof:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/engineering/supervisor-activation'
+    needs: [policy, repository-intake, supervise]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Publish exactly one previously missed real repository exception
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          install -d "$RUNNER_TEMP/eg96-publish"
+          cp .engineering/control-plane/github_supervisor.py "$RUNNER_TEMP/eg96-publish/"
+          cd "$RUNNER_TEMP/eg96-publish"
+          python3 - <<'PY'
+          import json,os
+          from github_supervisor import API,repository_receipt,publish_repository_receipt,existing
+          api=API(os.environ["GH_TOKEN"])
+          r=api.call("GET","/actions/runs/48519518914/attempts/1")
+          e=repository_receipt(api,r)
+          assert e["id"]==48519518914 and e["attempt"]==1 and e["head"]=="6ae3c26476d8ca9d9c7e11631198ca000b3f73c5"
+          assert e["issue"]==96 and e["conclusion"]=="failure" and e["failed_jobs"]==[149058449533]
+          marker=f"<!-- eg-supervisor:{e['id']}:{e['attempt']}:{e['head']} -->"
+          before=existing(api)
+          count=publish_repository_receipt(api,e,before)
+          assert count in (0,1)
+          after=existing(api)
+          assert marker in after
+          assert publish_repository_receipt(api,e,after)==0
+          print("EG96 LIVE PUBLICATION:",json.dumps(dict(receipt=e,published=count,confirmed=True,duplicate_suppressed=True),sort_keys=True))
+          PY

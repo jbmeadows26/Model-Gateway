@@ -229,6 +229,17 @@ def repository_receipt(api,r):
     issue=track[0] if track else 78 if isinstance(branch,str) and branch in {"repair/bonsai2-general","repair/qwen25-general","repair/qwen35-08b-litert","repair/ministral3-performance"} else 96
     return dict(issue=issue,id=r["id"],attempt=r["run_attempt"],head=r["head_sha"],conclusion=r["conclusion"],job_count=len(jobs),classification="cancelled-with-no-jobs" if not jobs else "terminal-jobs-verified",failed_jobs=[j["id"] for j in jobs if j.get("conclusion") in FAILURES])
 
+def publish_repository_receipt(api,e,known):
+    """Publish one independently verified terminal receipt, not a current acceptance claim."""
+    marker=f"<!-- eg-supervisor:{e['id']}:{e['attempt']}:{e['head']} -->"
+    if marker in known: return 0
+    jobs=", ".join(str(j) for j in e["failed_jobs"]) or "none recorded"
+    body=f"{marker}\n**Repository CI exception — terminal receipt**\n\n[Source issue #{e['issue']}]({WEB}/issues/{e['issue']}) · [run {e['id']}]({WEB}/actions/runs/{e['id']}) · attempt {e['attempt']} · head `{e['head']}`.\n\nConclusion: {e['conclusion']}. Classification: {e['classification']}. Jobs: {e['job_count']}. Failed jobs: {jobs}. Historical exact-attempt evidence only; current impact, remediation and owner intervention require source-track review. No automatic retries or acceptance."
+    reply=api.call("POST",INBOX,body=body)
+    if type(reply.get("id")) is not int or reply.get("user",{}).get("login")!="github-actions[bot]" or marker not in reply.get("body",""):
+        raise ValueError("unverified repository publication")
+    known.add(marker);return 1
+
 def repository_intake(api,since,write=False):
     rows=repository_failures(api,since)
     known=existing(api)
@@ -249,12 +260,7 @@ def repository_intake(api,since,write=False):
             unverified.append(r["id"]);continue
         receipts.append(e)
         if write:
-            jobs=", ".join(str(j) for j in e["failed_jobs"]) or "none recorded"
-            body=f"{marker}\n**Repository CI exception — terminal receipt**\n\n[Source issue #{e['issue']}]({WEB}/issues/{e['issue']}) · [run {e['id']}]({WEB}/actions/runs/{e['id']}) · attempt {e['attempt']} · head `{e['head']}`.\n\nConclusion: {e['conclusion']}. Classification: {e['classification']}. Jobs: {e['job_count']}. Failed jobs: {jobs}. Historical exact-attempt evidence only; current impact, remediation and owner intervention require source-track review. No automatic retries or acceptance."
-            reply=api.call("POST",INBOX,body=body)
-            if type(reply.get("id")) is not int or reply.get("user",{}).get("login")!="github-actions[bot]" or marker not in reply.get("body",""):
-                raise ValueError("unverified repository publication")
-            known.add(marker);published+=1
+            published+=publish_repository_receipt(api,e,known)
     return dict(inventory=len(rows),new_receipts=receipts,published=published,unverified=unverified)
 
 def main():
