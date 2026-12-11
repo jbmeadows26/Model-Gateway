@@ -261,6 +261,29 @@ jobs:
           assert e["failed_jobs"]==[149058449533] and e["issue"]==96
           print("EG94 INTEGRATED REPOSITORY RECEIPT:",json.dumps(e,sort_keys=True))
           PY
+      - name: Verify live launch-candidate monitoring coverage without writes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          install -d "$RUNNER_TEMP/eg94-launch-coverage"
+          cp .engineering/control-plane/github_supervisor.py "$RUNNER_TEMP/eg94-launch-coverage/"
+          cd "$RUNNER_TEMP/eg94-launch-coverage"
+          python3 - <<'PY'
+          import json,os
+          from github_supervisor import API,TRACKS,collect,verify_completed_event,REPO
+          api=API(os.environ["GH_TOKEN"])
+          track=next(t for t in TRACKS if t[1]==62)
+          evidence=collect(api,track)
+          assert evidence["state"]=="open" and evidence["runs"]
+          assert all(r["event_trigger"] for r in evidence["runs"]), "Launch workflow outside event allowlist"
+          terminal=[r for r in evidence["runs"] if r["status"]=="completed"]
+          assert terminal, "No live terminal launch evidence"
+          for r in terminal:
+              actual=api.call("GET",f"/actions/runs/{r['id']}/attempts/{r['attempt']}")
+              result=verify_completed_event(api,{"action":"completed","repository":{"full_name":REPO},"workflow_run":actual})
+              assert result["head"]==evidence["head"] and result["pr"]==62 and result["jobs"]==r["jobs"] and result["passed"]==r["passed"]
+          print("LIVE LAUNCH MONITORING REPLAY:",json.dumps({"head":evidence["head"],"workflows":len(evidence["runs"]),"terminalReplayed":len(terminal),"sourceWrites":False,"acceptancePromoted":False},sort_keys=True))
+          PY
       - name: Verify historical GitHub run and exact-head independent review gate
         env:
           GH_TOKEN: ${{ github.token }}

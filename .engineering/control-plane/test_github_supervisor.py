@@ -246,3 +246,29 @@ class RepositoryPublicationTests(unittest.TestCase):
         self.assertEqual(publish_repository_receipt(a,e,existing(a)),0)
         self.assertEqual(len(a.comments),1)
         self.assertIn("Historical exact-attempt evidence only",a.comments[0]["body"])
+
+
+class LaunchCandidateCoverageTests(unittest.TestCase):
+    def test_launch_candidate_monitored_without_acceptance_promotion(self):
+        from github_supervisor import EVENT_WORKFLOWS, verify_completed_event
+        track=next(t for t in TRACKS if t[1]==62)
+        self.assertEqual(track[2],"feat/testing-visual-gate-local-access")
+        required=["Consolidated security boundary qualification","Consolidated local license and runtime evidence","Native direct provider contract QA","Independent multimodal model coverage audit","Consolidated product dependency security qualification","Product transitive license inventory","Commercial release source and bundle qualification","Exact browser-local model inference QA","Integrated workspace cross-device QA","Cross-device inference QA","Publish independent Free Model Gateway","Marketing browser QA","Marketing preview build","Workspace functional acceptance","Extended cross-device platform QA"]
+        self.assertTrue(set(required)<=EVENT_WORKFLOWS)
+        class LaunchAPI(EventAPI):
+            def call(self,method,path,query=None,body=None):
+                if path.startswith("/pulls/"):
+                    self.assert_pr_read(method,path)
+                    return {"number":62,"state":"open","head":{"sha":self.current_sha,"ref":self.track[2],"repo":{"full_name":REPO}}}
+                return super().call(method,path,query,body)
+            def assert_pr_read(self,method,path):
+                if method!="GET" or path!="/pulls/62": raise AssertionError("wrong launch PR scope")
+        a=LaunchAPI();a.track=track
+        a.run.update(head_branch=track[2],name="Commercial release source and bundle qualification",conclusion="success")
+        a.actual=dict(a.run);a.jobs[0]["conclusion"]="success"
+        snapshot=collect(a,track)
+        self.assertEqual(snapshot["pr"],62);self.assertTrue(snapshot["runs"][0]["event_trigger"])
+        result=verify_completed_event(a,a.event())
+        self.assertEqual(result["pr"],62)
+        self.assertEqual(result["disposition"],"verify-required-acceptance-evidence")
+        self.assertEqual(a.comments,[])
