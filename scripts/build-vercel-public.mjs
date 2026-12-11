@@ -47,6 +47,10 @@ console.log('Marketing export staged at /; workspace at /workspace, original wor
 // Explicit opt-in for isolated integration previews only; production remains unchanged.
 if (process.env.GATEWAY_LOCAL_LAB_PREVIEW === '1') {
   execFileSync(process.execPath, [path.join(root, 'scripts/build-local-lab.mjs')], {cwd:root, env, stdio:'inherit'});
+  // Deliver exact publisher notices in every isolated local-runtime package.
+  // This does not approve redistribution or enable local inference in production.
+  execFileSync(process.execPath, [path.join(root, 'scripts/collect-local-license-evidence.mjs')], {cwd:root, env, stdio:'inherit'});
+  execFileSync(process.execPath, [path.join(root, 'scripts/package-local-notices.mjs')], {cwd:root, env, stdio:'inherit'});
   const target=path.join(output,'local-lab');
   assert(!existsSync(target),'Local lab asset collision');
   cpSync(path.join(root,'.local-lab-build'),target,{recursive:true,force:false,errorOnExist:true});
