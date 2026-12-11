@@ -42,6 +42,39 @@
         "modelPromotion": false,
         "scope": "engineering reviewer only; does not invalidate separate limited portfolio conformance"
       }
+    },
+    {
+      "model": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+      "revision": "06633a3e0bcdf1c31bd8ce0a27cb764aff26d6a9",
+      "role": "independent-engineering-code-review",
+      "status": "rejected",
+      "reason": "Strict native 23-case gate failed; false rejection of correct implementations and output nonconformance",
+      "run": 48842575169,
+      "job": 150186240298,
+      "head": "89f29a536380097d0a52fd6e892579c33755dd1e",
+      "passed": 10,
+      "total": 23,
+      "falseRejects": [
+        "review-correct",
+        "review-preserve",
+        "review-negative",
+        "eg94-original-positive",
+        "eg94-real-repair",
+        "eg94-key-membership-valid",
+        "eg94-valid-nonmutation",
+        "review-actual-native-coder",
+        "review-js-valid-alternative"
+      ],
+      "otherFailed": [
+        "extract-field",
+        "case-transform",
+        "numeric-comparison",
+        "review-defect"
+      ],
+      "network": "docker-none",
+      "outboundRequests": 0,
+      "automaticRetry": false,
+      "modelPromotion": false
     }
   ],
   "routineRetry": false,
