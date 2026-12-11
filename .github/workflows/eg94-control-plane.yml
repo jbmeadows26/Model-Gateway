@@ -244,6 +244,23 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Verify repository-wide exception intake adopted from passing supervisor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          install -d "$RUNNER_TEMP/eg94-intake"
+          cp .engineering/control-plane/github_supervisor.py "$RUNNER_TEMP/eg94-intake/"
+          cd "$RUNNER_TEMP/eg94-intake"
+          python3 - <<'PY'
+          import json,os
+          from github_supervisor import API,repository_receipt,existing
+          api=API(os.environ["GH_TOKEN"])
+          r=api.call("GET","/actions/runs/48519518914/attempts/1")
+          e=repository_receipt(api,r)
+          assert e["id"]==48519518914 and e["head"]=="6ae3c26476d8ca9d9c7e11631198ca000b3f73c5"
+          assert e["failed_jobs"]==[149058449533] and e["issue"]==96
+          print("EG94 INTEGRATED REPOSITORY RECEIPT:",json.dumps(e,sort_keys=True))
+          PY
       - name: Verify historical GitHub run and exact-head independent review gate
         env:
           GH_TOKEN: ${{ github.token }}

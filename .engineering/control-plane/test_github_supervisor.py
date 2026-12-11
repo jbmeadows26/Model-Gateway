@@ -154,3 +154,95 @@ class PublicationAuditTests(unittest.TestCase):
         self.assertIn("outside event allowlist",summary([collect(a,a.track)]))
         a.run["name"]="EG94 isolated control plane"
         self.assertNotIn("outside event allowlist",summary([collect(a,a.track)]))
+
+class RepositoryIntakeTests(unittest.TestCase):
+    def make_api(self):
+        class RepoAPI(FakeAPI):
+            def __init__(self):
+                super().__init__()
+                self.run.update(name="Corrective run",head_branch="repair/qwen25-general",event="push")
+            def call(self,method,path,query=None,body=None):
+                if path=="/actions/runs":
+                    rows=[self.run] if query["status"]=="failure" and query["page"]==1 else []
+                    return {"total_count":1 if query["status"]=="failure" else 0,"workflow_runs":rows}
+                if path=="/actions/runs/123/attempts/1": return self.run
+                return super().call(method,path,query,body)
+        return RepoAPI()
+    def test_repository_repair_receipt_and_dedup(self):
+        from github_supervisor import repository_intake
+        a=self.make_api();since="2026-12-09T00:00:00Z"
+        result=repository_intake(a,since)
+        self.assertEqual(result["new_receipts"][0]["issue"],78)
+        self.assertEqual(result["new_receipts"][0]["failed_jobs"],[321])
+        self.assertEqual(a.comments,[])
+        self.assertEqual(repository_intake(a,since,write=True)["published"],1)
+        self.assertEqual(repository_intake(a,since,write=True)["published"],0)
+    def test_foreign_head_excluded(self):
+        from github_supervisor import repository_intake
+        a=self.make_api();a.run["head_repository"]={"full_name":"other/repo"}
+        self.assertEqual(repository_intake(a,"2026-12-09T00:00:00Z")["inventory"],0)
+    def test_unverified_jobs_not_published(self):
+        from github_supervisor import repository_intake
+        a=self.make_api();a.jobs=[]
+        result=repository_intake(a,"2026-12-09T00:00:00Z",write=True)
+        self.assertEqual(result["unverified"],[123]);self.assertEqual(a.comments,[])
+    def test_pagination_fails_closed(self):
+        from github_supervisor import repository_failures
+        a=self.make_api()
+        a.call=lambda *args,**kwargs: {"total_count":1001,"workflow_runs":[]}
+        with self.assertRaises(ValueError): repository_failures(a,"2026-12-09T00:00:00Z")
+
+class TargetedPublicationTests(unittest.TestCase):
+    def test_revalidation_does_not_refetch_unrelated_jobs(self):
+        class CountAPI(FakeAPI):
+            def __init__(self):
+                super().__init__()
+                self.other=dict(self.run,id=124,workflow_id=999,conclusion="success")
+                self.calls=[]
+            def call(self,method,path,query=None,body=None):
+                if path=="/actions/runs":
+                    return {"total_count":2,"workflow_runs":[self.run,self.other]}
+                if path.endswith("/jobs"):
+                    self.calls.append(path)
+                    if "/124/" in path:
+                        return {"total_count":1,"jobs":[dict(self.jobs[0],id=322,run_id=124,conclusion="success")]}
+                return super().call(method,path,query,body)
+        a=CountAPI();t=collect(a,a.track)
+        self.assertEqual(len(a.calls),2)
+        a.calls.clear()
+        self.assertEqual(publish(a,[t]),1)
+        self.assertEqual(a.calls,["/actions/runs/123/attempts/1/jobs"])
+        self.assertEqual(publish(a,[t]),0)
+        self.assertEqual(len(a.calls),1)
+
+class CancelledReceiptTests(unittest.TestCase):
+    def test_exact_cancelled_zero_jobs_is_not_test_failure(self):
+        from github_supervisor import repository_receipt
+        a=RepositoryIntakeTests().make_api()
+        a.run["conclusion"]="cancelled";a.jobs=[]
+        r=repository_receipt(a,a.run)
+        self.assertEqual(r["classification"],"cancelled-with-no-jobs")
+        self.assertEqual(r["job_count"],0);self.assertEqual(r["failed_jobs"],[])
+    def test_failed_run_zero_jobs_still_rejected(self):
+        from github_supervisor import repository_receipt
+        a=RepositoryIntakeTests().make_api();a.jobs=[]
+        with self.assertRaises(ValueError): repository_receipt(a,a.run)
+    def test_cancelled_inconsistent_job_total_rejected(self):
+        from github_supervisor import repository_receipt
+        a=RepositoryIntakeTests().make_api();a.run["conclusion"]="cancelled"
+        call=a.call
+        def bad(method,path,query=None,body=None):
+            if path.endswith("/jobs"): return {"total_count":1,"jobs":[]}
+            return call(method,path,query,body)
+        a.call=bad
+        with self.assertRaises(ValueError): repository_receipt(a,a.run)
+
+class RepositoryPublicationTests(unittest.TestCase):
+    def test_real_path_single_receipt_and_fresh_dedup(self):
+        from github_supervisor import repository_receipt,publish_repository_receipt,existing
+        a=RepositoryIntakeTests().make_api()
+        e=repository_receipt(a,a.run)
+        self.assertEqual(publish_repository_receipt(a,e,existing(a)),1)
+        self.assertEqual(publish_repository_receipt(a,e,existing(a)),0)
+        self.assertEqual(len(a.comments),1)
+        self.assertIn("Historical exact-attempt evidence only",a.comments[0]["body"])
