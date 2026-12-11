@@ -21,7 +21,7 @@ const cookie=(name,value,age)=>name+"="+value+"; Path=/; HttpOnly; Secure; SameS
 const getCookie=(req,name)=>{const match=(req.headers.get("cookie")||"").split(";").map(x=>x.trim()).filter(x=>x.startsWith(name+"="));return match.length===1?match[0].slice(name.length+1):"";};
 async function body(req,maxBytes=16000){if(!/^application\/json(?:;|$)/i.test(req.headers.get("content-type")||""))fail(415,"json_required");const reader=req.body?.getReader();if(!reader)fail(400,"body_required");let size=0;const chunks=[];try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>maxBytes)fail(413,"body_limit");chunks.push(Buffer.from(value));}return JSON.parse(Buffer.concat(chunks).toString("utf8"));}catch(e){if(e.status)throw e;fail(400,"invalid_json");}finally{await reader.cancel().catch(()=>{});}}
 async function upstream(fetcher,url,options={}){
- let res;try{res=await fetcher(url,{...options,redirect:"error",cache:"no-store",signal:AbortSignal.timeout(12000)});}catch{fail(502,"provider_unavailable");}
+ let res;try{res=await fetcher(url,{...options,redirect:"error",cache:"no-store",signal:AbortSignal.timeout(12000)});}catch(e){if(e?.code==="session_expired"&&e.status===401)throw e;fail(502,"provider_unavailable");}
  if(!res.ok)fail(res.status===429?429:res.status===401||res.status===403?403:502,res.status===429?"quota_exhausted":res.status===401||res.status===403?"provider_authorization_failed":"provider_unavailable");
  const reader=res.body?.getReader();if(!reader)fail(502,"provider_invalid_response");let size=0;const chunks=[];try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>2000000)fail(502,"provider_response_limit");chunks.push(Buffer.from(value));}return JSON.parse(Buffer.concat(chunks).toString("utf8"));}catch(e){if(e.status)throw e;fail(502,"provider_invalid_response");}finally{await reader.cancel().catch(()=>{});}
 }
@@ -225,21 +225,29 @@ export function makeHandler({store,env,fetcher=fetch,now=Date.now}){
    let approvals;try{approvals=JSON.parse(env.GATEWAY_FREE_APPROVALS||"{}");}catch{fail(503,"approval_config_invalid");}
    const approved=key=>{const a=approvals[session.subject]?.[p];return a&&a.expires>now()&&typeof key==="string"&&key.length<=512&&key.length>=16&&equal(a.keySha256,hash(key));};
    const ref=credentialRef(p),aad=session.subject+":"+hash(sid)+":"+p;
+   // Legacy dispatch must recheck the live session at every external boundary.
+   // In particular, logout during catalog discovery must prevent a later POST.
+   const checkSession=async()=>{
+    const current=await store.read(sessionRef);
+    if(!current||current.subject!==session.subject||current.expires<=now())fail(401,"session_expired");
+   };
+   const checkedFetch=async(u,o)=>{await checkSession();return fetcher(u,o);};
    // At most 12 provider operations per hour/user and provider. Each slot is claimed atomically.
    async function limit(){const hour=Math.floor(now()/HOUR);for(let i=0;i<12;i++)if(await store.create("rate/"+hash(session.subject)+"/"+p+"/"+hour+"/"+i,{expires:(hour+1)*HOUR}))return;fail(429,"gateway_rate_limit");}
    if(path==="connect"){
     if(data.confirmNonBillable!==true||!approved(data.key))fail(403,"reviewed_free_account_required");
-    await limit();const models=await catalog(p,data.key,fetcher);if(!models.length)fail(409,"no_eligible_models");
+    await limit();const models=await catalog(p,data.key,checkedFetch);await checkSession();if(!models.length)fail(409,"no_eligible_models");
     await store.write(ref,{sealed:seal(master,data.key,aad),expires:session.expires});
+    try{await checkSession();}catch(e){await store.remove(ref);throw e;}
     return json({provider:p,connected:true,models,integrated:false,accountCostVerified:false});
    }
    const saved=await store.read(ref);if(!saved||saved.expires<=now())fail(401,"provider_connection_required");
    const key=unseal(master,saved.sealed,aad);if(!approved(key))fail(403,"free_approval_expired");
-   if(path==="models"){await limit();return json({provider:p,models:await catalog(p,key,fetcher)});}
+   if(path==="models"){await limit();return json({provider:p,models:await catalog(p,key,checkedFetch)});}
    if(path==="infer"){
     if(data.consent!==true||typeof data.prompt!=="string"||!data.prompt.trim()||data.prompt.length>3000||!providers[p].models.includes(data.model))fail(400,"invalid_inference_request");
-    await limit();if(!(await catalog(p,key,fetcher)).includes(data.model))fail(409,"model_not_available");
-    return json(await inference(p,data.model,key,data.prompt,fetcher));
+    await limit();if(!(await catalog(p,key,checkedFetch)).includes(data.model))fail(409,"model_not_available");
+    return json(await inference(p,data.model,key,data.prompt,checkedFetch));
    }
    fail(404,"not_found");
   }catch(e){return json({error:e.status?e.code:"backend_error"},e.status||500);}
