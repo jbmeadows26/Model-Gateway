@@ -105,6 +105,37 @@
     "automaticRetry": false,
     "independentReview": false,
     "parityCredit": 0,
-    "reason": "A parser fix resolved the one remaining parser failure, but the other six disagreements persist. No identical retry or bypass."
+    "reason": "A parser fix resolved the one remaining parser failure, but the other six disagreements persist. No identical retry or bypass.",
+    "targetedCorrection": {
+      "head": "4be43f77b5ed0179a0728a8476e2d8c64f1288b3",
+      "run": 48892320998,
+      "general": {
+        "job": 150361796554,
+        "passed": 3,
+        "total": 3,
+        "model": "litert-community/gemma-4-E2B-it-litert-lm",
+        "revision": "cccc664ea93091c52eeb7867ad4e5466357e14f3",
+        "scope": "general only",
+        "standaloneReviewerRejected": true
+      },
+      "quarantine": {
+        "job": 150361796980,
+        "passed": 8,
+        "total": 8,
+        "securityPassed": 5,
+        "securityTotal": 5,
+        "authorization": "BLOCKED",
+        "generativeInput": false
+      },
+      "combinedDiagnosticCoverage": {
+        "passed": 23,
+        "total": 23,
+        "scope": "union of 17 previous composite passes, 3 new general outputs, 3 auxiliary diagnostic verdicts; not integrated acceptance"
+      },
+      "independentReview": false,
+      "compositeApproved": false,
+      "parityCredit": 0,
+      "next": "Independent QA assess exact evidence and authorize or reject safe integrated design; no guard-denial override."
+    }
   }
 }
