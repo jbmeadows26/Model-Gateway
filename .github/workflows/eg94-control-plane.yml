@@ -55,7 +55,7 @@ jobs:
           echo "PASS: dedicated secret absent outside environment"
   credential-positive:
     needs: credential-negative
-    if: github.event.repository.private == false
+    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && vars.EG94_HOSTED_INFERENCE_APPROVED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     environment: engineering-automation
@@ -66,7 +66,33 @@ jobs:
       - name: Authenticate dedicated environment secret and zero-dollar key limit
         env:
           OPENROUTER_API_KEY: ${{ secrets.EG94_OPENROUTER_API_KEY }}
+          EG94_HOSTED_INFERENCE_APPROVED: ${{ vars.EG94_HOSTED_INFERENCE_APPROVED }}
         run: python3 .engineering/control-plane/credential_gate.py
+  state-credential-qualification:
+    needs: unit
+    # Separate nonproduction authorization; never activate migrated execution to test a token.
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-state-qualify]') && vars.EG94_STATE_QUALIFICATION_APPROVED == 'true' && vars.EG94_STATE_QUALIFICATION_HEAD == github.sha && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true'
+    environment: engineering-state-qualification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      deployments: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify isolated environment, restricted credentials and disposable CAS
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EG94_QUALIFICATION_READER: ${{ secrets.EG94_STATE_QUALIFICATION_READ_TOKEN }}
+          EG94_QUALIFICATION_WRITER: ${{ secrets.EG94_STATE_QUALIFICATION_WRITE_TOKEN }}
+          EG94_STATE_QUALIFICATION_APPROVED: ${{ vars.EG94_STATE_QUALIFICATION_APPROVED }}
+          EG94_STATE_QUALIFICATION_HEAD: ${{ vars.EG94_STATE_QUALIFICATION_HEAD }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_HOSTED_INFERENCE_APPROVED: ${{ vars.EG94_HOSTED_INFERENCE_APPROVED }}
+        run: python3 .engineering/control-plane/state_qualification.py
   supply-chain:
     needs: unit
     if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-pilot]') || contains(github.event.head_commit.message, '[eg94-new-defect]') || contains(github.event.head_commit.message, '[eg94-supply]')))
@@ -322,16 +348,17 @@ jobs:
           python3 - <<'PY'
           import os,json
           from datetime import datetime,timedelta,timezone
-          from github_supervisor import API,repository_intake
+          from github_supervisor import API,repository_intake,historical_reconciliation_start
           class ReadOnly(API):
               def call(self,method,path,query=None,body=None):
                   if method!="GET" or body is not None: raise ValueError("qualification is read-only")
                   return super().call(method,path,query,body)
-          since=(datetime.now(timezone.utc)-timedelta(hours=48)).strftime("%Y-%m-%dT%H:%M:%SZ")
+          since=historical_reconciliation_start()
           result=repository_intake(ReadOnly(os.environ["GH_TOKEN"]),since,write=False)
           assert result["published"]==0 and not result["unverified"],result
           assert len(result["deferred"])==len(result["new_receipts"]) and not result["publication_enabled"],result
           assert result["publication_limit"]==5 and not result["window_delivery_guaranteed"],result
+          assert result["reconciliation_since"]=="2026-12-09T07:32:43Z" and not result["automatic_expiry"],result
           print("LIVE REPOSITORY INTAKE:",json.dumps({"since":since,"inventory":result["inventory"],"newReceipts":len(result["new_receipts"]),"published":0,"deferred":len(result["deferred"]),"publicationLimit":result["publication_limit"]},sort_keys=True))
           PY
       - name: Verify historical GitHub run and exact-head independent review gate
@@ -432,7 +459,7 @@ jobs:
           test "$(wc -l < /tmp/eg94-deb-hashes)" -eq 41
   route-discovery:
     needs: unit
-    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-discovery]')
+    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-discovery]') && vars.EG94_HOSTED_INFERENCE_APPROVED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: engineering-automation
@@ -444,12 +471,15 @@ jobs:
           persist-credentials: false
       - name: Read dedicated key and free route metadata; no inference
         env:
+          EG94_HOSTED_INFERENCE_APPROVED: ${{ vars.EG94_HOSTED_INFERENCE_APPROVED }}
           OPENROUTER_API_KEY: ${{ secrets.EG94_OPENROUTER_API_KEY }}
         run: |
           cd .engineering/control-plane
           python3 - <<'PY'
           import json,os
           from probe import MODEL,request,zero,Blocked
+          if os.environ.get("EG94_HOSTED_INFERENCE_APPROVED")!="true":
+              raise SystemExit("BLOCKED: hosted provider contact not approved")
           key=os.environ.pop("OPENROUTER_API_KEY")
           k=request("/key",key)["data"]
           if not zero(k.get("limit")) or not zero(k.get("limit_remaining")):

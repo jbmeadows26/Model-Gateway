@@ -30,6 +30,12 @@ FAILURES={"failure","cancelled","timed_out","action_required","startup_failure",
 INBOX="/issues/96/comments"
 # Historical receipts are intentionally slower than current-head triage.
 MAX_HISTORICAL_PUBLICATIONS=5
+# Freeze the lower bound at the first audited outstanding inventory. Never
+# advance it automatically: a rolling window silently loses deferred receipts.
+HISTORICAL_RECONCILIATION_SINCE="2026-12-09T07:32:43Z"
+
+def historical_reconciliation_start():
+    return HISTORICAL_RECONCILIATION_SINCE
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs): raise ValueError("redirect denied")
 class API:
@@ -188,8 +194,8 @@ def verify_completed_event(api,event):
     return dict(pr=track[1],id=run["id"],attempt=run["run_attempt"],head=sha,disposition=disposition,jobs=len(jobs),passed=passed,skipped=skipped)
 
 
-# EG96: repository-wide terminal exception reconciliation. Scheduled overlap
-# is explicit; it cannot prove delivery of attempts outside the query window.
+# EG96: repository-wide terminal exception reconciliation. The fixed floor
+# never advances automatically; API coverage limits fail closed.
 def repository_failures(api,since):
     if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z",since):
         raise ValueError("invalid reconciliation boundary")
@@ -249,7 +255,8 @@ def repository_intake(api,since,write=False):
     receipts=[];published=0;unverified=[];deferred=[]
     pending=[r for r in rows if f"<!-- eg-supervisor:{r['id']}:{r['run_attempt']}:{r['head_sha']} -->" not in known]
     # Oldest run IDs first, then exact attempt and SHA, independent of API ordering.
-    # The rolling created-time window is not a durable delivery queue.
+    # The fixed created-time floor prevents automatic age-out, but the API
+    # lists current attempts only; coverage failures require explicit audit.
     pending.sort(key=lambda r:(r["id"],r["run_attempt"],r["head_sha"]))
     print("EG96 INVENTORY:",len(rows),"NEW EXACT ATTEMPTS:",len(pending),flush=True)
     def verify_one(r):
@@ -271,7 +278,8 @@ def repository_intake(api,since,write=False):
             deferred.append(dict(id=e["id"],attempt=e["attempt"],head=e["head"]))
     return dict(inventory=len(rows),new_receipts=receipts,published=published,unverified=unverified,
                 deferred=deferred,publication_limit=MAX_HISTORICAL_PUBLICATIONS,
-                publication_enabled=write,window_delivery_guaranteed=False)
+                publication_enabled=write,window_delivery_guaranteed=False,
+                reconciliation_since=since,automatic_expiry=False)
 
 def main():
     if os.environ.get("GITHUB_REPOSITORY")!=REPO or os.environ.get("GITHUB_EVENT_NAME") not in {"push","schedule","workflow_run","workflow_dispatch"}: raise ValueError("wrong execution scope")
@@ -298,7 +306,7 @@ def main():
         assert publish(api,tracks)==0,"duplicate publication"
         print("SUPERVISOR DEDUPLICATION PASS")
     if os.environ.get("REPOSITORY_INTAKE")=="true":
-        since=(datetime.now(timezone.utc)-timedelta(hours=48)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        since=historical_reconciliation_start()
         # Default to evidence collection. Historical writes need separate opt-in
         # and only scheduled or manually dispatched default-branch execution.
         historical_write=(os.environ["GITHUB_EVENT_NAME"] in {"schedule","workflow_dispatch"}
@@ -306,7 +314,7 @@ def main():
         result=repository_intake(api,since,write=historical_write)
         print("EG96 REPOSITORY INTAKE:",json.dumps(result,sort_keys=True))
         with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
-            f.write("\n## EG96 repository terminal intake (48-hour created-time overlap)\n\n"+json.dumps(result,sort_keys=True)+"\n")
+            f.write("\n## EG96 repository terminal intake (fixed reconciliation floor; no automatic expiry)\n\n"+json.dumps(result,sort_keys=True)+"\n")
         print("EG96 DEFERRED:",len(result["deferred"]),"PUBLICATION CAP:",result["publication_limit"],flush=True)
         if result["unverified"]: event_error=True
     if unverified or event_error:

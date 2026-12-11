@@ -344,3 +344,26 @@ class HistoricalPublicationBudgetTests(unittest.TestCase):
         self.assertEqual(r["published"],5)
         self.assertEqual([x["id"] for x in r["deferred"]],[1006,1007])
         self.assertNotIn("eg-supervisor:1000:", "\n".join(x["body"] for x in a.comments))
+
+
+class HistoricalExpiryReconciliationTests(unittest.TestCase):
+    def test_reconciliation_floor_never_moves_with_wall_clock(self):
+        from github_supervisor import historical_reconciliation_start
+        from unittest.mock import patch
+        with patch("github_supervisor.datetime") as clock:
+            clock.now.side_effect=AssertionError("wall clock cannot advance reconciliation floor")
+            self.assertEqual(historical_reconciliation_start(),"2026-12-09T07:32:43Z")
+    def test_old_deferred_identity_remains_in_fixed_floor_reconciliation(self):
+        from github_supervisor import historical_reconciliation_start,repository_intake
+        from unittest.mock import patch
+        a,inventory,verify=HistoricalPublicationBudgetTests().make_batch(7)
+        with inventory as queried,verify:
+            first=repository_intake(a,historical_reconciliation_start(),write=True)
+            second=repository_intake(a,historical_reconciliation_start(),write=True)
+            third=repository_intake(a,historical_reconciliation_start(),write=False)
+        self.assertEqual([x.args[1] for x in queried.call_args_list],["2026-12-09T07:32:43Z"]*3)
+        self.assertEqual([e["id"] for e in first["deferred"]],[1005,1006])
+        self.assertEqual(second["published"],2)
+        self.assertFalse(third["automatic_expiry"])
+        self.assertEqual(third["reconciliation_since"],"2026-12-09T07:32:43Z")
+        self.assertFalse(third["window_delivery_guaranteed"])

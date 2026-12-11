@@ -52,7 +52,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PUBLISH_INBOX: 'true'
-          # Reconcile the bounded repository window on scheduled/manual runs only.
+          # Reconcile from a fixed audited floor on scheduled/manual runs only.
+          # Advancing the floor requires explicit independent expiry reconciliation.
           REPOSITORY_INTAKE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
           # Historical publication remains disabled until separate owner approval.
           PUBLISH_REPOSITORY_INBOX: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && vars.EG94_HISTORICAL_PUBLICATION_APPROVED == 'true' && 'true' || 'false' }}

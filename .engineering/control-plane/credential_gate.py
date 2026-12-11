@@ -2,6 +2,8 @@
 import os
 from probe import request, zero
 def main():
+    if os.environ.get("EG94_HOSTED_INFERENCE_APPROVED")!="true":
+        raise SystemExit("BLOCKED: hosted provider contact not approved")
     key=os.environ.get("OPENROUTER_API_KEY","")
     if not key:
         raise SystemExit("BLOCKED: dedicated environment-only EG94_OPENROUTER_API_KEY missing")
