@@ -1,7 +1,7 @@
 name: Commercial release source and bundle qualification
 on:
   pull_request:
-    paths: ['scripts/collect-private-bundle-mapping.mjs','scripts/verify-release-license-sources.mjs','marketing/next.config.mjs','scripts/build-vercel-public.mjs','.github/workflows/commercial-release-mapping.yml']
+    paths: ['scripts/collect-private-bundle-mapping.mjs','scripts/verify-release-license-sources.mjs','scripts/collect-neon-bundled-notices.mjs','scripts/package-product-notices.mjs','licenses/**','marketing/next.config.mjs','scripts/build-vercel-public.mjs','.github/workflows/commercial-release-mapping.yml']
 permissions:
   contents: read
 jobs:
@@ -28,6 +28,9 @@ jobs:
           set -eu
           if [ "$PROJECT" = marketing ]; then (cd marketing && npm ci --ignore-scripts --no-audit --no-fund); else npm ci --ignore-scripts --no-audit --no-fund; fi
           node scripts/verify-release-license-sources.mjs "$PROJECT"
+      - name: Collect pinned Neon prebundled upstream notice candidates
+        if: matrix.project == 'backend'
+        run: node scripts/collect-neon-bundled-notices.mjs
       - name: Verify bundled wasm-util against exact standalone publisher archive
         if: matrix.project == 'marketing'
         run: |

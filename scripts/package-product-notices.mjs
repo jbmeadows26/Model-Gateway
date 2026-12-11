@@ -81,6 +81,28 @@ const neonLock=JSON.parse(await readFile(resolve("package-lock.json")));
 assert.equal(neonLock.packages["node_modules/@neondatabase/serverless"].version,"1.0.2");
 const neonFile=neonSha+".txt";files.set(neonFile,neonNotice);
 records.push({owner:"@neondatabase/serverless@1.0.2",source:"licenses/neon/serverless-1.0.2.txt",sha256:neonSha,file:neonFile,size:neonNotice.length,publisherArchiveIntegrity:neonLock.packages["node_modules/@neondatabase/serverless"].integrity});
+// Preserve original source notices cited by the Next 16.5.1 ES-module polyfill.
+// These are source-attribution notices; remaining copied snippets require review.
+const modulePolyfillNotices=[
+  {
+    "name": "fromentries",
+    "repo": "feross/fromentries",
+    "revision": "29b52a850bb3a47c390937631c2638edf3443942",
+    "blob": "c7e6852752b72edbf0eb6b2adef53f0863ae5876"
+  },
+  {
+    "name": "tc39-object-from-entries",
+    "repo": "tc39/proposal-object-from-entries",
+    "revision": "e4837799c1586a07c101570b27997497e5290c22",
+    "blob": "6e78ec9749e6eba9f8ca521bfa8f19c5ba707537"
+  }
+];
+for(const n of modulePolyfillNotices){
+ const b=await readFile(resolve("licenses/next-polyfill",n.name+".txt"));
+ assert.equal(createHash("sha1").update("blob "+b.length+"\0").update(b).digest("hex"),n.blob,"Original source notice changed: "+n.name);
+ const sha=hash(b),file=sha+".txt";files.set(file,b);
+ records.push({owner:n.name+" (Next ES-module polyfill source)",source:"https://github.com/"+n.repo+"/blob/"+n.revision+"/LICENSE",sha256:sha,file,size:b.length,sourceNoticeBlob:n.blob,polyfillSourceRevision:"22ab07987c4de8e903097dd651c3a8ee99816a2a"});
+}
 for(const [name,b] of files)await writeFile(join(dest,name),b,{flag:"wx"});
 const git=(()=>{try{return execFileSync("git",["-c","safe.directory="+process.cwd(),"rev-parse","HEAD"],{encoding:"utf8",stdio:["ignore","pipe","ignore"]}).trim();}catch{return null;}})();
 const sourceCommit=git??process.env.VERCEL_GIT_COMMIT_SHA;assert.match(sourceCommit??"",/^[a-f0-9]{40}$/);if(git&&process.env.VERCEL_GIT_COMMIT_SHA)assert.equal(git,process.env.VERCEL_GIT_COMMIT_SHA);
