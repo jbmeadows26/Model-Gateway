@@ -1,3 +1,7 @@
+import {readFileSync} from "node:fs";
+// Keep the exact publisher notice in the function's traced file set.
+// The build audit validates this notice against the locked installed package.
+readFileSync(new URL("../licenses/neon/serverless-1.0.2.txt",import.meta.url));
 // Fixed queries only; values are bound through Neon's parameterized SQL tag.
 export function makeNeonStore(sql){
  const expiry=value=>{if(!Number.isFinite(value?.expires))throw Error("expiry required");return new Date(value.expires).toISOString();};

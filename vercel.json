@@ -9,11 +9,11 @@
   "functions": {
     "api/gateway/[...path].mjs": {
       "maxDuration": 60,
-      "includeFiles": "node_modules/@neondatabase/serverless/LICENSE"
+      "includeFiles": "licenses/neon/serverless-1.0.2.txt"
     },
     "api/gateway/dispatch.mjs": {
       "maxDuration": 60,
-      "includeFiles": "node_modules/@neondatabase/serverless/LICENSE"
+      "includeFiles": "licenses/neon/serverless-1.0.2.txt"
     }
   },
   "headers": [

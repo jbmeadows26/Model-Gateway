@@ -299,11 +299,16 @@ jobs:
           const neonRoot='node_modules/@neondatabase/serverless/';
           const expectedNotice='52d77cad9a5d509fed860399f75f0798b24d27c49be5616f8ff15a42bd98c249';
           const tracked=new Set(execFileSync('git',['ls-files','-z'],{encoding:'utf8'}).split('\0').filter(Boolean));
+          const noticePath='licenses/neon/serverless-1.0.2.txt';
+          assert.equal(hash(fs.readFileSync(neonRoot+'LICENSE')),expectedNotice,'Installed Neon notice changed');
+          assert.equal(hash(fs.readFileSync(noticePath)),expectedNotice,'Tracked publisher notice changed');
+          // Preserve raw membership evidence even if a later strict assertion fails.
+          fs.writeFileSync('security-license-evidence/vercel-build-output-license.json',JSON.stringify({schema:'eg.vercel-build-output-license.v1',files:all,entries,actualLocalBuildOutputVerified:false,redistributionApproved:false},null,2)+'\n');
           const backendByteMatches=[];
           for(const entry of entries){
             const own=funcFiles.filter(f=>f.path.startsWith(entry+'/'));
-            assert.equal(own.filter(f=>f.path===entry+'/'+neonRoot+'LICENSE').length,1,'Neon license missing in '+entry);
-            assert.equal(own.find(f=>f.path===entry+'/'+neonRoot+'LICENSE').sha256,expectedNotice,'Neon license differs from reviewed archive');
+            assert.equal(own.filter(f=>f.path===entry+'/'+noticePath).length,1,'Neon license missing in '+entry);
+            assert.equal(own.find(f=>f.path===entry+'/'+noticePath).sha256,expectedNotice,'Neon license differs from reviewed archive');
             for(const f of own){
               const rel=f.path.slice(entry.length+1);
               if(rel==='.vc-config.json')continue;
