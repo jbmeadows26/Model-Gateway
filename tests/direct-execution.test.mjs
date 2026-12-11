@@ -83,3 +83,5 @@ test("receipt preserves unknown revision, settings and cost; source identity is 
  assert.equal(r.sourceCommit,"a".repeat(40));assert.equal(r.modelRevision,null);assert.equal(r.policyVersion,"direct-text-zero-additional-spend.v1");assert.equal(r.reportedCostStatus,"reported-zero");assert.equal(r.billingVerified,false);assert.equal(r.settings.temperature,null);assert.equal(r.settings.maxOutputTokens,b.maxOutputTokens??512);
  const u=(await executeDirectText({...b,sourceCommit:"untrusted",fetcher:mock("openai").fetcher})).receipt;assert.equal(u.sourceCommit,null);assert.equal(u.reportedCostStatus,"unknown");assert.equal(u.settings.seed,null);
 });
+
+test("receipt never interprets unrelated cost metadata as reported zero",async()=>{const b=base("openai"),f=mock("openai",raw=>({...raw,usageMetadata:{cost:1}}));assert.equal((await executeDirectText({...b,fetcher:f.fetcher})).receipt.reportedCostStatus,"unknown");});
