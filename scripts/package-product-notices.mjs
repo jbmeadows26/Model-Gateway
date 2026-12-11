@@ -103,6 +103,20 @@ for(const n of modulePolyfillNotices){
  const sha=hash(b),file=sha+".txt";files.set(file,b);
  records.push({owner:n.name+" (Next ES-module polyfill source)",source:"https://github.com/"+n.repo+"/blob/"+n.revision+"/LICENSE",sha256:sha,file,size:b.length,sourceNoticeBlob:n.blob,polyfillSourceRevision:"22ab07987c4de8e903097dd651c3a8ee99816a2a"});
 }
+const bundledNeon=JSON.parse(await readFile(resolve("licenses/neon/bundled/inventory.json")));
+assert.equal(bundledNeon.publisherRevision,"2c51902827a043df0646caf6a5ed8d812e7fb9b6");
+const carrier=await readFile(resolve("backend/neon-store.mjs"));
+for(const p of bundledNeon.components){
+ if(!p.notice)continue;
+ const n=p.notice,b=await readFile(resolve("licenses/neon/bundled",n.file));
+ assert.equal(hash(b),n.sha256,"Bundled Neon notice changed: "+p.name);
+ const opening=Buffer.from("/* BEGIN NEON BUNDLED NOTICE "+n.sha256+"\n"),closing=Buffer.from("END NEON BUNDLED NOTICE "+n.sha256+" */\n");
+ const at=carrier.indexOf(opening);assert(at>=0);
+ const end=carrier.indexOf(closing,at+opening.length);assert(end>at);
+ assert.deepEqual(carrier.subarray(at+opening.length,end),b,"Function notice carrier mismatch: "+p.name);
+ files.set(n.file,b);
+ records.push({owner:p.name+"@"+p.version+" (Neon bundled candidate)",source:p.url+"#"+n.member,sha256:n.sha256,file:n.file,size:b.length,publisherArchiveIntegrity:p.integrity,publisherRevision:bundledNeon.publisherRevision,verifiedArtifact:16491421458,review:p.review});
+}
 for(const [name,b] of files)await writeFile(join(dest,name),b,{flag:"wx"});
 const git=(()=>{try{return execFileSync("git",["-c","safe.directory="+process.cwd(),"rev-parse","HEAD"],{encoding:"utf8",stdio:["ignore","pipe","ignore"]}).trim();}catch{return null;}})();
 const sourceCommit=git??process.env.VERCEL_GIT_COMMIT_SHA;assert.match(sourceCommit??"",/^[a-f0-9]{40}$/);if(git&&process.env.VERCEL_GIT_COMMIT_SHA)assert.equal(git,process.env.VERCEL_GIT_COMMIT_SHA);

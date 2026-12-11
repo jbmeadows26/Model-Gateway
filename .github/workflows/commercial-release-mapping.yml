@@ -307,6 +307,11 @@ jobs:
           assert.equal(hash(fs.readFileSync(noticePath)),expectedNotice,'Tracked publisher notice changed');
           // Preserve raw membership evidence even if a later strict assertion fails.
           fs.writeFileSync('security-license-evidence/vercel-build-output-license.json',JSON.stringify({schema:'eg.vercel-build-output-license.v1',files:all,entries,actualLocalBuildOutputVerified:false,redistributionApproved:false},null,2)+'\n');
+          const neonBundled=JSON.parse(fs.readFileSync('licenses/neon/bundled/inventory.json'));
+          const bundledCandidates=neonBundled.components.filter(p=>p.notice);
+          assert.equal(bundledCandidates.length,19);
+          const bundledNoticeDigests=[...new Set(bundledCandidates.map(p=>p.notice.sha256))];
+          assert.equal(bundledNoticeDigests.length,15);
           const backendByteMatches=[];
           for(const entry of entries){
             const own=funcFiles.filter(f=>f.path.startsWith(entry+'/'));
@@ -321,6 +326,14 @@ jobs:
             const embedded=packaged.subarray(start.length,endAt);
             assert.equal(hash(embedded),expectedNotice,'Embedded Neon license differs from reviewed archive');
             assert.deepEqual(embedded,fs.readFileSync(noticePath),'Publisher notice bytes changed in '+entry);
+            for(const sha of bundledNoticeDigests){
+              const a=Buffer.from('/* BEGIN NEON BUNDLED NOTICE '+sha+'\n');
+              const z=Buffer.from('END NEON BUNDLED NOTICE '+sha+' */\n');
+              const i=packaged.indexOf(a);assert(i>=0,'Missing bundled notice in '+entry+': '+sha);
+              const j=packaged.indexOf(z,i+a.length);assert(j>i);
+              const b=packaged.subarray(i+a.length,j);assert.equal(hash(b),sha);
+              assert.deepEqual(b,fs.readFileSync('licenses/neon/bundled/'+sha+'.txt'));
+            }
             for(const f of own){
               const rel=f.path.slice(entry.length+1);
               if(rel==='.vc-config.json')continue;
@@ -343,6 +356,7 @@ jobs:
           for(const r of inv.records)assert.equal(notices.find(f=>f.path==='third-party-notices/'+r.file)?.sha256,r.sha256);
           assert(inv.records.some(r=>r.owner==='@neondatabase/serverless@1.0.2'&&r.sha256===expectedNotice),'Public Neon notice missing');
           assert.equal(notices.find(f=>f.path==='third-party-notices/'+expectedNotice+'.txt')?.sha256,expectedNotice);
+          for(const p of bundledCandidates){assert(inv.records.some(r=>r.owner===p.name+'@'+p.version+' (Neon bundled candidate)'&&r.sha256===p.notice.sha256));assert.equal(notices.find(f=>f.path==='third-party-notices/'+p.notice.file)?.sha256,p.notice.sha256);}
           // Use identifiers collected from this exact normal builder invocation.
           // Every marketing JS/CSS file must match the private map record or an
           // exact installed Next asset; no inference from a different preview build.
@@ -378,7 +392,7 @@ jobs:
           assert.equal(nativeFiles.length,0,'Unexpected native payload in normal release');
           assert.equal(sharp.length,0,'Sharp/libvips files present');
           console.log(JSON.stringify({normalBrowserAssets:mappedAssets.length,unmapped:browserFindings.unknownAssets.length,flaggedSources:browserFindings.flaggedSources.length,compiledComponents,backendExclusions,sharpNativeFiles:nativeFiles.length}));
-          const report={schema:'eg.vercel-build-output-license.v1',sourceCommit,cliVersion:'58.4.4',settingsBasis:'local settings derived from tracked vercel.json; no credentials, remote settings or deployment',entries,files:all,backendByteMatches,normalBrowserMappingVerified:true,normalBrowserAssets:mappedAssets.length,compiledComponents,neonLicensePackages:entries.length,neonLicenseCarrier:'backend/neon-store.mjs',neonPublicNoticeVerified:true,neonStandaloneFunctionNoticeVerified:false,neonLicenseSha256:expectedNotice,observations,nativeFiles,sharp,noticeReferences:inv.records.length,actualLocalBuildOutputVerified:true,deployedPackageVerified:false,independentApproval:false,redistributionApproved:false};
+          const report={schema:'eg.vercel-build-output-license.v1',sourceCommit,cliVersion:'58.4.4',settingsBasis:'local settings derived from tracked vercel.json; no credentials, remote settings or deployment',entries,files:all,backendByteMatches,normalBrowserMappingVerified:true,normalBrowserAssets:mappedAssets.length,compiledComponents,neonBundledCandidateNoticesVerified:bundledCandidates.length,neonBundledUniqueNoticesVerified:bundledNoticeDigests.length,neonBundledMissing:neonBundled.components.filter(p=>!p.notice).map(p=>p.name),neonLicensePackages:entries.length,neonLicenseCarrier:'backend/neon-store.mjs',neonPublicNoticeVerified:true,neonStandaloneFunctionNoticeVerified:false,neonLicenseSha256:expectedNotice,observations,nativeFiles,sharp,noticeReferences:inv.records.length,actualLocalBuildOutputVerified:true,deployedPackageVerified:false,independentApproval:false,redistributionApproved:false};
           fs.writeFileSync('security-license-evidence/vercel-build-output-license.json',JSON.stringify(report,null,2)+'\n');
           console.log(JSON.stringify({entries,files:all.length,nativeFiles,sharp,observations,noticeReferences:inv.records.length,redistributionApproved:false}));
           JS

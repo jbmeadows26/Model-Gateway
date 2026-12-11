@@ -224,6 +224,27 @@ try{
      const sha=hash(b),file=sha+'.txt';await writeFile(join(out,file),b);
      row.notices.push({member,sha256:sha,file,size:b.length});
     }
+    if(!row.notices.length||p.name==='buffer-writer'){
+     // Search only verified archive members, retaining original bytes, rather
+     // than substitute a generic MIT template for an absent copyright notice.
+     row.embeddedCandidates=[];
+     const textMembers=members.filter(m=>/^package\/(?:.*\/)?[^/]+\.(?:md|txt|js|cjs|mjs|json)$/i.test(m)&&!m.includes('/node_modules/')).slice(0,120);
+     for(const member of textMembers){
+      if(members.filter(m=>m===member).length!==1)continue;
+      const b=execFileSync('tar',['-xOzf',archive,member],{maxBuffer:2*1024*1024});
+      const s=b.toString('utf8');
+      if(!/copyright|permission is hereby granted|MIT licen[sc]e|SPDX-License-Identifier/i.test(s))continue;
+      const sha=hash(b),file=sha+'.candidate.txt';await writeFile(join(out,file),b);
+      row.embeddedCandidates.push({member,sha256:sha,file,fullMitText:/permission is hereby granted, free of charge/i.test(s)&&/copyright/i.test(s)&&/the software is provided/i.test(s)});
+     }
+     // Registry source revision, if supplied and integrity-linked, is recorded
+     // for manual verification. Never infer a revision from a moving branch.
+     try{
+      const m=await (await fetchEvidence('https://registry.npmjs.org/'+encodeURIComponent(p.name)+'/'+p.version,{attempts:2})).json();
+      assert.equal(m.name,p.name);assert.equal(m.version,p.version);assert.equal(m.dist.integrity,p.integrity);
+      row.sourceMetadata={repository:m.repository??null,gitHead:/^[a-f0-9]{40}$/.test(m.gitHead??'')?m.gitHead:null};
+     }catch(error){row.sourceMetadataError=String(error);}
+    }
     row.archiveVerified=true;
    }catch(error){row.error=String(error);}
    return row;
