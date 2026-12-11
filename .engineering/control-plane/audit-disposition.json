@@ -17,7 +17,31 @@
       "revision": "cccc664ea93091c52eeb7867ad4e5466357e14f3",
       "role": "independent-python-patch-review",
       "status": "rejected",
-      "reason": "False rejection of known correct positive control"
+      "reason": "False rejection of known correct positive control",
+      "followUp": {
+        "role": "independent-engineering-code-review",
+        "status": "rejected",
+        "run": 48834563179,
+        "job": 150157685319,
+        "head": "caaa95486b80c35d55dd6a1c0d010ceba3bd45de",
+        "passed": 18,
+        "total": 23,
+        "falseAccepts": [
+          "review-actual-rejected-coder",
+          "review-js-wrong-boundary"
+        ],
+        "falseRejects": [
+          "eg94-original-positive",
+          "eg94-real-repair",
+          "eg94-key-membership-valid"
+        ],
+        "installationVerified": true,
+        "offlineVerifiedBytes": 2340870772,
+        "outboundRequests": 0,
+        "automaticRetry": false,
+        "modelPromotion": false,
+        "scope": "engineering reviewer only; does not invalidate separate limited portfolio conformance"
+      }
     }
   ],
   "routineRetry": false,
