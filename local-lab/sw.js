@@ -14,6 +14,22 @@ self.addEventListener("fetch",event=>{
  const req=event.request,u=new URL(req.url);
  if(req.method!=="GET"||u.origin!==scope.origin||!u.pathname.startsWith(scope.pathname))return;
  const relative=u.pathname.slice(scope.pathname.length);
+ // Executable runtime files must be returned from the same verified bytes,
+ // never an unchecked cache response or a network fallback.
+ if(relative.startsWith("vendor/")&&/\.(?:m?js|wasm)$/i.test(relative)){
+  event.respondWith((async()=>{
+   try{
+    if(u.search)throw Error("Unexpected executable URL");
+    const c=await caches.open(shell),mres=await c.match(url("manifest.json"));
+    if(!mres?.ok)throw Error("Runtime manifest missing");
+    const m=await mres.json();
+    globalThis.egRuntimeIntegrity.validate(m);
+    if(!Object.hasOwn(m.runtimeHashes,relative))throw Error("Unapproved executable");
+    const bytes=await globalThis.egRuntimeIntegrity.bytes(await c.match(url(relative)),m.runtimeHashes[relative],relative);
+    return new Response(bytes,{headers:{"Content-Type":relative.endsWith(".wasm")?"application/wasm":"text/javascript","X-Content-Type-Options":"nosniff"}});
+   }catch{return new Response("Runtime executable integrity failed",{status:422});}
+  })());return;
+ }
  if(relative.startsWith("models/")){
   event.respondWith((async()=>{
    try{

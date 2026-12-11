@@ -1,7 +1,9 @@
 import './runtime-integrity.js';
 import {verifiedArtifact,modelArtifactFor} from './security-integrity.mjs';
 let modelIntegrityFailure=null;
-import {env,pipeline} from "./vendor/transformers.min.js";
+let env,pipeline;
+async function configureRuntime(){
+({env,pipeline}=await import("./vendor/transformers.min.js"));
 env.allowRemoteModels=false;
 env.allowLocalModels=true;
 env.localModelPath=new URL("./models/",import.meta.url).href;
@@ -27,6 +29,8 @@ env.customCache={
  },
  async put(){throw Error("Runtime cannot modify verified model cache.");}
 };
+ env.backends.onnx.wasm.numThreads=1;
+}
 // Preload the exact same-origin ONNX module before offline execution.
 // WASM bytes are read directly from the installed shell cache.
 const runtimeModule=new URL("./vendor/ort-wasm-simd-threaded.jsep.mjs",import.meta.url).href;
@@ -36,6 +40,7 @@ const runtimeReady=(async()=>{
  if(!response)throw Error("Runtime integrity manifest missing.");
  const manifest=await response.json();
  await globalThis.egRuntimeIntegrity.check(cache,new URL("./",import.meta.url),manifest);
+ await configureRuntime();
  await import(runtimeModule);
  return manifest;
 })().then(manifest=>({manifest}),error=>({error}));
@@ -50,15 +55,15 @@ async function prepareRuntime(){
  env.backends.onnx.wasm.wasmBinary=await globalThis.egRuntimeIntegrity.bytes(response,verified.manifest.runtimeHashes["vendor/ort-wasm-simd-threaded.jsep.wasm"],"vendor/ort-wasm-simd-threaded.jsep.wasm");
  runtimeAssets=true;
 }
-env.backends.onnx.wasm.numThreads=1;
 let running=false;
 self.onmessage=async({data})=>{
  if(running)return;running=true;modelIntegrityFailure=null;
  let pipe;
  try{
-  if(env.version!=="3.8.1"||typeof data?.prompt!=="string"||!data.prompt.trim()||data.prompt.length>2000)throw Error("Unsupported runtime or prompt.");
+  if(typeof data?.prompt!=="string"||!data.prompt.trim()||data.prompt.length>2000)throw Error("Unsupported runtime or prompt.");
   self.postMessage({type:"progress",message:"Initializing private CPU/WASM model…"});
   await prepareRuntime();
+  if(env.version!=="3.8.1")throw Error("Unsupported runtime.");
   pipe=await pipeline("text-generation","HuggingFaceTB/SmolLM2-135M-Instruct",{device:"wasm",dtype:"q8",local_files_only:true});
   if(modelIntegrityFailure)throw Error(modelIntegrityFailure);
   self.postMessage({type:"progress",message:"Generating locally…"});
