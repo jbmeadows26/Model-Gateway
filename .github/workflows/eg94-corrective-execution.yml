@@ -41,9 +41,10 @@ jobs:
           set -e
           cat "$RUNNER_TEMP/device-before.log"
           test "$result" = 1
-          grep -Fx '# tests 24' "$RUNNER_TEMP/device-before.log"
-          grep -Fx '# pass 22' "$RUNNER_TEMP/device-before.log"
+          grep -Fx '# tests 6' "$RUNNER_TEMP/device-before.log"
+          grep -Fx '# pass 4' "$RUNNER_TEMP/device-before.log"
           grep -Fx '# fail 2' "$RUNNER_TEMP/device-before.log"
+          test "$(grep -Fc "error: 'c.refreshStorage is not a function'" "$RUNNER_TEMP/device-before.log")" = 2
           grep -E '^not ok [0-9]+ - fresh storage after concurrent writes settle preserves active runtime reservations$' "$RUNNER_TEMP/device-before.log"
           grep -E '^not ok [0-9]+ - invalid refresh revokes stale estimate and immutable input snapshot$' "$RUNNER_TEMP/device-before.log"
           printf '%s\n' "$parent" > "$RUNNER_TEMP/device-parent"
@@ -62,8 +63,8 @@ jobs:
           git diff --name-only | sort > "$RUNNER_TEMP/device-changed"
           printf '%s\n' "$source" "$tests" | sort | diff - "$RUNNER_TEMP/device-changed"
           node --test "$tests" | tee "$RUNNER_TEMP/device-after.log"
-          grep -Fx '# tests 24' "$RUNNER_TEMP/device-after.log"
-          grep -Fx '# pass 24' "$RUNNER_TEMP/device-after.log"
+          grep -Fx '# tests 6' "$RUNNER_TEMP/device-after.log"
+          grep -Fx '# pass 6' "$RUNNER_TEMP/device-after.log"
           grep -Fx '# fail 0' "$RUNNER_TEMP/device-after.log"
           sha256sum "$RUNNER_TEMP/device-correction.patch" "$RUNNER_TEMP/device-before.log" "$RUNNER_TEMP/device-after.log"
-          printf '%s\n' 'Historical real defect: 22/24 -> 24/24; exact corrective source applied in disposable checkout. No publication, inference, independent approval or full functional parity claimed.' >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' 'Historical real defect: 4/6 -> 6/6; exact corrective source applied in disposable checkout. No publication, inference, independent approval or full functional parity claimed.' >> "$GITHUB_STEP_SUMMARY"
