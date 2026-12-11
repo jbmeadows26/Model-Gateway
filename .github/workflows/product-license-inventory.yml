@@ -1,7 +1,7 @@
 name: Product transitive license inventory
 on:
   pull_request:
-    paths: ['scripts/collect-product-license-inventory.mjs','.github/workflows/product-license-inventory.yml','scripts/resolve-product-license-gaps.mjs','scripts/package-product-notices.mjs','scripts/audit-distributed-notices.mjs','scripts/audit-product-license-scope.mjs','package-lock.json','marketing/package-lock.json']
+    paths: ['scripts/collect-product-license-inventory.mjs','.github/workflows/product-license-inventory.yml','scripts/resolve-product-license-gaps.mjs','scripts/package-product-notices.mjs','scripts/audit-distributed-notices.mjs','scripts/audit-product-license-scope.mjs','scripts/build-vercel-public.mjs','licenses/next-polyfill/**','package-lock.json','marketing/package-lock.json']
 permissions:
   contents: read
 jobs:
@@ -72,6 +72,36 @@ jobs:
           path: |
             security-license-evidence/distribution-inventory.json
             security-license-evidence/license-scope.json
+            vercel-public/third-party-notices/
+          if-no-files-found: error
+          retention-days: 14
+
+  normal-static-distribution:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Build ordinary release static output without deployment or preview activation
+        env:
+          GATEWAY_LOCAL_LAB_PREVIEW: '0'
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: |
+          node scripts/build-vercel-public.mjs
+          node scripts/audit-distributed-notices.mjs --production-static
+          git diff --exit-code -- package-lock.json marketing/package-lock.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: normal-static-distribution-notices
+          path: |
+            security-license-evidence/distribution-inventory.json
             vercel-public/third-party-notices/
           if-no-files-found: error
           retention-days: 14

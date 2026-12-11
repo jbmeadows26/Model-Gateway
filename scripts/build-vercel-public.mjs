@@ -49,6 +49,17 @@ function compare(source, target) {
 compare(workspace, output);
 console.log('Marketing export staged at /; workspace at /workspace, original workspace assets byte-identical.');
 
+// Deliver the reviewed framework notice package in the ordinary static release as well.
+// Local models and their routes remain isolated behind the existing explicit preview flag.
+if (process.env.GATEWAY_LOCAL_LAB_PREVIEW !== '1') {
+  execFileSync(process.execPath, [path.join(root, 'scripts/package-product-notices.mjs')], {cwd:root, env, stdio:'inherit'});
+  const entry=path.join(output,'workspace.html');
+  const text=readFileSync(entry,'utf8');
+  const anchor='<p id="workspace-subtitle"';
+  assert(text.includes(anchor),'Notice link anchor missing');
+  writeFileSync(entry,text.replace(anchor,'<p class="note"><a href="/third-party-notices/index.html">Third-party notices</a></p>'+anchor));
+}
+
 // Explicit opt-in for isolated integration previews only; production remains unchanged.
 if (process.env.GATEWAY_LOCAL_LAB_PREVIEW === '1') {
   execFileSync(process.execPath, [path.join(root, 'scripts/build-local-lab.mjs')], {cwd:root, env, stdio:'inherit'});

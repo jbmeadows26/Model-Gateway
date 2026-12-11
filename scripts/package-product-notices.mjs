@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import {readFile,readdir,lstat,mkdir,writeFile,realpath,mkdtemp,rm} from "node:fs/promises";
+import {readFile,readdir,lstat,mkdir,writeFile,realpath} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import {join,resolve,relative,sep} from "node:path";
 import {execFileSync} from "node:child_process";
-import {tmpdir} from "node:os";
 const root=resolve("marketing"),output=resolve("vercel-public"),dest=join(output,"third-party-notices");
 const hash=b=>createHash("sha256").update(b).digest("hex");
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -37,46 +36,46 @@ await walk(join(root,"node_modules/next/dist/compiled"));
 // Source: Next revision 22ab07987c4de8e903097dd651c3a8ee99816a2a,
 // packages/next-polyfill-nomodule/{package.json,src/index.js}.
 // Its generated chunk matches dist/build/polyfills/polyfill-nomodule.js byte for byte.
-// Obtain the original release notices without installing any dependency.
+// Reuse exact publisher notice bytes verified in artifact 16489144707; no network or installs during notice packaging.
 assert.equal(next,"16.5.1","Review polyfill source and dependency versions when Next changes");
 const polyfillComponents=[
- {name:"core-js",version:"3.38.1",expectedLicenseBlob:"761cc945d028ea066ac01e71c4422b0a152127ee"},
- {name:"object-assign",version:"4.1.1",expectedLicenseBlob:"654d0bfe943437d43242325b1fbcff5f400d84ee"},
- {name:"whatwg-fetch",version:"3.0.0"}
-];
-const scratch=await mkdtemp(join(tmpdir(),"eg-polyfill-notices-"));
-try{
- for(const p of polyfillComponents){
-  const spec=p.name+"@"+p.version;
-  const meta=JSON.parse(execFileSync("npm",["view",spec,"--json","--registry=https://registry.npmjs.org"],{encoding:"utf8",maxBuffer:4*1024*1024,timeout:90000}));
-  assert.equal(meta.name,p.name);assert.equal(meta.version,p.version);
-  assert.match(meta.dist.integrity,/^sha512-[A-Za-z0-9+/=]+$/);
-  assert.equal(new URL(meta.dist.tarball).origin,"https://registry.npmjs.org");
-  const [pack]=JSON.parse(execFileSync("npm",["pack",spec,"--ignore-scripts","--json","--registry=https://registry.npmjs.org","--pack-destination",scratch],{encoding:"utf8",maxBuffer:8*1024*1024,timeout:120000}));
-  assert.equal(pack.name,p.name);assert.equal(pack.version,p.version);
-  assert.equal(pack.integrity,meta.dist.integrity);
-  assert.match(pack.filename,/^[A-Za-z0-9._-]+\.tgz$/);
-  const archive=join(scratch,pack.filename),bytes=await readFile(archive);
-  assert.equal("sha512-"+createHash("sha512").update(bytes).digest("base64"),meta.dist.integrity);
-  const entries=execFileSync("tar",["-tzf",archive],{encoding:"utf8",maxBuffer:8*1024*1024}).trim().split("\n");
-  const candidates=entries.filter(e=>/^package\/(?:licen[sc]e|copying|notice)(?:\.(?:md|txt))?$/i.test(e));
-  assert(candidates.length>0,"Missing publisher notice: "+spec);
-  for(const entry of candidates){
-   assert.equal(entries.filter(e=>e===entry).length,1);
-   const b=execFileSync("tar",["-xOzf",archive,entry],{maxBuffer:2*1024*1024});
-   assert(b.length>100);
-   const t=b.toString("utf8");
-   assert(/copyright/i.test(t)&&/permission is hereby granted/i.test(t),"Review non-MIT notice: "+spec);
-   const blob=createHash("sha1").update("blob "+b.length+"\0").update(b).digest("hex");
-   if(p.expectedLicenseBlob)assert.equal(blob,p.expectedLicenseBlob,"Publisher/source notice mismatch: "+spec);
-   const sha=hash(b),name=sha+".txt";
-   files.set(name,b);records.push({owner:spec+" (Next nomodule polyfill)",source:meta.dist.tarball+"#"+entry,sha256:sha,file:name,size:b.length,publisherArchiveIntegrity:meta.dist.integrity,sourceNoticeBlob:p.expectedLicenseBlob??null,polyfillSourceRevision:"22ab07987c4de8e903097dd651c3a8ee99816a2a"});
+  {
+    "name": "core-js",
+    "version": "3.38.1",
+    "member": "LICENSE",
+    "sha256": "51aff0fa92ac49e01ce6ba0fed992b0a34f8afe15203dd5f38c43f9e88b0167b",
+    "archiveIntegrity": "sha512-OP35aUorbU3Zvlx7pjsFdu1rGNnD4pgw/CWoYzRY3t2EzoVT7shKHY1dlAy3f41cGIO7ZDPQimhGFTlEYkG/Hw==",
+    "sourceBlob": "761cc945d028ea066ac01e71c4422b0a152127ee"
+  },
+  {
+    "name": "object-assign",
+    "version": "4.1.1",
+    "member": "license",
+    "sha256": "6fb9754611c20f6649f68805e8c990e83261f29316e29de9e6cedae607b8634c",
+    "archiveIntegrity": "sha512-rJgTQnkUnH1sFw8yT6VSU3zD3sWmu6sZhIseY8VX+GRu3P6F7Fu+JNDoXfklElbLJSnc3FUQHVe4cU5hj+BcUg==",
+    "sourceBlob": "654d0bfe943437d43242325b1fbcff5f400d84ee"
+  },
+  {
+    "name": "whatwg-fetch",
+    "version": "3.0.0",
+    "member": "LICENSE",
+    "sha256": "05a4adff1d99954f18ed2ef89d47b4567cdba599635ddbe9393a95b9d48b2643",
+    "archiveIntegrity": "sha512-9GSJUgz1D4MfyKU7KRqwOjXCXTqWdFNvEr7eUBYchQiVc744mqK/MzXPNR2WsPkmkOa4ywfg8C2n8h+13Bey1Q==",
+    "sourceBlob": null
   }
- }
-}finally{await rm(scratch,{recursive:true,force:true});}
+];
+for(const p of polyfillComponents){
+ const source=resolve("licenses/next-polyfill",p.name+"-"+p.version+".txt");
+ const b=await readFile(source);assert.equal(hash(b),p.sha256,"Pinned notice mismatch: "+p.name);
+ if(p.sourceBlob)assert.equal(createHash("sha1").update("blob "+b.length+"\0").update(b).digest("hex"),p.sourceBlob);
+ const file=p.sha256+".txt";files.set(file,b);
+ records.push({owner:p.name+"@"+p.version+" (Next nomodule polyfill)",source:"https://registry.npmjs.org/"+p.name+"/-/"+p.name+"-"+p.version+".tgz#package/"+p.member,sha256:p.sha256,file,size:b.length,publisherArchiveIntegrity:p.archiveIntegrity,sourceNoticeBlob:p.sourceBlob,polyfillSourceRevision:"22ab07987c4de8e903097dd651c3a8ee99816a2a",verifiedArtifact:16489144707});
+}
 for(const [name,b] of files)await writeFile(join(dest,name),b,{flag:"wx"});
-const inv={schema:"eg.preview-product-notices.v1",sourceCommit:execFileSync("git",["-c","safe.directory="+process.cwd(),"rev-parse","HEAD"],{encoding:"utf8"}).trim(),records,scope:"candidate client-framework and compiled-component notices; complete distribution mapping pending",redistributionApproved:false,independentReview:false};
+const git=(()=>{try{return execFileSync("git",["-c","safe.directory="+process.cwd(),"rev-parse","HEAD"],{encoding:"utf8",stdio:["ignore","pipe","ignore"]}).trim();}catch{return null;}})();
+const sourceCommit=git??process.env.VERCEL_GIT_COMMIT_SHA;assert.match(sourceCommit??"",/^[a-f0-9]{40}$/);if(git&&process.env.VERCEL_GIT_COMMIT_SHA)assert.equal(git,process.env.VERCEL_GIT_COMMIT_SHA);
+const inv={schema:"eg.preview-product-notices.v1",sourceCommit,records,scope:"candidate client-framework and compiled-component notices; complete distribution mapping pending",redistributionApproved:false,independentReview:false};
 await writeFile(join(dest,"inventory.json"),JSON.stringify(inv,null,2)+"\n");
 const links=records.map(r=>'<li><a href="./'+r.file+'">'+esc(r.owner+" — "+r.source)+'</a></li>').join("");
-await writeFile(join(dest,"index.html"),'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Third-party notices</title><main><h1>Third-party notices</h1><p>Candidate framework and compiled-component notices. Full redistribution review is pending.</p><ul>'+links+'</ul><p><a href="./inventory.json">Notice inventory</a></p><p><a href="/local-lab/notices/index.html">Local model and runtime notices</a></p><p><a href="/workspace">Return to workspace</a></p></main></html>');
+await writeFile(join(dest,"index.html"),'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Third-party notices</title><main><h1>Third-party notices</h1><p>Candidate framework and compiled-component notices. Full redistribution review is pending.</p><ul>'+links+'</ul><p><a href="./inventory.json">Notice inventory</a></p>'+(process.env.GATEWAY_LOCAL_LAB_PREVIEW==="1"?'<p><a href="/local-lab/notices/index.html">Local model and runtime notices</a></p>':"")+'<p><a href="/workspace">Return to workspace</a></p></main></html>');
 console.log("Packaged "+records.length+" candidate framework notice references ("+files.size+" unique files); approval remains false.");
