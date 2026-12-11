@@ -52,6 +52,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PUBLISH_INBOX: 'true'
+          REPOSITORY_INTAKE: 'true'
+          PUBLISH_REPOSITORY_INBOX: 'false'
         run: |
           install -d "$RUNNER_TEMP/eg94-supervisor"
           cp .engineering/control-plane/github_supervisor.py "$RUNNER_TEMP/eg94-supervisor/"

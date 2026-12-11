@@ -5,6 +5,7 @@ import os
 import re
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.parse import urlencode
+from datetime import datetime, timedelta, timezone
 
 REPO="jbmeadows26/Model-Gateway"
 BASE="https://api.github.com/repos/"+REPO
@@ -182,6 +183,72 @@ def verify_completed_event(api,event):
         disposition="nonpassing-terminal-review"
     return dict(pr=track[1],id=run["id"],attempt=run["run_attempt"],head=sha,disposition=disposition,jobs=len(jobs),passed=passed,skipped=skipped)
 
+
+# EG96: repository-wide terminal exception reconciliation. Scheduled overlap
+# is explicit; it cannot prove delivery of attempts outside the query window.
+def repository_failures(api,since):
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z",since):
+        raise ValueError("invalid reconciliation boundary")
+    seen={}
+    for conclusion in sorted(FAILURES):
+        expected=None; count=0
+        for page in range(1,11):
+            response=api.call("GET","/actions/runs",{"status":conclusion,"created":">="+since,"per_page":100,"page":page})
+            rows=response.get("workflow_runs")
+            total=response.get("total_count")
+            if not isinstance(rows,list) or type(total) is not int or total<0 or total>1000 or len(rows)>100:
+                raise ValueError("repository coverage incomplete")
+            if expected is None: expected=total
+            if expected!=total: raise ValueError("repository run inventory changed")
+            count+=len(rows)
+            for r in rows:
+                if r.get("name")=="Engineering GitHub supervisor": continue
+                if any(r.get(k,{}).get("full_name")!=REPO for k in ("repository","head_repository")): continue
+                if r.get("status")!="completed" or r.get("conclusion")!=conclusion:
+                    raise ValueError("terminal inventory mismatch")
+                if not all(type(r.get(k)) is int and r[k]>0 for k in ("id","run_attempt","workflow_id")) or not SHA.fullmatch(r.get("head_sha","")):
+                    raise ValueError("invalid repository run identity")
+                k=(r["id"],r["run_attempt"],r["head_sha"])
+                if k in seen: raise ValueError("duplicate repository run identity")
+                seen[k]=r
+            if len(rows)<100 or count==total: break
+        if count!=expected: raise ValueError("repository pagination incomplete")
+    return list(seen.values())
+
+def repository_receipt(api,r):
+    actual=api.call("GET",f"/actions/runs/{r['id']}/attempts/{r['run_attempt']}")
+    fields=("id","run_attempt","workflow_id","head_sha","head_branch","status","conclusion","event","name")
+    if any(actual.get(k)!=r.get(k) for k in fields) or any(actual.get(k,{}).get("full_name")!=REPO for k in ("repository","head_repository")):
+        raise ValueError("repository attempt mismatch")
+    if actual.get("status")!="completed" or actual.get("conclusion") not in FAILURES:
+        raise ValueError("not a terminal failure")
+    jobs=validated_jobs(api,r["id"],r["run_attempt"],r["head_sha"])
+    branch=r.get("head_branch")
+    track=next((t for t in TRACKS if t[2]==branch),None)
+    issue=track[0] if track else 78 if isinstance(branch,str) and branch in {"repair/bonsai2-general","repair/qwen25-general","repair/qwen35-08b-litert","repair/ministral3-performance"} else 96
+    return dict(issue=issue,id=r["id"],attempt=r["run_attempt"],head=r["head_sha"],conclusion=r["conclusion"],failed_jobs=[j["id"] for j in jobs if j.get("conclusion") in FAILURES])
+
+def repository_intake(api,since,write=False):
+    rows=repository_failures(api,since)
+    known=existing(api)
+    receipts=[];published=0;unverified=[]
+    for r in rows:
+        marker=f"<!-- eg-supervisor:{r['id']}:{r['run_attempt']}:{r['head_sha']} -->"
+        if marker in known: continue
+        try:
+            e=repository_receipt(api,r)
+        except Exception:
+            unverified.append(r["id"]);continue
+        receipts.append(e)
+        if write:
+            jobs=", ".join(str(j) for j in e["failed_jobs"]) or "none recorded"
+            body=f"{marker}\n**Repository CI exception — terminal receipt**\n\n[Source issue #{e['issue']}]({WEB}/issues/{e['issue']}) · [run {e['id']}]({WEB}/actions/runs/{e['id']}) · attempt {e['attempt']} · head `{e['head']}`.\n\nConclusion: {e['conclusion']}. Failed jobs: {jobs}. Historical exact-attempt evidence only; current impact, remediation and owner intervention require source-track review. No automatic retries or acceptance."
+            reply=api.call("POST",INBOX,body=body)
+            if type(reply.get("id")) is not int or reply.get("user",{}).get("login")!="github-actions[bot]" or marker not in reply.get("body",""):
+                raise ValueError("unverified repository publication")
+            known.add(marker);published+=1
+    return dict(inventory=len(rows),new_receipts=receipts,published=published,unverified=unverified)
+
 def main():
     if os.environ.get("GITHUB_REPOSITORY")!=REPO or os.environ.get("GITHUB_EVENT_NAME") not in {"push","schedule","workflow_run","workflow_dispatch"}: raise ValueError("wrong execution scope")
     api=API(os.environ["GH_TOKEN"])
@@ -206,6 +273,13 @@ def main():
         n=publish(api,tracks);print("SUPERVISOR PUBLISHED:",n)
         assert publish(api,tracks)==0,"duplicate publication"
         print("SUPERVISOR DEDUPLICATION PASS")
+    if os.environ.get("REPOSITORY_INTAKE")=="true":
+        since=(datetime.now(timezone.utc)-timedelta(hours=48)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        result=repository_intake(api,since,write=os.environ.get("PUBLISH_REPOSITORY_INBOX")=="true")
+        print("EG96 REPOSITORY INTAKE:",json.dumps(result,sort_keys=True))
+        with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
+            f.write("\n## EG96 repository terminal intake (48-hour created-time overlap)\n\n"+json.dumps(result,sort_keys=True)+"\n")
+        if result["unverified"]: event_error=True
     if unverified or event_error:
         raise RuntimeError("One or more tracks or triggering event could not be verified; successful independent work preserved")
 if __name__=="__main__": main()

@@ -154,3 +154,40 @@ class PublicationAuditTests(unittest.TestCase):
         self.assertIn("outside event allowlist",summary([collect(a,a.track)]))
         a.run["name"]="EG94 isolated control plane"
         self.assertNotIn("outside event allowlist",summary([collect(a,a.track)]))
+
+class RepositoryIntakeTests(unittest.TestCase):
+    def make_api(self):
+        class RepoAPI(FakeAPI):
+            def __init__(self):
+                super().__init__()
+                self.run.update(name="Corrective run",head_branch="repair/qwen25-general",event="push")
+            def call(self,method,path,query=None,body=None):
+                if path=="/actions/runs":
+                    rows=[self.run] if query["status"]=="failure" and query["page"]==1 else []
+                    return {"total_count":1 if query["status"]=="failure" else 0,"workflow_runs":rows}
+                if path=="/actions/runs/123/attempts/1": return self.run
+                return super().call(method,path,query,body)
+        return RepoAPI()
+    def test_repository_repair_receipt_and_dedup(self):
+        from github_supervisor import repository_intake
+        a=self.make_api();since="2026-12-09T00:00:00Z"
+        result=repository_intake(a,since)
+        self.assertEqual(result["new_receipts"][0]["issue"],78)
+        self.assertEqual(result["new_receipts"][0]["failed_jobs"],[321])
+        self.assertEqual(a.comments,[])
+        self.assertEqual(repository_intake(a,since,write=True)["published"],1)
+        self.assertEqual(repository_intake(a,since,write=True)["published"],0)
+    def test_foreign_head_excluded(self):
+        from github_supervisor import repository_intake
+        a=self.make_api();a.run["head_repository"]={"full_name":"other/repo"}
+        self.assertEqual(repository_intake(a,"2026-12-09T00:00:00Z")["inventory"],0)
+    def test_unverified_jobs_not_published(self):
+        from github_supervisor import repository_intake
+        a=self.make_api();a.jobs=[]
+        result=repository_intake(a,"2026-12-09T00:00:00Z",write=True)
+        self.assertEqual(result["unverified"],[123]);self.assertEqual(a.comments,[])
+    def test_pagination_fails_closed(self):
+        from github_supervisor import repository_failures
+        a=self.make_api()
+        a.call=lambda *args,**kwargs: {"total_count":1001,"workflow_runs":[]}
+        with self.assertRaises(ValueError): repository_failures(a,"2026-12-09T00:00:00Z")
