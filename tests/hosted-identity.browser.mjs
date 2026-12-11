@@ -1,14 +1,17 @@
-import {chromium,webkit} from "playwright";
+import {chromium,webkit,firefox} from "playwright";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 const origins=["https://elephantgateway.com","https://model-gateway-two.vercel.app"];
 const model="native::openai::fixture-model";
-for(const origin of origins)for(const engine of [chromium,webkit]){
+const engines={chromium,webkit,firefox},requested=process.env.GATEWAY_QA_ENGINE;
+if(requested&&!Object.hasOwn(engines,requested))throw Error("Unknown browser engine");
+const profiles=process.env.GATEWAY_EXTENDED_QA==="1"?[{width:768,height:1024},{width:1024,height:768},{width:430,height:932}]:[{width:390,height:844},{width:1280,height:800}];
+for(const origin of origins)for(const engine of requested?[engines[requested]]:[chromium,webkit]){
  const browser=await engine.launch();
  try{
-  for(const viewport of [{width:390,height:844},{width:1280,height:800}]){
+  for(const viewport of profiles){
    console.log("Hosted identity browser QA:",origin,engine.name(),viewport.width,viewport.height);
-   const page=await browser.newPage({viewport});let signed=false,loginCount=0,inferences=0,mediaEnabled=false,mediaCalls=0,unexpected=[],saved=null,savedDispatches=0;const errors=[];
+   const page=await browser.newPage({viewport,...(process.env.GATEWAY_EXTENDED_QA==="1"&&engine!==firefox?{hasTouch:true}:{})});let signed=false,loginCount=0,inferences=0,mediaEnabled=false,mediaCalls=0,unexpected=[],saved=null,savedDispatches=0;const errors=[];
    await page.addInitScript(()=>{globalThis.__qaLocalAvailable=false;Object.defineProperty(globalThis,"LanguageModel",{configurable:true,value:{availability:async()=>globalThis.__qaLocalAvailable?"available":"unavailable",create:async()=>{if(!globalThis.__qaLocalAvailable)throw Error("Local model not available");return {prompt:async p=>"Local fixture: "+p,destroy(){}};}}});});
    page.on("pageerror",e=>errors.push(e.message));
    await page.route("**/*",async r=>{
@@ -87,7 +90,7 @@ for(const origin of origins)for(const engine of [chromium,webkit]){
    await page.locator("#attachment-model option[value=\"native::gemini::media-fixture\"]").waitFor({state:"attached"});
    await page.locator("#attachment-model").selectOption("native::gemini::media-fixture");await page.locator("#specialist-prompt").fill("Describe the image");await page.locator("#attachment-file").setInputFiles({name:"fixture.png",mimeType:"image/png",buffer:Buffer.from("iVBORw0KGgo=","base64")});await page.locator("#attachment-consent").check();await page.locator("#attachment-run").click();await page.getByText("Media fixture answer",{exact:true}).first().waitFor();assert.equal(mediaCalls,1);
    await page.getByRole("button",{name:"Sign out of Elephant Gateway",exact:true}).click();await login.waitFor();
-   await page.locator("#pick-models").click();await page.locator('#models [data-model="registry::hf-hub::fixture/vision"]').waitFor();assert.equal(await page.locator("#models input").count(),0);await page.locator("#done-models").click();
+   await page.locator("#pick-models").click();await page.locator("#model-picker").waitFor({state:"visible"});assert.equal(await page.locator('#models [data-model^="registry::"]').count(),0,"Discovery-only models must remain hidden after sign-out");assert.equal(await page.locator("#models input").count(),0);assert.equal(await page.locator("#models .catalog-model").count(),0);await page.locator("#done-models").click();
    await page.evaluate(()=>{globalThis.__qaLocalAvailable=true;});await page.locator("#providers-open").click();if(!(await page.locator("#provider-picker details").getAttribute("open"))&&!(await page.locator("#provider-picker details").evaluate(el=>el.open)))await page.getByText("Specialist tools",{exact:true}).click();await page.locator("#specialist-prompt").fill("private task");await page.locator("#local-run").click();await page.getByText("Local fixture: private task",{exact:true}).first().waitFor();assert.equal(inferences,2);assert.equal(mediaCalls,1);
    assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
    await page.close();

@@ -57,3 +57,10 @@ test("only exact-route, complete, unexpired operator-reviewed probes enter nativ
  assert.equal(read({...c,benchmark}).scores.data,.8);
  for(const b of [{...benchmark,model:"different"},{...benchmark,expires:now},{...benchmark,source:"fixture"},{...benchmark,roles:{data:{total:5,answered:4,correct:4}}}])assert.deepEqual(read({...c,benchmark:b}).scores,{});
 });
+
+test("browser download progress is bounded and aborted sessions cannot publish an answer",async()=>{
+ const progress=[],controller=new AbortController();let destroyed=0,prompted=0;
+ const api={availability:async()=>"downloadable",create:async options=>{assert.equal(options.signal,controller.signal);options.monitor({addEventListener:(name,fn)=>{assert.equal(name,"downloadprogress");for(const loaded of [-1,0,.5,1,2,NaN])fn({loaded});}});return {prompt:async()=>{prompted++;controller.abort();return "must not publish";},destroy:()=>destroyed++};}};
+ await assert.rejects(runLocalPrompt("task",{api,allowDownload:true,signal:controller.signal,onProgress:x=>progress.push(x)}),{name:"AbortError"});assert.deepEqual(progress,[0,.5,1]);assert.equal(prompted,1);assert.equal(destroyed,1);
+ await assert.rejects(runLocalPrompt("task",{api,allowDownload:true,signal:controller.signal}),{name:"AbortError"});assert.equal(prompted,1);
+});

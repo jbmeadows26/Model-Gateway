@@ -1,0 +1,30 @@
+name: EG23 EG11 receipt and authorization acceptance
+on:
+  push:
+    branches: ['feat/testing-visual-gate-local-access']
+    paths: ['backend/direct-execution.mjs','backend/direct-service.mjs','tests/direct-execution.test.mjs','governance/auth-acceptance.json','scripts/validate-acceptance.mjs','tests/acceptance.test.mjs','.github/workflows/eg23-eg11-acceptance.yml']
+permissions:
+  contents: read
+jobs:
+  receipts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/direct-execution.test.mjs tests/hosted-workflow.test.mjs tests/workflow-checkpoint.test.mjs
+  authorization:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node scripts/validate-acceptance.mjs && node --test tests/acceptance.test.mjs tests/launch-readiness.test.mjs

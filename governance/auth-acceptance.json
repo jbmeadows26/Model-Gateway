@@ -15,63 +15,90 @@
       "status": "blocked",
       "blocker": "Competitive reference only. Runtime catalog, authorization and inference paths retired; deployment of the retired static workspace and current hosted release must be verified. No reactivation without written commercial permission and separate owner approval.",
       "source": "https://openrouter.ai/docs/guides/overview/auth/oauth",
-      "evidence": []
+      "evidence": [],
+      "authorizationMode": "retired",
+      "liveInferenceVerified": false,
+      "additionalSpendVerified": false
     },
     {
       "id": "gemini",
       "status": "blocked",
       "blocker": "Registered Google Cloud OAuth web client, consent, Generative Language API, verified non-billable quota project and live inference required.",
       "source": "https://ai.google.dev/gemini-api/docs/oauth",
-      "evidence": []
+      "evidence": [],
+      "authorizationMode": "official-oauth-pending",
+      "liveInferenceVerified": false,
+      "additionalSpendVerified": false
     },
     {
       "id": "copilot",
       "status": "blocked",
       "blocker": "Registered GitHub OAuth application, authorized SDK backend, verified quota and disabled overage required.",
       "source": "https://docs.github.com/en/copilot/how-tos/copilot-sdk/setup/github-oauth",
-      "evidence": []
+      "evidence": [],
+      "authorizationMode": "official-oauth-pending",
+      "liveInferenceVerified": false,
+      "additionalSpendVerified": false
     },
     {
       "id": "chatgpt",
       "status": "partial",
       "blocker": "Desktop loopback implemented; approved hosted web authorization, cost enforcement and live mobile verification remain.",
       "source": "https://developers.openai.com/siwc/token-sharing-open-source/sign-in",
-      "evidence": []
+      "evidence": [],
+      "authorizationMode": "desktop-only-pending-hosted",
+      "liveInferenceVerified": false,
+      "additionalSpendVerified": false
     },
     {
       "id": "claude",
       "status": "blocked",
       "blocker": "Official delegated inference permission and non-billable eligibility not established.",
       "source": "https://docs.anthropic.com/",
-      "evidence": []
+      "evidence": [],
+      "authorizationMode": "delegated-unverified",
+      "liveInferenceVerified": false,
+      "additionalSpendVerified": false
     },
     {
       "id": "deepseek",
       "status": "blocked",
       "blocker": "Documented direct API uses keys; delegated inference authorization not established.",
       "source": "https://api-docs.deepseek.com/",
-      "evidence": []
+      "evidence": [],
+      "authorizationMode": "api-key-only",
+      "liveInferenceVerified": false,
+      "additionalSpendVerified": false
     },
     {
       "id": "grok",
       "status": "blocked",
       "blocker": "Documented direct API uses keys; delegated subscription inference and no-overage policy not established.",
       "source": "https://docs.x.ai/",
-      "evidence": []
+      "evidence": [],
+      "authorizationMode": "api-key-only",
+      "liveInferenceVerified": false,
+      "additionalSpendVerified": false
     },
     {
       "id": "groq",
       "status": "blocked",
       "blocker": "Documented direct API uses keys; supported delegated inference and billing enforcement not established.",
       "source": "https://console.groq.com/docs/quickstart",
-      "evidence": []
+      "evidence": [],
+      "authorizationMode": "api-key-only",
+      "liveInferenceVerified": false,
+      "additionalSpendVerified": false
     },
     {
       "id": "aihubmix",
       "status": "blocked",
       "blocker": "Supported delegated authorization and non-billable eligibility not established.",
       "source": "https://aihubmix.com/developers",
-      "evidence": []
+      "evidence": [],
+      "authorizationMode": "delegated-unverified",
+      "liveInferenceVerified": false,
+      "additionalSpendVerified": false
     }
   ],
   "releaseGates": {

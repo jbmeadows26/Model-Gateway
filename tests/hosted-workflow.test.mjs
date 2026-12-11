@@ -91,7 +91,9 @@ test("stale running intent is displayed as uncertain without a retry",async()=>{
 test("independent two-provider vertical slice persists separate receipts across resume without duplicate dispatch",async()=>{
  const f=fixture(),other="review-model",second="native::openai::"+other;
  const approvals=JSON.parse(f.ctx.env.GATEWAY_NATIVE_TEXT_APPROVALS);
- approvals.push({...approvals[0],provider:"openai",model:other});f.ctx.env.GATEWAY_NATIVE_TEXT_APPROVALS=JSON.stringify(approvals);f.ctx.env.GATEWAY_NATIVE_OPENAI_API_KEY=key;
+ const evidence=(provider,model,lineage)=>({schema:"gateway.reviewed-independence.v1",provider,model,lineage,failureDomain:provider,evidenceRef:"fixture/independence",reviewedAt:f.ctx.clock()-1000,expires:f.ctx.clock()+3600000});
+ approvals[0].independence=evidence("cerebras",model,"fixture-a");
+ approvals.push({...approvals[0],provider:"openai",model:other,independence:evidence("openai",other,"fixture-b")});f.ctx.env.GATEWAY_NATIVE_TEXT_APPROVALS=JSON.stringify(approvals);f.ctx.env.GATEWAY_NATIVE_OPENAI_API_KEY=key;
  f.raw.workflow.steps[1].model=second;f.raw.workflow.independentReview=true;
  const original=f.ctx.fetcher;let reviews=0;
  f.ctx.fetcher=async(url,opts)=>{
@@ -150,4 +152,41 @@ test("retry requires remaining workflow attempt budget",async()=>{
  f.ctx.fetcher=async()=>Response.json({data:[]});
  const end=await f.run("advance",approve(first));assert.equal(end.dispatchAttempts,2);assert.equal(end.retryStage,null);
  await assert.rejects(f.run("retry",approve(end,"s2")),/workflow_retry_not_safe/);
+});
+
+test("distinct providers without reviewed lineage fail before reviewer dispatch",async()=>{
+ const f=fixture(),other="review-model",approvals=JSON.parse(f.ctx.env.GATEWAY_NATIVE_TEXT_APPROVALS);
+ approvals.push({...approvals[0],provider:"openai",model:other});f.ctx.env.GATEWAY_NATIVE_TEXT_APPROVALS=JSON.stringify(approvals);f.ctx.env.GATEWAY_NATIVE_OPENAI_API_KEY=key;
+ f.raw.workflow.steps[1].model="native::openai::"+other;f.raw.workflow.independentReview=true;
+ const start=await f.run("start",f.raw),first=await f.run("advance",approve(start)),end=await f.run("advance",approve(first));
+ assert.equal(end.stages[1].status,"blocked-review-policy");assert.equal(f.calls(),2);
+});
+
+test("review identity must remain valid and unchanged at actual provider dispatch",async()=>{
+ for(const mode of ["expired-review","expired-ancestor","changed","revoked"]){
+  const f=fixture(),other="review-model",approvals=JSON.parse(f.ctx.env.GATEWAY_NATIVE_TEXT_APPROVALS);
+  const proof=(provider,model,lineage,ttl)=>({schema:"gateway.reviewed-independence.v1",provider,model,lineage,failureDomain:provider,evidenceRef:"fixture/independence",reviewedAt:f.ctx.clock()-1000,expires:f.ctx.clock()+ttl});
+  approvals[0].independence=proof("cerebras",model,"fixture-a",mode==="expired-ancestor"?100:3600000);
+  approvals.push({...approvals[0],provider:"openai",model:other,independence:proof("openai",other,"fixture-b",mode==="expired-review"?100:3600000)});
+  f.ctx.env.GATEWAY_NATIVE_TEXT_APPROVALS=JSON.stringify(approvals);
+  f.ctx.env.GATEWAY_NATIVE_OPENAI_API_KEY=key;
+  f.raw.workflow.steps[1].model="native::openai::"+other;f.raw.workflow.independentReview=true;
+  const original=f.ctx.fetcher;let reviewGets=0,reviewPosts=0;
+  f.ctx.fetcher=async(url,options)=>{
+   if(new URL(url).hostname!=="api.openai.com")return original(url,options);
+   if(options.method==="GET"){
+    reviewGets++;
+    if(mode.startsWith("expired"))f.advanceTime(101);
+    if(mode==="changed"){approvals[1].independence.evidenceRef="fixture/replaced";f.ctx.env.GATEWAY_NATIVE_TEXT_APPROVALS=JSON.stringify(approvals);}
+    if(mode==="revoked")f.ctx.env.GATEWAY_NATIVE_TEXT_APPROVALS=JSON.stringify(approvals.slice(0,1));
+    return Response.json({data:[{id:other}]});
+   }
+   reviewPosts++;throw Error("Review must not dispatch");
+  };
+  const start=await f.run("start",f.raw),first=await f.run("advance",approve(start)),end=await f.run("advance",approve(first));
+  assert.equal(reviewGets,1,mode);assert.equal(reviewPosts,0,mode);
+  assert.equal(end.status,"blocked",mode);assert.equal(end.stages[1].status,"blocked-review-policy",mode);
+  assert.equal(end.stages[1].failureCode,"review_independence_changed",mode);
+  assert.equal(end.retryStage,null,mode);assert.equal(end.stages[1].receipt,undefined,mode);
+ }
 });

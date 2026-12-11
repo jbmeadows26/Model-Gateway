@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile,stat,mkdir,writeFile} from 'node:fs/promises';
 import {resolve,extname,sep} from 'node:path';
-import {chromium,webkit} from 'playwright';
+import {chromium,webkit,firefox} from 'playwright';
 
 const root=resolve('../vercel-public');
 const routing=JSON.parse(await readFile('../vercel.json','utf8'));
@@ -110,13 +110,17 @@ async function workspace(page,width,name){
  await page.screenshot({path:'test-results/'+name+'-workflow.png',animations:'disabled',timeout:10000});
 }
 try{
- for(const [engineName,engine] of [['chromium',chromium],['webkit',webkit]]){
+ const engines={chromium,webkit,firefox},requested=process.env.GATEWAY_QA_ENGINE;
+ if(requested&&!Object.hasOwn(engines,requested))throw Error("Unknown browser engine");
+ const selected=requested?[[requested,engines[requested]]]:[['chromium',chromium],['webkit',webkit]];
+ const profiles=process.env.GATEWAY_EXTENDED_QA==='1'?[768,1024,1920]:[320,390,1280,1672];
+ for(const [engineName,engine] of selected){
    console.log('Launching '+engineName);
    const browser=await engine.launch({timeout:10000});
    try{
-     for(const width of [320,390,1280,1672]){
+     for(const width of profiles){
        const name=engineName+'-'+width;
-       const context=await browser.newContext({viewport:{width,height:width===1672?941:width===1280?900:844},isMobile:width<720,hasTouch:width<720});
+       const context=await browser.newContext({viewport:{width,height:width===1672?941:width===1280?900:width===768?1024:width===1024?768:width===1920?1080:844},...(engineName==='firefox'?{}:{isMobile:width<720,hasTouch:width<=1024})});
        await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort('blockedbyclient'));
        const page=await context.newPage();page.setDefaultTimeout(7000);page.setDefaultNavigationTimeout(10000);
        try{
@@ -131,5 +135,5 @@ try{
    }finally{await browser.close();}
  }
 }finally{server.closeAllConnections();await new Promise(ok=>server.close(ok));}
-assert.equal(results.length,16,'Every browser/viewport/suite combination must run');
+assert.equal(results.length,(process.env.GATEWAY_QA_ENGINE?1:2)*(process.env.GATEWAY_EXTENDED_QA==='1'?3:4)*2,'Every browser/viewport/suite combination must run');
 assert.equal(failed,false,'Browser checks failed; see results.json');

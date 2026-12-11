@@ -1,0 +1,413 @@
+name: Commercial release source and bundle qualification
+on:
+  pull_request:
+    paths: ['scripts/collect-private-bundle-mapping.mjs','scripts/verify-release-license-sources.mjs','scripts/collect-neon-bundled-notices.mjs','scripts/package-product-notices.mjs','licenses/**','marketing/next.config.mjs','scripts/build-vercel-public.mjs','.github/workflows/commercial-release-mapping.yml']
+permissions:
+  contents: read
+jobs:
+  source-notices:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [backend, marketing]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Verify release-matched source against locked installation
+        env:
+          PROJECT: ${{ matrix.project }}
+        run: |
+          set -eu
+          if [ "$PROJECT" = marketing ]; then (cd marketing && npm ci --ignore-scripts --no-audit --no-fund); else npm ci --ignore-scripts --no-audit --no-fund; fi
+          node scripts/verify-release-license-sources.mjs "$PROJECT"
+      - name: Collect pinned Neon prebundled upstream notice candidates
+        if: matrix.project == 'backend'
+        run: node scripts/collect-neon-bundled-notices.mjs
+      - name: Verify bundled wasm-util against exact standalone publisher archive
+        if: matrix.project == 'marketing'
+        run: |
+          set -eu
+          export EG_PACK_DIR="$(mktemp -d)"
+          npm pack @tybys/wasm-util@0.10.3 --ignore-scripts --json --pack-destination "$EG_PACK_DIR" > "$EG_PACK_DIR/pack.json"
+          python3 - <<'PY'
+          import os, pathlib, json, tarfile, hashlib, base64
+          from pathlib import Path
+          tmp=Path(os.environ['EG_PACK_DIR'])
+          pack=json.loads((tmp/'pack.json').read_text())[0]
+          assert pack['name']=='@tybys/wasm-util' and pack['version']=='0.10.3'
+          archive=tmp/Path(pack['filename']).name
+          assert 'sha512-'+base64.b64encode(hashlib.sha512(archive.read_bytes()).digest()).decode()==pack['integrity']
+          lock=json.loads(Path('marketing/package-lock.json').read_text())
+          child='node_modules/@tailwindcss/oxide-wasm32-wasi/node_modules/@tybys/wasm-util'
+          assert lock['packages'][child]['version']=='0.10.3' and lock['packages'][child]['inBundle']
+          root=Path('marketing')/child
+          local=json.loads((root/'package.json').read_text())
+          assert local['name']==pack['name'] and local['version']==pack['version']
+          out=Path('security-license-evidence/release-source')
+          out.mkdir(parents=True,exist_ok=True)
+          with tarfile.open(archive,'r:gz') as t:
+              entries={}
+              for m in t.getmembers():
+                  if not m.isfile(): continue
+                  p=pathlib.PurePosixPath(m.name)
+                  assert p.parts[0]=='package' and '..' not in p.parts and not p.is_absolute()
+                  key='/'.join(p.parts[1:])
+                  assert key not in entries and m.size<=16*1024*1024
+                  entries[key]=t.extractfile(m).read()
+              compared=[]; mismatches=[]
+              for p in sorted(root.rglob('*')):
+                  if p.is_symlink(): raise AssertionError('Unexpected bundled symlink')
+                  if not p.is_file(): continue
+                  rel=p.relative_to(root).as_posix()
+                  if rel.startswith('node_modules/'): continue
+                  b=p.read_bytes()
+                  row={'path':rel,'sha256':hashlib.sha256(b).hexdigest()}
+                  if entries.get(rel)==b: compared.append(row)
+                  else: mismatches.append(row)
+              notices=[]
+              for p,b in entries.items():
+                  if pathlib.PurePosixPath(p).name.lower() not in ('license','license.md','license.txt','copying'): continue
+                  name='wasm-util-'+hashlib.sha256(b).hexdigest()+'.txt'
+                  (out/name).write_bytes(b)
+                  notices.append({'archivePath':p,'file':name,'sha256':hashlib.sha256(b).hexdigest()})
+              payload=[x for x in compared if x['path']!='package.json' and x['path'].endswith(('.js','.mjs','.cjs','.wasm'))]
+              report={'version':'0.10.3','publisherArchiveIntegrity':pack['integrity'],'lockedBundledPath':child,'matchedFiles':compared,'unmatchedFiles':mismatches,'noticeCandidates':notices,'allInstalledPackageFilesMatch':bool(payload) and not mismatches,'redistributionApproved':False}
+              (out/'wasm-util-archive-comparison.json').write_text(json.dumps(report,indent=2)+'\n')
+              print(json.dumps({'matched':len(compared),'unmatched':len(mismatches),'noticeCandidates':len(notices),'executableMatches':len(payload),'redistributionApproved':False}))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-source-${{ matrix.project }}
+          path: security-license-evidence/release-source/
+          if-no-files-found: error
+          retention-days: 14
+  private-mapping:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Build isolated candidate, retain only private source identifiers
+        env:
+          GATEWAY_LOCAL_LAB_PREVIEW: '1'
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: |
+          node scripts/build-vercel-public.mjs
+          node scripts/audit-distributed-notices.mjs
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const m=JSON.parse(fs.readFileSync('security-license-evidence/private-bundle-mapping.json'));
+          const d=JSON.parse(fs.readFileSync('security-license-evidence/distribution-inventory.json'));
+          for(const r of m.records)assert.equal(d.files.find(f=>f.path===r.path)?.sha256,r.sha256,'Emitted chunk mismatch: '+r.path);
+          assert(!d.files.some(f=>f.path.startsWith('_next/')&&f.path.endsWith('.map')));
+          console.log('Verified exact emitted chunk hashes; no marketing source maps distributed; unmapped='+m.unmapped);
+          JS
+      - name: Resolve unmapped marketing assets by exact publisher bytes or generated-data grammar
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import {createHash} from 'node:crypto';
+          import {execFileSync} from 'node:child_process';
+          const hash=b=>createHash('sha256').update(b).digest('hex');
+          const m=JSON.parse(fs.readFileSync('security-license-evidence/private-bundle-mapping.json'));
+          const d=JSON.parse(fs.readFileSync('security-license-evidence/distribution-inventory.json'));
+          const lock=JSON.parse(fs.readFileSync('marketing/package-lock.json'));
+          const vendor='marketing/node_modules/next';
+          assert.equal(JSON.parse(fs.readFileSync(vendor+'/package.json')).version,lock.packages['node_modules/next'].version);
+          assert.equal(lock.packages['node_modules/next'].version,'16.5.1');
+          const unresolved=m.records.filter(r=>!r.mapSha256||!r.sources.length);
+          const files=[];
+          function walk(dir){for(const e of fs.readdirSync(dir,{withFileTypes:true})){const p=path.join(dir,e.name);if(e.isDirectory())walk(p);else if(e.isFile()&&/\.(?:js|mjs|cjs|css)$/.test(p))files.push(p)}}
+          walk(vendor+'/dist');
+          const observations=[];
+          for(const r of unresolved){
+            const b=fs.readFileSync(path.join('vercel-public',r.path));
+            assert.equal(hash(b),r.sha256);
+            assert.equal(d.files.find(f=>f.path===r.path)?.sha256,r.sha256);
+            const matches=files.filter(p=>fs.statSync(p).size===b.length&&fs.readFileSync(p).equals(b)).map(p=>path.relative(vendor,p));
+            const s=b.toString('utf8').trim();
+            const name=path.basename(r.path);
+            let generator=null;
+            // Never evaluate generated JS. Require a known global, valid JSON payload,
+            // and the exact callback suffix; reject every additional executable token.
+            const patterns={
+              '_buildManifest.js':/^self\.__BUILD_MANIFEST\s*=\s*([\s\S]+);\s*self\.__BUILD_MANIFEST_CB\s*&&\s*self\.__BUILD_MANIFEST_CB\(\);?$/,
+              '_clientMiddlewareManifest.js':/^self\.__MIDDLEWARE_MATCHERS\s*=\s*([\s\S]+);\s*self\.__MIDDLEWARE_MATCHERS_CB\s*&&\s*self\.__MIDDLEWARE_MATCHERS_CB\(\);?$/,
+            };
+            if(patterns[name]){
+              const match=s.match(patterns[name]);
+              if(match){try{const value=JSON.parse(match[1]);if(name==='_buildManifest.js'&&value&&typeof value==='object'&&!Array.isArray(value)||name==='_clientMiddlewareManifest.js'&&Array.isArray(value))generator={kind:'strict JSON assignment plus fixed callback',source:'packages/next/src/shared/lib/turbopack/manifest-loader.ts',sourceBlob:'b80791ad71a2a1c854d072ccc17cdaf5fd8efcfb'};}catch{}}
+            }
+            if(name==='_ssgManifest.js'&&/^self\.__SSG_MANIFEST\s*=\s*new Set\(\[\]\);\s*self\.__SSG_MANIFEST_CB\s*&&\s*self\.__SSG_MANIFEST_CB\(\);?$/.test(s))generator={kind:'empty SSG set plus fixed callback',source:'packages/next/src/build/index.ts',sourceBlob:'23d06bf8888bc843c5741ef4d3aae372478817ba'};
+            observations.push({path:r.path,sha256:r.sha256,exactInstalledPublisherMatches:matches,generator,classification:matches.length?'byte-identical installed Next asset':generator?'recognized generated-data grammar':'unresolved'});
+          }
+          const report={schema:'eg.unmapped-marketing-assets.v1',sourceCommit:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),nextVersion:lock.packages['node_modules/next'].version,nextIntegrity:lock.packages['node_modules/next'].integrity,reviewedNextRevision:'22ab07987c4de8e903097dd651c3a8ee99816a2a',observations,nativePublicAssets:d.files.filter(f=>/\.(?:node|so(?:\.\d+)*|dll|dylib|wasm)$/i.test(f.path)),unresolved:observations.filter(r=>r.classification==='unresolved').length,redistributionApproved:false};
+          fs.writeFileSync('security-license-evidence/unmapped-marketing-assets.json',JSON.stringify(report,null,2)+'\n');
+          console.log(JSON.stringify({observations,unresolved:report.unresolved,redistributionApproved:false}));
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: private-bundle-mapping
+          path: |
+            security-license-evidence/private-bundle-mapping.json
+            security-license-evidence/unmapped-marketing-assets.json
+            security-license-evidence/distribution-inventory.json
+          if-no-files-found: error
+          retention-days: 14
+
+  backend-file-trace:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Trace exact backend entrypoints using existing locked Next file tracer
+        run: |
+          set -eu
+          npm ci --ignore-scripts --no-audit --no-fund
+          (cd marketing && npm ci --ignore-scripts --no-audit --no-fund)
+          mkdir -p security-license-evidence
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import {createRequire} from 'node:module';
+          import {createHash} from 'node:crypto';
+          import {execFileSync} from 'node:child_process';
+          const require=createRequire(import.meta.url);
+          const tracer=require('./marketing/node_modules/next/dist/compiled/@vercel/nft');
+          assert.equal(typeof tracer.nodeFileTrace,'function');
+          const lock=JSON.parse(fs.readFileSync('marketing/package-lock.json'));
+          const root=process.cwd();
+          const entries=['api/gateway/[...path].mjs','api/gateway/dispatch.mjs'];
+          const result=[];
+          for(const entry of entries){
+            const t=await tracer.nodeFileTrace([entry],{base:root,processCwd:root,mixedModules:true});
+            const files=[...t.fileList].sort().map(p=>{
+              const real=fs.realpathSync(p);
+              assert(real.startsWith(root+path.sep),'Trace escaped repository');
+              return {path:p,sha256:createHash('sha256').update(fs.readFileSync(real)).digest('hex')};
+            });
+            assert(files.some(f=>f.path===entry));
+            const warnings=[...t.warnings].map(w=>String(w));
+            const names=['@netlify/dev-utils','@netlify/runtime-utils','callsite','decache','@neondatabase/serverless'];
+            result.push({entry,files,warnings,observations:names.map(name=>({name,files:files.filter(f=>('/'+f.path+'/').includes('/node_modules/'+name+'/')).map(f=>f.path)}))});
+          }
+          const report={schema:'eg.backend-file-trace.v1',sourceCommit:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),tracer:'Next bundled @vercel/nft',nextVersion:lock.packages['node_modules/next'].version,nextIntegrity:lock.packages['node_modules/next'].integrity,result,actualVercelFunctionPackageVerified:false,redistributionApproved:false};
+          fs.writeFileSync('security-license-evidence/backend-file-trace.json',JSON.stringify(report,null,2)+'\n');
+          console.log(JSON.stringify(result.map(r=>({entry:r.entry,files:r.files.length,warnings:r.warnings,observations:r.observations}))));
+          JS
+          git diff --exit-code -- package-lock.json marketing/package-lock.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-file-trace
+          path: security-license-evidence/backend-file-trace.json
+          if-no-files-found: error
+          retention-days: 14
+
+  vercel-output-package:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Build Vercel output locally without account credentials or deployment
+        env:
+          GATEWAY_LOCAL_LAB_PREVIEW: '0'
+          NEXT_TELEMETRY_DISABLED: '1'
+          VERCEL_TELEMETRY_DISABLED: '1'
+          CI: '1'
+        run: |
+          set -eu
+          test -z "${VERCEL_TOKEN:-}"
+          test ! -e .vercel/project.json
+          mkdir -p .vercel security-license-evidence
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const c=JSON.parse(fs.readFileSync('vercel.json'));
+          fs.writeFileSync('.vercel/project.json',JSON.stringify({projectId:'prj_local_license_audit',orgId:'team_local_license_audit',projectName:'local-license-audit',settings:{createdAt:0,framework:c.framework,installCommand:c.installCommand,buildCommand:c.buildCommand,outputDirectory:c.outputDirectory,rootDirectory:null,directoryListing:false,devCommand:null,nodeVersion:'24.x'}}));
+          JS
+          # Version pinned to reviewed public CLI release. This is disposable CI
+          # tooling only: no project dependency, account linking, pull, or deploy.
+          npm exec --yes --package=vercel@58.4.4 -- vercel build
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import {createHash} from 'node:crypto';
+          import {execFileSync} from 'node:child_process';
+          const output=path.resolve('.vercel/output');
+          const hash=b=>createHash('sha256').update(b).digest('hex');
+          const functions=path.join(output,'functions'),staticRoot=path.join(output,'static');
+          assert(fs.existsSync(functions)&&fs.existsSync(staticRoot),'Missing actual builder outputs');
+          const native=/\.(?:node|so(?:\.\d+)*|dll|dylib|wasm)$/i;
+          const packages=['@netlify/dev-utils','@netlify/runtime-utils','callsite','decache','@neondatabase/serverless','@tailwindcss/oxide-wasm32-wasi','@napi-rs/wasm-runtime','@tybys/wasm-util','client-only','sharp'];
+          const packageName=(p)=>{const m=p.match(/(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)\/package\.json$/);return m?.[1]??null;};
+          const all=[];
+          function walk(dir,base,ancestors=new Set()){
+            const real=fs.realpathSync(dir);assert(!ancestors.has(real),'Directory cycle');
+            assert(real===output||real.startsWith(output+path.sep),'Output symlink escapes package');
+            const next=new Set(ancestors);next.add(real);
+            for(const e of fs.readdirSync(dir,{withFileTypes:true})){
+              const p=path.join(dir,e.name),rel=path.relative(base,p),resolved=fs.realpathSync(p);
+              assert(resolved.startsWith(output+path.sep),'Output path escapes package');
+              const st=fs.statSync(p);
+              if(st.isDirectory())walk(p,base,next);
+              else if(st.isFile()){
+                const b=fs.readFileSync(p),row={path:rel,sha256:hash(b),size:b.length};
+                if(packageName(rel)){const j=JSON.parse(b);row.package={name:j.name,version:j.version,license:j.license??null};}
+                all.push({root:path.relative(output,base),...row});
+              }else throw Error('Unexpected output member: '+rel);
+            }
+          }
+          walk(functions,functions);walk(staticRoot,staticRoot);
+          const funcFiles=all.filter(f=>f.root==='functions');
+          const entries=[...new Set(funcFiles.filter(f=>f.path.endsWith('/.vc-config.json')).map(f=>f.path.slice(0,-'/.vc-config.json'.length)))].sort();
+          assert(entries.some(e=>e.includes('gateway/[...path]'))&&entries.some(e=>e.includes('gateway/dispatch')),'Expected API packages absent');
+          // Inspect every packaged backend file rather than infer absence from names.
+          // Vercel metadata is generated by the builder; all other members must
+          // be original tracked source or bytes of the exact installed Neon package.
+          const neonRoot='node_modules/@neondatabase/serverless/';
+          const expectedNotice='52d77cad9a5d509fed860399f75f0798b24d27c49be5616f8ff15a42bd98c249';
+          const tracked=new Set(execFileSync('git',['ls-files','-z'],{encoding:'utf8'}).split('\0').filter(Boolean));
+          const noticePath='licenses/neon/serverless-1.0.2.txt';
+          assert.equal(hash(fs.readFileSync(neonRoot+'LICENSE')),expectedNotice,'Installed Neon notice changed');
+          assert.equal(hash(fs.readFileSync(noticePath)),expectedNotice,'Tracked publisher notice changed');
+          // Preserve raw membership evidence even if a later strict assertion fails.
+          fs.writeFileSync('security-license-evidence/vercel-build-output-license.json',JSON.stringify({schema:'eg.vercel-build-output-license.v1',files:all,entries,actualLocalBuildOutputVerified:false,redistributionApproved:false},null,2)+'\n');
+          const neonBundled=JSON.parse(fs.readFileSync('licenses/neon/bundled/inventory.json'));
+          const bundledCandidates=neonBundled.components.filter(p=>p.notice);
+          assert.equal(bundledCandidates.length,22);
+          const bundledNoticeDigests=[...new Set(bundledCandidates.map(p=>p.notice.sha256))];
+          assert.equal(bundledNoticeDigests.length,18);
+          const backendByteMatches=[];
+          for(const entry of entries){
+            const own=funcFiles.filter(f=>f.path.startsWith(entry+'/'));
+            const carrier=entry+'/backend/neon-store.mjs';
+            assert.equal(own.filter(f=>f.path===carrier).length,1,'Neon notice carrier missing in '+entry);
+            const packaged=fs.readFileSync(path.join(functions,carrier));
+            const start=Buffer.from('/* BEGIN NEON PUBLISHER NOTICE\n');
+            const end=Buffer.from('END NEON PUBLISHER NOTICE */\n');
+            assert.equal(packaged.indexOf(start),0,'Notice boundary missing in '+entry);
+            const endAt=packaged.indexOf(end,start.length);
+            assert(endAt>start.length,'Notice terminator missing in '+entry);
+            const embedded=packaged.subarray(start.length,endAt);
+            assert.equal(hash(embedded),expectedNotice,'Embedded Neon license differs from reviewed archive');
+            assert.deepEqual(embedded,fs.readFileSync(noticePath),'Publisher notice bytes changed in '+entry);
+            const authorOpen=Buffer.from('/* BEGIN BUFFER-WRITER AUTHOR ATTRIBUTION\n'),authorClose=Buffer.from('END BUFFER-WRITER AUTHOR ATTRIBUTION */\n');
+            const ai=packaged.indexOf(authorOpen),az=packaged.indexOf(authorClose,ai+authorOpen.length);
+            assert(ai>=0&&az>ai);
+            assert.deepEqual(packaged.subarray(ai+authorOpen.length,az),fs.readFileSync('licenses/neon/buffer-writer-attribution.txt'));
+            for(const sha of bundledNoticeDigests){
+              const a=Buffer.from('/* BEGIN NEON BUNDLED NOTICE '+sha+'\n');
+              const z=Buffer.from('END NEON BUNDLED NOTICE '+sha+' */\n');
+              const i=packaged.indexOf(a);assert(i>=0,'Missing bundled notice in '+entry+': '+sha);
+              const j=packaged.indexOf(z,i+a.length);assert(j>i);
+              const b=packaged.subarray(i+a.length,j);assert.equal(hash(b),sha);
+              assert.deepEqual(b,fs.readFileSync('licenses/neon/bundled/'+sha+'.txt'));
+            }
+            for(const f of own){
+              const rel=f.path.slice(entry.length+1);
+              if(rel==='.vc-config.json')continue;
+              assert(tracked.has(rel)||['index.js','index.mjs','package.json','LICENSE'].some(n=>rel===neonRoot+n),'Unclassified function member: '+rel);
+              assert(fs.existsSync(rel),'Missing original file: '+rel);
+              assert.equal(hash(fs.readFileSync(rel)),f.sha256,'Packaged file changed: '+rel);
+              backendByteMatches.push({entry,path:rel,sha256:f.sha256});
+            }
+          }
+          assert.equal(entries.length,2);
+          assert.equal(backendByteMatches.length,funcFiles.length-entries.length);
+          console.log(JSON.stringify({backendOriginalByteMatches:backendByteMatches.length,neonLicensePackages:entries.length,noticeSha256:expectedNotice}));
+          const observations=packages.map(name=>({name,files:all.filter(f=>f.package?.name===name||('/'+f.path+'/').includes('/node_modules/'+name+'/')).map(f=>({root:f.root,path:f.path})),scope:'builder file membership, not complete transformed-code provenance'}));
+          const nativeFiles=all.filter(f=>native.test(f.path));
+          const sharp=all.filter(f=>/(?:^|\/)(?:sharp|sharp-libvips[^/]*|libvips[^/]*)(?:\/|$|\.)/i.test(f.path)||f.package?.name?.startsWith('@img/sharp'));
+          const notices=all.filter(f=>f.root==='static'&&f.path.startsWith('third-party-notices/'));
+          assert(notices.some(f=>f.path==='third-party-notices/inventory.json'));
+          const inv=JSON.parse(fs.readFileSync(path.join(staticRoot,'third-party-notices/inventory.json')));
+          const sourceCommit=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();assert.equal(inv.sourceCommit,sourceCommit);
+          for(const r of inv.records)assert.equal(notices.find(f=>f.path==='third-party-notices/'+r.file)?.sha256,r.sha256);
+          assert(inv.records.some(r=>r.owner==='@neondatabase/serverless@1.0.2'&&r.sha256===expectedNotice),'Public Neon notice missing');
+          assert.equal(notices.find(f=>f.path==='third-party-notices/'+expectedNotice+'.txt')?.sha256,expectedNotice);
+          for(const p of bundledCandidates){assert(inv.records.some(r=>r.owner===p.name+'@'+p.version+' (Neon bundled candidate)'&&r.sha256===p.notice.sha256));assert.equal(notices.find(f=>f.path==='third-party-notices/'+p.notice.file)?.sha256,p.notice.sha256);}
+          for(const owner of ['buffer-writer@2.0.0 supplemental author attribution','Next ES-module polyfill supplemental source attribution','TC39 relative-indexing proposal supplemental MIT notice','TC39 hasOwn proposal supplemental MIT notice','developit flat/flatMap and Promise.finally (Next ES-module polyfill; Apache-2.0 terms)'])assert(inv.records.some(r=>r.owner===owner),'Missing supplemental notice: '+owner);
+          // Use identifiers collected from this exact normal builder invocation.
+          // Every marketing JS/CSS file must match the private map record or an
+          // exact installed Next asset; no inference from a different preview build.
+          const mapping=JSON.parse(fs.readFileSync('security-license-evidence/private-bundle-mapping.json'));
+          const emitted=all.filter(f=>f.root==='static'&&f.path.startsWith('_next/')&&/\.(?:js|mjs|css)$/i.test(f.path));
+          assert.equal(emitted.length,mapping.records.length,'Normal marketing file count differs from private map');
+          assert(!all.some(f=>f.root==='static'&&f.path.endsWith('.map')),'Private source maps leaked');
+          const nextRoot=path.resolve('marketing/node_modules/next'),publisherFiles=[];
+          function scan(dir){for(const e of fs.readdirSync(dir,{withFileTypes:true})){const p=path.join(dir,e.name);if(e.isDirectory())scan(p);else if(e.isFile()&&/\.(?:js|mjs|cjs|css)$/i.test(p))publisherFiles.push(p);}}
+          scan(path.join(nextRoot,'dist'));
+          const excludedMarketing=['client-only','@tailwindcss/oxide-wasm32-wasi','@napi-rs/wasm-runtime','@tybys/wasm-util'];
+          const approvedMapRoots=['turbopack:///[project]/marketing/node_modules/next/','turbopack:///[project]/marketing/node_modules/@swc/helpers/','turbopack:///[project]/marketing/app/','turbopack:///[turbopack]/'];
+          const mappedAssets=[];
+          for(const r of mapping.records){
+            const actual=emitted.find(f=>f.path===r.path);
+            assert(actual&&actual.sha256===r.sha256,'Actual normal output differs from private map: '+r.path);
+            const bytes=fs.readFileSync(path.join(staticRoot,r.path));
+            assert.equal(hash(bytes),r.sha256);
+            const sources=r.sources;
+            const matches=r.mapSha256&&sources.length?[]:publisherFiles.filter(p=>fs.statSync(p).size===bytes.length&&fs.readFileSync(p).equals(bytes)).map(p=>path.relative(nextRoot,p));
+            mappedAssets.push({path:r.path,sha256:r.sha256,mapSha256:r.mapSha256,sources,exactNextAssetMatches:matches,unrecognizedSources:sources.filter(s=>!approvedMapRoots.some(prefix=>s.startsWith(prefix))),flaggedSources:sources.filter(s=>excludedMarketing.some(n=>s.includes('/node_modules/'+n+'/')))});
+          }
+          const browserFindings={assets:mappedAssets,unknownAssets:mappedAssets.filter(r=>!r.sources.length&&!r.exactNextAssetMatches.length).map(r=>r.path),unknownSources:mappedAssets.flatMap(r=>r.unrecognizedSources),flaggedSources:mappedAssets.flatMap(r=>r.flaggedSources),scope:'Exact normal Vercel builder JS/CSS source identifiers and byte-identical Next assets; prebundled upstream code still needs license review',redistributionApproved:false};
+          fs.writeFileSync('security-license-evidence/normal-browser-provenance.json',JSON.stringify(browserFindings,null,2)+'\n');
+          assert.equal(browserFindings.unknownAssets.length,0,'Unmapped normal browser assets');
+          assert.equal(browserFindings.unknownSources.length,0,'Unexpected normal browser source identifiers');
+          assert.equal(browserFindings.flaggedSources.length,0,'Flagged browser dependency source identifiers present');
+          const compiledComponents=[...new Set(mappedAssets.flatMap(r=>r.sources.map(s=>s.match(/\/node_modules\/next\/dist\/compiled\/([^/]+)\//)?.[1]).filter(Boolean)))].sort();
+          for(const n of compiledComponents)assert(inv.records.some(r=>r.source.startsWith('node_modules/next/dist/compiled/'+n+'/')&&/\/(?:license|notice|copying)(?:\.|$)/i.test(r.source)),'No packaged compiled-component notice: '+n);
+          assert(inv.records.some(r=>r.owner==='@swc/helpers@0.5.24'&&r.sha256==='d96eba1f1881334d50ffc144276dfa98e147a415e7c591ecdfcb81680361dc91'),'SWC helper notice missing');
+          const backendExclusions=['@netlify/dev-utils','@netlify/runtime-utils','callsite','decache'];
+          for(const n of backendExclusions)assert.equal(observations.find(r=>r.name===n).files.length,0,'Alternate adapter dependency in Vercel output: '+n);
+          assert.equal(nativeFiles.length,0,'Unexpected native payload in normal release');
+          assert.equal(sharp.length,0,'Sharp/libvips files present');
+          console.log(JSON.stringify({normalBrowserAssets:mappedAssets.length,unmapped:browserFindings.unknownAssets.length,flaggedSources:browserFindings.flaggedSources.length,compiledComponents,backendExclusions,sharpNativeFiles:nativeFiles.length}));
+          const report={schema:'eg.vercel-build-output-license.v1',sourceCommit,cliVersion:'58.4.4',settingsBasis:'local settings derived from tracked vercel.json; no credentials, remote settings or deployment',entries,files:all,backendByteMatches,normalBrowserMappingVerified:true,normalBrowserAssets:mappedAssets.length,compiledComponents,neonBundledCandidateNoticesVerified:bundledCandidates.length,neonBundledUniqueNoticesVerified:bundledNoticeDigests.length,neonBundledMissing:neonBundled.components.filter(p=>!p.notice).map(p=>p.name),neonLicensePackages:entries.length,neonLicenseCarrier:'backend/neon-store.mjs',neonPublicNoticeVerified:true,neonStandaloneFunctionNoticeVerified:false,neonLicenseSha256:expectedNotice,observations,nativeFiles,sharp,noticeReferences:inv.records.length,actualLocalBuildOutputVerified:true,deployedPackageVerified:false,independentApproval:false,redistributionApproved:false};
+          fs.writeFileSync('security-license-evidence/vercel-build-output-license.json',JSON.stringify(report,null,2)+'\n');
+          console.log(JSON.stringify({entries,files:all.length,nativeFiles,sharp,observations,noticeReferences:inv.records.length,redistributionApproved:false}));
+          JS
+          git diff --exit-code -- package-lock.json marketing/package-lock.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vercel-build-output-license
+          path: |
+            security-license-evidence/vercel-build-output-license.json
+            security-license-evidence/normal-browser-provenance.json
+          if-no-files-found: error
+          retention-days: 14

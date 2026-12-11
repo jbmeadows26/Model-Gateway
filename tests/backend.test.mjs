@@ -10,15 +10,15 @@ function fixture(){
  let time=Date.now(),calls=[],map=new Map();
  const store={read:async k=>map.get(k),write:async(k,v)=>{map.set(k,v);},create:async(k,v)=>{if(map.has(k))return false;map.set(k,v);return true;},remove:async k=>{map.delete(k);},removeIfRevision:async(k,rev)=>{const row=map.get(k);if(!row||row.revision!==rev||row.expires<=time)return false;return map.delete(k);},compareAndSwap:async(k,rev,v)=>{const old=map.get(k);if(!old||old.expires<=time||old.revision!==rev)return false;map.set(k,v);return true;}};
  const env={GATEWAY_ORIGIN:origin,GITHUB_CLIENT_ID:"fixture-id",GITHUB_CLIENT_SECRET:"fixture-secret",GATEWAY_VAULT_KEY:randomBytes(32).toString("base64"),GATEWAY_DIRECT_PILOT:"true",GATEWAY_FREE_APPROVALS:JSON.stringify({"github:123":{groq:{keySha256:sha(key),expires:time+7200000},gemini:{keySha256:sha(key),expires:time+7200000}}})};
- let expectedChallenge;
+ let expectedChallenge,identityId=123,catalogHook;
  const fetcher=async(url,opts)=>{
   calls.push({url,opts});
   if(url.endsWith("/access_token")){assert.equal(createHash("sha256").update(opts.body.get("code_verifier")).digest("base64url"),expectedChallenge);return Response.json({access_token:"mock-github-token"});}
-  if(url==="https://api.github.com/user")return Response.json({id:123,email:"ignored@example.com"});
+  if(url==="https://api.github.com/user")return Response.json({id:identityId,email:"ignored@example.com"});
   if(url.includes("huggingface.co/api/models"))return Response.json([{id:"example/speech",pipeline_tag:"automatic-speech-recognition"}]);
   if(url.includes("router.huggingface.co"))return Response.json({data:[{id:"example/text",architecture:{input_modalities:["text"],output_modalities:["text"]}}]});
   if(url==="https://api.openai.com/v1/responses")return Response.json({model:"openai/gpt-oss-20b",status:"completed",output:[{type:"message",role:"assistant",content:[{type:"output_text",text:"Native fixture"}]}]});
-  if(url.endsWith("/models"))return Response.json({data:[{id:"openai/gpt-oss-20b"},{id:"paid-model"}]});
+  if(url.endsWith("/models")){await catalogHook?.();return Response.json({data:[{id:"openai/gpt-oss-20b"},{id:"paid-model"}]});}
   if(url.includes("/models?pageSize"))return Response.json({models:[{name:"models/gemini-3.5-flash-lite",supportedGenerationMethods:["generateContent"]}]});
   if(url.endsWith("/chat/completions"))return Response.json({model:"openai/gpt-oss-20b",choices:[{message:{content:"Groq fixture"},finish_reason:"stop"}]});
   if(url.endsWith(":generateContent"))return Response.json({modelVersion:"gemini-3.5-flash-lite",candidates:[{content:{parts:[{text:"Gemini fixture"}]},finishReason:"STOP"}]});
@@ -26,8 +26,8 @@ function fixture(){
  };
  const handle=makeHandler({store,env,fetcher,now:()=>time});
  const req=(path,{method="GET",cookie="",data,source=origin}={})=>handle(new Request(origin+"/api/gateway/"+path,{method,headers:{cookie,origin:source,...(data?{"content-type":"application/json"}:{})},...(data?{body:JSON.stringify(data)}:{})}));
- async function login(){const start=await req("login"),u=new URL(start.headers.get("location"));expectedChallenge=u.searchParams.get("code_challenge");const state=u.searchParams.get("state"),callback="callback?code=fixture&state="+state,cookie=cookies(start);const end=await req(callback,{cookie});assert.equal(end.status,303);assert.equal(end.headers.get("location"),origin+"/workspace");return {cookie:cookies(end),callback,oauthCookie:cookie};}
- return {req,login,map,calls,env,advance:ms=>time+=ms};
+ async function login(id=123){identityId=id;const start=await req("login"),u=new URL(start.headers.get("location"));expectedChallenge=u.searchParams.get("code_challenge");const state=u.searchParams.get("state"),callback="callback?code=fixture&state="+state,cookie=cookies(start);const end=await req(callback,{cookie});assert.equal(end.status,303);assert.equal(end.headers.get("location"),origin+"/workspace");return {cookie:cookies(end),callback,oauthCookie:cookie};}
+ return {req,login,map,calls,env,advance:ms=>time+=ms,onCatalog:fn=>catalogHook=fn};
 }
 test("OAuth callback uses PKCE, one-time state and stable provider subject",async()=>{const f=fixture(),s=await f.login();assert.equal((await f.req(s.callback,{cookie:s.oauthCookie})).status,400);const r=await f.req("session",{cookie:s.cookie});assert.equal((await r.json()).signedIn,true);assert.ok(!JSON.stringify([...f.map.values()]).includes("mock-github-token"));assert.ok(!JSON.stringify([...f.map.values()]).includes("ignored@example.com"));});
 test("reject unauthenticated calls, cross-origin mutations and unsupported paid providers",async()=>{const f=fixture();assert.equal((await f.req("session")).status,401);const s=await f.login();assert.equal((await f.req("connect",{method:"POST",cookie:s.cookie,data:{provider:"groq",key,confirmNonBillable:true},source:"https://evil.example"})).status,403);assert.equal((await f.req("connect",{method:"POST",cookie:s.cookie,data:{provider:"deepseek",key,confirmNonBillable:true}})).status,400);});
@@ -184,4 +184,44 @@ test("workflow retry endpoint rejects unauthenticated requests and cross-origin 
  assert.equal((await f.req("native/workflow/retry",{method:"POST",data})).status,401);
  assert.equal((await f.req("native/workflow/retry",{method:"POST",cookie:s.cookie,data,source:"https://evil.example"})).status,403);
  assert.equal((await f.req("native/workflow/retry",{method:"GET",cookie:s.cookie})).status,405);
+});
+
+test("two OAuth fixture subjects stay isolated despite same email; logout clears only its session and credentials",async()=>{
+ const f=fixture(),a=await f.login(123),b=await f.login(456);
+ assert.notEqual(a.cookie,b.cookie);
+ const post=(session,path,data,source=origin)=>f.req(path,{method:"POST",cookie:session.cookie,data,source});
+ const request={provider:"groq",key,confirmNonBillable:true};
+ assert.equal((await post(a,"connect",request)).status,200);
+ const before=f.calls.length;
+ assert.equal((await post(b,"connect",request)).status,403);
+ assert.equal((await post(b,"infer",{provider:"groq",model:"openai/gpt-oss-20b",prompt:"fixture",consent:true})).status,401);
+ assert.equal((await post(a,"logout",{}, "https://evil.example")).status,403);
+ assert.equal(f.calls.length,before);
+ assert.equal((await post(a,"logout",{})).status,200);
+ assert.equal((await f.req("session",{cookie:a.cookie})).status,401);
+ assert.equal((await f.req("session",{cookie:b.cookie})).status,200);
+ assert.equal([...f.map.keys()].filter(k=>k.startsWith("credential/")).length,0);
+});
+test("legacy logout during catalog discovery prevents inference POST or late credential storage",async()=>{
+ for(const action of ["connect","infer"]){
+  const f=fixture(),a=await f.login(),post=(path,data)=>f.req(path,{method:"POST",cookie:a.cookie,data});
+  const connect={provider:"groq",key,confirmNonBillable:true};
+  if(action==="infer")assert.equal((await post("connect",connect)).status,200);
+  const before=f.calls.length;
+  f.onCatalog(async()=>{assert.equal((await post("logout",{})).status,200);});
+  const response=await post(action,action==="connect"?connect:{provider:"groq",model:"openai/gpt-oss-20b",prompt:"fixture",consent:true});
+  assert.equal(response.status,401);
+  assert.equal(f.calls.length,before+1);
+  assert(f.calls.at(-1).url.endsWith("/models"));
+  assert.equal([...f.map.keys()].filter(k=>k.startsWith("credential/")).length,0);
+ }
+});
+test("OAuth session cookies enforce host-only secure attributes and reject duplicate session cookies",async()=>{
+ const f=fixture(),s=await f.req("login");
+ for(const c of s.headers.getSetCookie()){assert.match(c,/^__Host-gw_oauth=/);assert.match(c,/; Path=\//);assert.match(c,/; HttpOnly/);assert.match(c,/; Secure/);assert.match(c,/; SameSite=Lax/);assert.doesNotMatch(c,/; Domain=/i);}
+ const a=await f.login();
+ const sessionCookie=a.cookie.split("; ").find(x=>x.startsWith("__Host-gw_session="));
+ assert.equal((await f.req("session",{cookie:sessionCookie+"; "+sessionCookie})).status,401);
+ const r=await f.req("logout",{method:"POST",cookie:a.cookie});
+ const c=r.headers.getSetCookie()[0];assert.match(c,/^__Host-gw_session=;/);assert.match(c,/; Max-Age=0/);assert.match(c,/; HttpOnly/);assert.match(c,/; Secure/);
 });

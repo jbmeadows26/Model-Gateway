@@ -2,6 +2,7 @@
 // authenticated subject and trusted operator policy independently of request data.
 import {createHash,timingSafeEqual,randomUUID} from "node:crypto";
 import {discoverProvider,alibabaWorkspaceOrigin} from "./model-registry.mjs";
+import {reviewedIdentity} from "./model-independence.mjs";
 
 export const DIRECT_TEXT=Object.freeze({
  openai:{url:"https://api.openai.com/v1/responses",format:"responses"},
@@ -61,7 +62,7 @@ export function describeApprovedRoute({provider,model,subject,credential,approva
   if(provider==="alibaba")return null; // fixture-only route is never advertised as a general-purpose model
   authorize({provider,model,subject,credential,approval,now,enabled:true,consent:true,prompt:"Configuration check",maxOutputTokens:16,workspace});
   if(provider==="gemini"&&!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(model))return null;
-  return {provider,model,maxOutputTokens:Math.min(4096,approval.maxOutputTokens),attachmentMimeTypes:provider==="gemini"&&cleanEvidence(approval.multimodalEvidenceRef)&&Array.isArray(approval.attachmentMimeTypes)?["image/png","image/jpeg","image/webp","application/pdf"].filter(x=>approval.attachmentMimeTypes.includes(x)):[],capabilities:reviewedCapabilities(approval,now),expires:approval.expires,status:"approved-not-live-tested",accountCostVerified:false};
+  return {provider,model,maxOutputTokens:Math.min(4096,approval.maxOutputTokens),attachmentMimeTypes:provider==="gemini"&&cleanEvidence(approval.multimodalEvidenceRef)&&Array.isArray(approval.attachmentMimeTypes)?["image/png","image/jpeg","image/webp","application/pdf"].filter(x=>approval.attachmentMimeTypes.includes(x)):[],capabilities:reviewedCapabilities(approval,now),independence:reviewedIdentity(approval,now),expires:approval.expires,status:"approved-not-live-tested",accountCostVerified:false};
  }catch{return null;}
 }
 function checkedAttachment(provider,approval,attachment){
@@ -130,7 +131,7 @@ function normalize(provider,model,raw){
 }
 // reserve() MUST atomically consume an hourly allowance in trusted storage.
 // No automatic retries, provider substitutions, tool calls or paid fallback.
-export async function executeDirectText({provider,model,prompt,subject,credential,approval,enabled=false,consent=false,maxOutputTokens=512,attachment,reserve,fetcher=fetch,clock=Date.now,workspace}){
+export async function executeDirectText({provider,model,prompt,subject,credential,approval,enabled=false,consent=false,maxOutputTokens=512,attachment,reserve,fetcher=fetch,clock=Date.now,workspace,sourceCommit=null}){
  const now=clock();
  authorize({provider,model,prompt,subject,credential,approval,enabled,consent,maxOutputTokens,now,workspace});
  if(typeof reserve!=="function")fail("quota_store_required");
@@ -155,6 +156,11 @@ export async function executeDirectText({provider,model,prompt,subject,credentia
   promptSha256:digest(prompt),outputSha256:digest(result.answer),
   attachmentSha256:media?digest(Buffer.from(media.data,"base64")):null,
   maxOutputTokens,usage:result.usage,finishReason:result.finishReason,status:result.status,
+  sourceCommit:typeof sourceCommit==="string"&&/^[a-f0-9]{40}$/.test(sourceCommit)?sourceCommit:null,
+  policyVersion:"direct-text-zero-additional-spend.v1",modelRevision:null,
+  settings:{maxOutputTokens,temperature:null,topP:null,seed:null,stream:false,providerDefaults:true},
+  reportedCostStatus:[raw?.cost,...["cost","total_cost","estimated_cost"].map(k=>(DIRECT_TEXT[provider].format==="gemini"?raw?.usageMetadata:raw?.usage)?.[k])].some(c=>c!=null)?"reported-zero":"unknown",
+  replayPolicy:"stored-output-only; new dispatch is a new execution",
   evidenceBasis:"provider-response-through-configured-transport",paidFallback:false,billingVerified:false,qualityVerified:false};
  // No request headers, credentials, raw prompts or provider reasoning are logged.
  // The answer is already returned through the existing authenticated boundary.
