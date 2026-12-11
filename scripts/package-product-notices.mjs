@@ -115,7 +115,7 @@ for(const p of bundledNeon.components){
  const end=carrier.indexOf(closing,at+opening.length);assert(end>at);
  assert.deepEqual(carrier.subarray(at+opening.length,end),b,"Function notice carrier mismatch: "+p.name);
  files.set(n.file,b);
- records.push({owner:p.name+"@"+p.version+" (Neon bundled candidate)",source:p.url+"#"+n.member,sha256:n.sha256,file:n.file,size:b.length,publisherArchiveIntegrity:p.integrity,publisherRevision:bundledNeon.publisherRevision,verifiedArtifact:16491421458,review:p.review});
+ records.push({owner:p.name+"@"+p.version+" (Neon bundled candidate)",source:p.url+"#"+n.member,sha256:n.sha256,file:n.file,size:b.length,publisherArchiveIntegrity:p.integrity,publisherRevision:bundledNeon.publisherRevision,verifiedArtifact:n.verifiedArtifact??16491421458,sourceMemberSha256:n.sourceMemberSha256??null,sourceByteOffset:n.sourceByteOffset??null,sourceByteLength:n.sourceByteLength??null,review:p.review});
 }
 for(const [name,b] of files)await writeFile(join(dest,name),b,{flag:"wx"});
 const git=(()=>{try{return execFileSync("git",["-c","safe.directory="+process.cwd(),"rev-parse","HEAD"],{encoding:"utf8",stdio:["ignore","pipe","ignore"]}).trim();}catch{return null;}})();

@@ -109,8 +109,16 @@
       "url": "https://registry.npmjs.org/packet-reader/-/packet-reader-1.0.0.tgz",
       "integrity": "sha512-HAKu/fG3HpHFO0AA8WE8q2g+gBJaZ9MG7fcKk+IJPLTGAD6Psw4443l+9DGRbOIh3/aXr7Phy0TjilYivJo5XQ==",
       "license": "MIT",
-      "notice": null,
-      "review": "Missing archive notice; source recovery pending"
+      "notice": {
+        "member": "package/README.md",
+        "sha256": "78dca52ab9e1420bea208fd5530024f672ea3868793d5b5ff87cf14709db9ddf",
+        "file": "78dca52ab9e1420bea208fd5530024f672ea3868793d5b5ff87cf14709db9ddf.txt",
+        "sourceMemberSha256": "a7b3ac76a66c96d32ccabbc622e239853de0c513d55b23fda0601eef03273740",
+        "sourceByteOffset": 1599,
+        "sourceByteLength": 1082,
+        "verifiedArtifact": 16492590623
+      },
+      "review": "Complete MIT notice extracted verbatim from verified release README; independent review pending"
     },
     {
       "path": "node_modules/pg",
@@ -189,8 +197,16 @@
       "url": "https://registry.npmjs.org/pg-types/-/pg-types-2.2.0.tgz",
       "integrity": "sha512-qTAAlrEsl8s4OiEQY69wDvcMIdQN6wdz5ojQiOy6YRMuynxenON0O5oCpJI6lshc6scgAY8qvJ2On/p+CXY0GA==",
       "license": "MIT",
-      "notice": null,
-      "review": "Missing archive notice; source recovery pending"
+      "notice": {
+        "member": "package/README.md",
+        "sha256": "2c8a6e1b7782f0ca241792868af742f1c281c9661f59ec36c9acf40381c86645",
+        "file": "2c8a6e1b7782f0ca241792868af742f1c281c9661f59ec36c9acf40381c86645.txt",
+        "sourceMemberSha256": "ecda9bca71d3f0cee4e600d1dd2bef336213f39ef2e8fca6a1a1c1c8723f643a",
+        "sourceByteOffset": 2748,
+        "sourceByteLength": 1083,
+        "verifiedArtifact": 16492590623
+      },
+      "review": "Complete MIT notice extracted verbatim from verified release README; independent review pending"
     },
     {
       "path": "node_modules/pg-types/node_modules/postgres-array",
@@ -213,8 +229,16 @@
       "url": "https://registry.npmjs.org/pgpass/-/pgpass-1.0.5.tgz",
       "integrity": "sha512-FdW9r/jQZhSeohs1Z3sI1yxFQNFvMcnmfuj4WBMUTxOrAyLMaTcE1aAMBiTlbMNaXvBCQuVi0R7hd8udDSP7ug==",
       "license": "MIT",
-      "notice": null,
-      "review": "Missing archive notice; source recovery pending"
+      "notice": {
+        "member": "package/README.md",
+        "sha256": "492e56ee92e47d39ca91d60ef75f55b1104678fab8f09838206b61b43136e211",
+        "file": "492e56ee92e47d39ca91d60ef75f55b1104678fab8f09838206b61b43136e211.txt",
+        "sourceMemberSha256": "62549909404b5a0dcb2b4b74c9a930baf8095dbcfa1543c4ffc79378acd22b57",
+        "sourceByteOffset": 2233,
+        "sourceByteLength": 1061,
+        "verifiedArtifact": 16492590623
+      },
+      "review": "Complete MIT notice extracted verbatim from verified release README; independent review pending"
     },
     {
       "path": "node_modules/postgres-bytea",
@@ -301,5 +325,9 @@
       "review": "Recovered archive notice; independent review pending"
     }
   ],
-  "completeRedistributionApproved": false
+  "completeRedistributionApproved": false,
+  "additionalEvidence": {
+    "artifactId": 16492590623,
+    "artifactSha256": "7a8d085a835e8e054f788d852189187b26b45c32d83b8df95ca8ba33fe63be99"
+  }
 }

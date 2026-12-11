@@ -309,9 +309,9 @@ jobs:
           fs.writeFileSync('security-license-evidence/vercel-build-output-license.json',JSON.stringify({schema:'eg.vercel-build-output-license.v1',files:all,entries,actualLocalBuildOutputVerified:false,redistributionApproved:false},null,2)+'\n');
           const neonBundled=JSON.parse(fs.readFileSync('licenses/neon/bundled/inventory.json'));
           const bundledCandidates=neonBundled.components.filter(p=>p.notice);
-          assert.equal(bundledCandidates.length,19);
+          assert.equal(bundledCandidates.length,22);
           const bundledNoticeDigests=[...new Set(bundledCandidates.map(p=>p.notice.sha256))];
-          assert.equal(bundledNoticeDigests.length,15);
+          assert.equal(bundledNoticeDigests.length,18);
           const backendByteMatches=[];
           for(const entry of entries){
             const own=funcFiles.filter(f=>f.path.startsWith(entry+'/'));

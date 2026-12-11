@@ -245,6 +245,17 @@ try{
       row.sourceMetadata={repository:m.repository??null,gitHead:/^[a-f0-9]{40}$/.test(m.gitHead??'')?m.gitHead:null};
      }catch(error){row.sourceMetadataError=String(error);}
     }
+    const recovered=JSON.parse(await readFile('licenses/neon/bundled/inventory.json')).components.find(x=>x.path===p.path)?.notice;
+    if(recovered?.sourceMemberSha256){
+     const member=recovered.member;assert.equal(members.filter(m=>m===member).length,1);
+     const original=execFileSync('tar',['-xOzf',archive,member],{maxBuffer:2*1024*1024});
+     assert.equal(hash(original),recovered.sourceMemberSha256);
+     const b=original.subarray(recovered.sourceByteOffset,recovered.sourceByteOffset+recovered.sourceByteLength);
+     assert.equal(b.length,recovered.sourceByteLength);assert.equal(hash(b),recovered.sha256);
+     assert.deepEqual(b,await readFile('licenses/neon/bundled/'+recovered.file));
+     await writeFile(join(out,recovered.file),b);
+     row.notices.push({...recovered,extractedFromVerifiedArchive:true});
+    }
     row.archiveVerified=true;
    }catch(error){row.error=String(error);}
    return row;
