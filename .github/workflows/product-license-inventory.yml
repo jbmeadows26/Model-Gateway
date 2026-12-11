@@ -1,7 +1,7 @@
 name: Product transitive license inventory
 on:
   pull_request:
-    paths: ['scripts/collect-product-license-inventory.mjs','.github/workflows/product-license-inventory.yml','scripts/resolve-product-license-gaps.mjs','scripts/package-product-notices.mjs','scripts/audit-distributed-notices.mjs','package-lock.json','marketing/package-lock.json']
+    paths: ['scripts/collect-product-license-inventory.mjs','.github/workflows/product-license-inventory.yml','scripts/resolve-product-license-gaps.mjs','scripts/package-product-notices.mjs','scripts/audit-distributed-notices.mjs','scripts/audit-product-license-scope.mjs','package-lock.json','marketing/package-lock.json']
 permissions:
   contents: read
 jobs:
@@ -64,12 +64,14 @@ jobs:
           test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
           node scripts/build-vercel-public.mjs
           node scripts/audit-distributed-notices.mjs
+          node scripts/audit-product-license-scope.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: product-distribution-notices
           path: |
             security-license-evidence/distribution-inventory.json
+            security-license-evidence/license-scope.json
             vercel-public/third-party-notices/
           if-no-files-found: error
           retention-days: 14
