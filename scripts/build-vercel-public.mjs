@@ -9,13 +9,18 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const marketing = path.join(root, 'marketing');
 const workspace = path.join(root, 'site/fact-check');
 const output = path.join(root, 'vercel-public');
-const env = { ...process.env, NEXT_TELEMETRY_DISABLED: '1', GATEWAY_MARKETING_BASE_PATH: '', GATEWAY_COMBINED_MARKETING: '1' };
+const env = { ...process.env, NEXT_TELEMETRY_DISABLED: '1', GATEWAY_MARKETING_BASE_PATH: '', GATEWAY_COMBINED_MARKETING: '1', EG_PRIVATE_LICENSE_MAPS: process.env.GATEWAY_LOCAL_LAB_PREVIEW === '1' ? '1' : '0' };
 
 if (process.env.GATEWAY_SKIP_INSTALL !== '1') {
   execFileSync('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: marketing, env, stdio: 'inherit' });
 }
 execFileSync('npm', ['run', 'build'], { cwd: marketing, env, stdio: 'inherit' });
 const exported = path.join(marketing, 'out');
+if (env.EG_PRIVATE_LICENSE_MAPS === '1') {
+  // Capture source identifiers from this exact generated export and remove maps
+  // before copying anything to the served output. No source contents published.
+  execFileSync(process.execPath, [path.join(root, 'scripts/collect-private-bundle-mapping.mjs')], {cwd:root, env, stdio:'inherit'});
+}
 assert(existsSync(path.join(exported, 'index.html')), 'Marketing export missing');
 const html = readFileSync(path.join(exported, 'index.html'), 'utf8');
 assert(html.includes('/_next/') && !html.includes('/marketing/_next/'), 'Marketing assets must use root paths');

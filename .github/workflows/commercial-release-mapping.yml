@@ -1,0 +1,74 @@
+name: Commercial release source and bundle qualification
+on:
+  pull_request:
+    paths: ['scripts/collect-private-bundle-mapping.mjs','scripts/verify-release-license-sources.mjs','marketing/next.config.mjs','scripts/build-vercel-public.mjs','.github/workflows/commercial-release-mapping.yml']
+permissions:
+  contents: read
+jobs:
+  source-notices:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [backend, marketing]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Verify release-matched source against locked installation
+        env:
+          PROJECT: ${{ matrix.project }}
+        run: |
+          set -eu
+          if [ "$PROJECT" = marketing ]; then (cd marketing && npm ci --ignore-scripts --no-audit --no-fund); else npm ci --ignore-scripts --no-audit --no-fund; fi
+          node scripts/verify-release-license-sources.mjs "$PROJECT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-source-${{ matrix.project }}
+          path: security-license-evidence/release-source/
+          if-no-files-found: error
+          retention-days: 14
+  private-mapping:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Build isolated candidate, retain only private source identifiers
+        env:
+          GATEWAY_LOCAL_LAB_PREVIEW: '1'
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: |
+          node scripts/build-vercel-public.mjs
+          node scripts/audit-distributed-notices.mjs
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const m=JSON.parse(fs.readFileSync('security-license-evidence/private-bundle-mapping.json'));
+          const d=JSON.parse(fs.readFileSync('security-license-evidence/distribution-inventory.json'));
+          for(const r of m.records)assert.equal(d.files.find(f=>f.path===r.path)?.sha256,r.sha256,'Emitted chunk mismatch: '+r.path);
+          assert(!d.files.some(f=>f.path.startsWith('_next/')&&f.path.endsWith('.map')));
+          console.log('Verified exact emitted chunk hashes; no marketing source maps distributed; unmapped='+m.unmapped);
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: private-bundle-mapping
+          path: |
+            security-license-evidence/private-bundle-mapping.json
+            security-license-evidence/distribution-inventory.json
+          if-no-files-found: error
+          retention-days: 14
