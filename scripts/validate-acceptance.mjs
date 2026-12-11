@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {pathToFileURL} from "node:url";
 export const providers=["openrouter","gemini","copilot","chatgpt","claude","deepseek","grok","groq","aihubmix"];
+const authorizationModes=Object.freeze({"openrouter":"retired","gemini":"official-oauth-pending","copilot":"official-oauth-pending","chatgpt":"desktop-only-pending-hosted","claude":"delegated-unverified","deepseek":"api-key-only","grok":"api-key-only","groq":"api-key-only","aihubmix":"delegated-unverified"});
 const required=["official-permissions","nonbillable-eligibility","security-review","mobile-account","desktop-account","inference","revocation","production-release"];
 export function validate(reg){
  assert.equal(reg.schema,1);
@@ -13,6 +14,9 @@ export function validate(reg){
   assert.ok(["blocked","partial","implemented-unverified","verified"].includes(p.status),p.id);
   assert.ok(/^https:\/\//.test(p.source),p.id);
   assert.ok(Array.isArray(p.evidence),p.id);
+  assert.equal(p.authorizationMode,authorizationModes[p.id],p.id+" authorization mode");
+  assert.equal(p.liveInferenceVerified,p.status==="verified",p.id+" live inference");
+  assert.equal(p.additionalSpendVerified,p.status==="verified",p.id+" billing evidence");
   if(p.id==="openrouter"){assert.equal(p.status,"blocked","Restricted competitor must remain blocked");assert.equal(p.evidence.length,0,"No operational authorization for restricted competitor");}
   if(p.status!=="verified"){assert.ok(p.blocker?.trim(),p.id);continue;}
   assert.ok(!p.blocker,p.id);

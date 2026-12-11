@@ -76,3 +76,10 @@ test("server execution receipt records exact model, content fingerprints, timing
  assert.deepEqual(noUsage.receipt.usage,{input:null,output:null});assert.equal(noUsage.receipt.providerResponseId,null);
  assert.notEqual(noUsage.receipt.executionId,r.executionId);
 });
+
+test("receipt preserves unknown revision, settings and cost; source identity is server supplied",async()=>{
+ const b=base("openai");
+ const r=(await executeDirectText({...b,sourceCommit:"a".repeat(40),fetcher:mock("openai",raw=>({...raw,cost:0})).fetcher})).receipt;
+ assert.equal(r.sourceCommit,"a".repeat(40));assert.equal(r.modelRevision,null);assert.equal(r.policyVersion,"direct-text-zero-additional-spend.v1");assert.equal(r.reportedCostStatus,"reported-zero");assert.equal(r.billingVerified,false);assert.equal(r.settings.temperature,null);assert.equal(r.settings.maxOutputTokens,b.maxOutputTokens??512);
+ const u=(await executeDirectText({...b,sourceCommit:"untrusted",fetcher:mock("openai").fetcher})).receipt;assert.equal(u.sourceCommit,null);assert.equal(u.reportedCostStatus,"unknown");assert.equal(u.settings.seed,null);
+});

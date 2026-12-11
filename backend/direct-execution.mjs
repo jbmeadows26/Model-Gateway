@@ -131,7 +131,7 @@ function normalize(provider,model,raw){
 }
 // reserve() MUST atomically consume an hourly allowance in trusted storage.
 // No automatic retries, provider substitutions, tool calls or paid fallback.
-export async function executeDirectText({provider,model,prompt,subject,credential,approval,enabled=false,consent=false,maxOutputTokens=512,attachment,reserve,fetcher=fetch,clock=Date.now,workspace}){
+export async function executeDirectText({provider,model,prompt,subject,credential,approval,enabled=false,consent=false,maxOutputTokens=512,attachment,reserve,fetcher=fetch,clock=Date.now,workspace,sourceCommit=null}){
  const now=clock();
  authorize({provider,model,prompt,subject,credential,approval,enabled,consent,maxOutputTokens,now,workspace});
  if(typeof reserve!=="function")fail("quota_store_required");
@@ -156,6 +156,11 @@ export async function executeDirectText({provider,model,prompt,subject,credentia
   promptSha256:digest(prompt),outputSha256:digest(result.answer),
   attachmentSha256:media?digest(Buffer.from(media.data,"base64")):null,
   maxOutputTokens,usage:result.usage,finishReason:result.finishReason,status:result.status,
+  sourceCommit:typeof sourceCommit==="string"&&/^[a-f0-9]{40}$/.test(sourceCommit)?sourceCommit:null,
+  policyVersion:"direct-text-zero-additional-spend.v1",modelRevision:null,
+  settings:{maxOutputTokens,temperature:null,topP:null,seed:null,stream:false,providerDefaults:true},
+  reportedCostStatus:[raw?.cost,raw?.usage?.cost,raw?.usage?.total_cost,raw?.usage?.estimated_cost,raw?.usageMetadata?.cost,raw?.usageMetadata?.total_cost,raw?.usageMetadata?.estimated_cost].some(c=>c!=null)?"reported-zero":"unknown",
+  replayPolicy:"stored-output-only; new dispatch is a new execution",
   evidenceBasis:"provider-response-through-configured-transport",paidFallback:false,billingVerified:false,qualityVerified:false};
  // No request headers, credentials, raw prompts or provider reasoning are logged.
  // The answer is already returned through the existing authenticated boundary.
