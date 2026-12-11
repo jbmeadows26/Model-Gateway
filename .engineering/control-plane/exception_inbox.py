@@ -94,7 +94,8 @@ def publish(api,inbox,s):
 def main():
     if os.environ.get("GITHUB_REF")!="refs/heads/engineering/control-plane" or os.environ.get("GITHUB_EVENT_NAME")!="push":
         raise ValueError("wrong scope")
-    token=os.environ["GH_TOKEN"];api=GitHubStore(token)
+    from state_boundary import state_store_from_env
+    token=os.environ["GH_TOKEN"];api=state_store_from_env()
     remote=api.request("GET",STATE+"?ref=engineering%2Fcontrol-plane-state")
     if remote.get("encoding")!="base64" or not SHA.fullmatch(remote.get("sha","")): raise ValueError("invalid state object")
     s=json.loads(base64.b64decode(remote["content"]))

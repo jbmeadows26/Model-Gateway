@@ -272,3 +272,11 @@ class LaunchCandidateCoverageTests(unittest.TestCase):
         self.assertEqual(result["pr"],62)
         self.assertEqual(result["disposition"],"verify-required-acceptance-evidence")
         self.assertEqual(a.comments,[])
+
+
+class SharedSecurityCoverageTests(unittest.TestCase):
+    def test_shared_security_workflow_is_in_event_allowlist(self):
+        from github_supervisor import EVENT_WORKFLOWS
+        a=FakeAPI();a.run['name']='Shared engineering security gate'
+        self.assertIn(a.run['name'],EVENT_WORKFLOWS)
+        self.assertTrue(collect(a,a.track)['runs'][0]['event_trigger'])

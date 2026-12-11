@@ -74,7 +74,8 @@ def main():
         identity=(int(os.environ["GITHUB_RUN_ID"]),os.environ["GITHUB_SHA"],int(os.environ["GITHUB_RUN_ATTEMPT"]))
     else:
         raise ValueError("ambiguous disposition trigger")
-    api=GitHubStore(os.environ["GH_TOKEN"])
+    from state_boundary import state_store_from_env
+    api=state_store_from_env(writable=True)
     result=capture(api,*identity)
     remote=api.request("GET",STATE+"?ref=engineering%2Fcontrol-plane-state")
     if remote.get("encoding")!="base64" or not SHA.fullmatch(remote.get("sha","")):

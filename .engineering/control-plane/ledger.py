@@ -189,9 +189,15 @@ class GitHubStore:
 
 def main():
     # Deliberately only read-only planning; no CLI write or mark-verified operation.
-    if sys.argv[1:] != ["plan"]:
+    if sys.argv[1:] == ["plan-migrated"]:
+        from state_boundary import state_store_from_env
+        s,sha = state_store_from_env().load()
+    elif sys.argv[1:] == ["plan"]:
+        if os.environ.get("EG94_STATE_MIGRATION_READY")=="true":
+            raise ValueError("legacy planner forbidden after migration activation")
+        s,sha = GitHubStore(os.environ.get("GH_TOKEN","")).load()
+    else:
         raise SystemExit("only read-only planning is enabled")
-    s,sha = GitHubStore(os.environ.get("GH_TOKEN","")).load()
     print(json.dumps({"ledger_blob":sha,"revision":s["revision"],"decision":plan(s,int(time.time()))}))
 
 if __name__ == "__main__":

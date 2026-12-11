@@ -47,7 +47,8 @@ def main():
     modes=[m for m in MODES if m in message]
     if len(modes)!=1 or os.environ.get("GITHUB_EVENT_NAME")!="push" or os.environ.get("GITHUB_REF")!="refs/heads/engineering/control-plane":
         raise SystemExit("exactly one authorized qualification mode required")
-    api=GitHubStore(os.environ["GH_TOKEN"])
+    from state_boundary import state_store_from_env
+    api=state_store_from_env(writable=sys.argv[1:]!=["verify"])
     r=api.request("GET",BUDGET_URL+"?ref=engineering%2Fcontrol-plane-state")
     if r.get("encoding")!="base64" or not SHA.fullmatch(r.get("sha","")):
         raise ValueError("invalid remote budget file")

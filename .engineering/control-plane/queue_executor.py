@@ -136,7 +136,8 @@ def main():
     head=os.environ["GITHUB_SHA"];run=int(os.environ["GITHUB_RUN_ID"]);attempt=int(os.environ["GITHUB_RUN_ATTEMPT"])
     if not SHA.fullmatch(head):
         raise ValueError("invalid head")
-    api=GitHubStore(os.environ["GH_TOKEN"])
+    from state_boundary import state_store_from_env
+    api=state_store_from_env(writable=True)
     jobs=current_jobs(api,run,head,attempt)
     event=json.load(open(os.environ["GITHUB_EVENT_PATH"]))
     if "[eg94-recheck-credential]" in event["head_commit"]["message"]:

@@ -60,3 +60,28 @@ class StateBoundaryTests(unittest.TestCase):
         with patch("state_boundary.build_opener") as opener:
             opener.return_value.open.side_effect=HTTPError("https://api.github.com",409,"conflict",{},None)
             with self.assertRaises(Conflict): self.store.request("PUT",URL,self.body)
+
+
+class ActivationTests(unittest.TestCase):
+    def test_factory_fails_closed_without_activation_or_separate_token(self):
+        from state_boundary import state_store_from_env
+        for values in ({},{'GH_TOKEN':'p','EG94_STATE_TOKEN':'s'},{'GH_TOKEN':'p','EG94_STATE_MIGRATION_READY':'true'},{'GH_TOKEN':'p','EG94_STATE_TOKEN':'p','EG94_STATE_MIGRATION_READY':'true'}):
+            with patch.dict('os.environ',values,clear=True),self.assertRaises(ValueError):
+                state_store_from_env(writable=True)
+    def test_read_only_factory_denies_write_before_network(self):
+        from state_boundary import state_store_from_env
+        with patch.dict('os.environ',{'GH_TOKEN':'p','EG94_STATE_TOKEN':'s','EG94_STATE_MIGRATION_READY':'true'},clear=True):
+            store=state_store_from_env()
+        body={'branch':BRANCH,'sha':'a'*40,'message':'EG94: fixture','content':'e30='}
+        with patch('state_boundary.build_opener') as opener,self.assertRaises(ValueError):
+            store.request('PUT',URL,body)
+        opener.assert_not_called()
+    def test_writer_uses_state_transport_and_never_product_transport(self):
+        from state_boundary import state_store_from_env
+        with patch.dict('os.environ',{'GH_TOKEN':'p','EG94_STATE_TOKEN':'s','EG94_STATE_MIGRATION_READY':'true'},clear=True):
+            store=state_store_from_env(writable=True)
+        body={'branch':BRANCH,'sha':'a'*40,'message':'EG94: fixture','content':'e30='}
+        with patch.object(store,'_state_request',return_value={}) as state,patch.object(GitHubStore,'request') as product:
+            store.request('PUT',URL,body)
+            state.assert_called_once_with('PUT',STATE_BASE+URL[len(API_BASE):],body)
+            product.assert_not_called()

@@ -97,7 +97,8 @@ def main():
         raise ValueError("incorrect branch")
     with open(os.environ["GITHUB_EVENT_PATH"]) as f: message=json.load(f)["head_commit"]["message"]
     identity=(int(os.environ["GITHUB_RUN_ID"]),os.environ["GITHUB_SHA"],int(os.environ["GITHUB_RUN_ATTEMPT"]))
-    api=GitHubStore(os.environ["GH_TOKEN"])
+    from state_boundary import state_store_from_env
+    api=state_store_from_env(writable=True)
     events=[]
     if "[eg94-ci-replay]" in message: events+=capture(api,HISTORICAL)
     if any(marker in message for marker in ("[eg94-cpu-coder]","[eg94-cpu-reviewer]","[eg94-action-worker]")): events+=capture(api,identity)

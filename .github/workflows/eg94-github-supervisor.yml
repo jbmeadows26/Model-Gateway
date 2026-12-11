@@ -7,7 +7,7 @@ on:
     - cron: '17,47 * * * *'
   workflow_dispatch:
   workflow_run:
-    workflows: ['Delivery reset Kokoro frozen WAV diagnosis', 'Customer BYOK review transport policy', 'Device-adaptive admission policy', 'Advanced PDF isolated candidate', 'Unified multimodal workspace admission and native evaluation', 'Selected native video frame regression', 'Shared qualification artifact integrity pilot', 'EG94 parallel engineering qualification', 'EG94 agentic framework and local execution pilot', 'Integrated workspace cross-device QA', 'Workspace functional acceptance', 'Exact browser-local model inference QA', 'Cross-device inference QA', 'Marketing browser QA', 'Production release preflight regression', 'EG94 isolated control plane', 'Consolidated security boundary qualification', 'Consolidated local license and runtime evidence', 'Native direct provider contract QA', 'Independent multimodal model coverage audit', 'Consolidated product dependency security qualification', 'Product transitive license inventory', 'Commercial release source and bundle qualification', 'Publish independent Free Model Gateway', 'Marketing preview build', 'Extended cross-device platform QA']
+    workflows: ['Delivery reset Kokoro frozen WAV diagnosis', 'Customer BYOK review transport policy', 'Device-adaptive admission policy', 'Advanced PDF isolated candidate', 'Unified multimodal workspace admission and native evaluation', 'Selected native video frame regression', 'Shared qualification artifact integrity pilot', 'EG94 parallel engineering qualification', 'EG94 agentic framework and local execution pilot', 'Integrated workspace cross-device QA', 'Workspace functional acceptance', 'Exact browser-local model inference QA', 'Cross-device inference QA', 'Marketing browser QA', 'Production release preflight regression', 'EG94 isolated control plane', 'Consolidated security boundary qualification', 'Consolidated local license and runtime evidence', 'Native direct provider contract QA', 'Independent multimodal model coverage audit', 'Consolidated product dependency security qualification', 'Product transitive license inventory', 'Commercial release source and bundle qualification', 'Publish independent Free Model Gateway', 'Marketing preview build', 'Extended cross-device platform QA', 'Shared engineering security gate']
     types: [completed]
     branches: ['engineering/extended-vision-audio-accuracy','engineering/independent-document-review','engineering/device-adaptive-resources','engineering/advanced-pdf-processing','engineering/unified-multimodal-workspace','engineering/native-voice-video-frames','engineering/shared-qualification-artifact-integrity','engineering/control-plane','qa/functional-acceptance','qa/workspace-device-lifecycle','release/production-preflight','feat/testing-visual-gate-local-access']
 permissions: {}
@@ -52,6 +52,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PUBLISH_INBOX: 'true'
+          # Reconcile the bounded repository window on scheduled/manual runs only.
+          REPOSITORY_INTAKE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
+          PUBLISH_REPOSITORY_INBOX: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
         run: |
           install -d "$RUNNER_TEMP/eg94-supervisor"
           cp .engineering/control-plane/github_supervisor.py "$RUNNER_TEMP/eg94-supervisor/"

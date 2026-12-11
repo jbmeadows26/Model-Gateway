@@ -21,7 +21,8 @@ def run_suite(work, source):
 def main():
     if os.environ.get("GITHUB_REF")!="refs/heads/engineering/control-plane":
         raise ValueError("wrong branch")
-    api=GitHubStore(os.environ["GH_TOKEN"])
+    from state_boundary import state_store_from_env
+    api=state_store_from_env(writable=True)
     actual=capture(api,*HISTORICAL)
     if actual["decision"]!="audit_acceptance_failure" or actual["job"]!=AUDIT["sourceJob"] or actual["head"]!=AUDIT["sourceHead"]:
         raise ValueError("recorded failure mismatch")

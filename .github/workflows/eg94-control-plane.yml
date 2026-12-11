@@ -102,11 +102,12 @@ jobs:
           docker run --rm --network=none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m,mode=1777 --cap-drop=ALL --security-opt=no-new-privileges eg94-pilot:local opencode --version
   budget-reservation:
     needs: [unit, credential-positive, supply-chain]
-    if: github.event.repository.private == false && (always() && needs.unit.result == 'success' && needs.credential-positive.result == 'success' && (needs.supply-chain.result == 'success' || (needs.supply-chain.result == 'skipped' && contains(github.event.head_commit.message, '[eg94-probe]'))) && github.ref == 'refs/heads/engineering/control-plane')
+    if: (github.event.repository.private == false && (always() && needs.unit.result == 'success' && needs.credential-positive.result == 'success' && (needs.supply-chain.result == 'success' || (needs.supply-chain.result == 'skipped' && contains(github.event.head_commit.message, '[eg94-probe]'))) && github.ref == 'refs/heads/engineering/control-plane')) && vars.EG94_STATE_MIGRATION_READY == 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED == 'true'
+    environment: engineering-state
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
-      contents: write
+      contents: read
       deployments: read
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -119,10 +120,12 @@ jobs:
       - name: Reserve worst-case daily inference calls
         env:
           GH_TOKEN: ${{ github.token }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_STATE_TOKEN: ${{ secrets.EG94_STATE_WRITE_TOKEN }}
         run: python3 .engineering/control-plane/daily_budget.py
   probe:
     needs: budget-reservation
-    if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-probe]'))
+    if: (github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-probe]'))) && vars.EG94_STATE_MIGRATION_READY == 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: engineering-automation
@@ -140,6 +143,8 @@ jobs:
       - name: Verify exact current reservation
         env:
           GH_TOKEN: ${{ github.token }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_STATE_TOKEN: ${{ secrets.EG94_STATE_READ_TOKEN }}
         run: python3 .engineering/control-plane/daily_budget.py verify
       - name: One free inference qualification request
         env:
@@ -170,7 +175,7 @@ jobs:
           echo "NEW DEFECT CONFIRMED; coding candidate requires credential and supply-chain gates"
   coding-pilot:
     needs: [budget-reservation, new-defect-baseline]
-    if: github.event.repository.private == false && (always() && needs.budget-reservation.result == 'success' && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && ((contains(github.event.head_commit.message, '[eg94-pilot]') && needs.new-defect-baseline.result == 'skipped') || (contains(github.event.head_commit.message, '[eg94-new-defect]') && needs.new-defect-baseline.result == 'success')))
+    if: (github.event.repository.private == false && (always() && needs.budget-reservation.result == 'success' && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && ((contains(github.event.head_commit.message, '[eg94-pilot]') && needs.new-defect-baseline.result == 'skipped') || (contains(github.event.head_commit.message, '[eg94-new-defect]') && needs.new-defect-baseline.result == 'success')))) && vars.EG94_STATE_MIGRATION_READY == 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     environment: engineering-automation
@@ -190,6 +195,8 @@ jobs:
       - name: Verify exact current reservation
         env:
           GH_TOKEN: ${{ github.token }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_STATE_TOKEN: ${{ secrets.EG94_STATE_READ_TOKEN }}
         run: python3 .engineering/control-plane/daily_budget.py verify
       - name: Run bounded free-only agent and separate verifier
         env:
@@ -203,7 +210,7 @@ jobs:
           fi
   planner:
     needs: unit
-    if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane')
+    if: (github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane')) && vars.EG94_STATE_MIGRATION_READY != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -212,17 +219,36 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Read persisted assignment ledger and compute next action
+      - name: Read legacy assignment ledger before migration (read-only)
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .engineering/control-plane/ledger.py plan
+  planner-migrated:
+    needs: unit
+    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && vars.EG94_STATE_MIGRATION_READY == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: engineering-state-read
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Read migrated assignment ledger with state read credential
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_STATE_TOKEN: ${{ secrets.EG94_STATE_READ_TOKEN }}
+        run: python3 .engineering/control-plane/ledger.py plan-migrated
   live-lock:
     needs: unit
-    if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-lock]'))
+    if: (github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-lock]'))) && vars.EG94_STATE_MIGRATION_READY == 'true'
+    environment: engineering-state
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -230,6 +256,8 @@ jobs:
       - name: Verify live CAS and lease release on disposable ledger
         env:
           GH_TOKEN: ${{ github.token }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_STATE_TOKEN: ${{ secrets.EG94_STATE_WRITE_TOKEN }}
         run: python3 .engineering/control-plane/live_lock.py
   evidence:
     needs: unit
@@ -284,6 +312,26 @@ jobs:
               assert result["head"]==evidence["head"] and result["pr"]==62 and result["jobs"]==r["jobs"] and result["passed"]==r["passed"]
           print("LIVE LAUNCH MONITORING REPLAY:",json.dumps({"head":evidence["head"],"workflows":len(evidence["runs"]),"terminalReplayed":len(terminal),"sourceWrites":False,"acceptancePromoted":False},sort_keys=True))
           PY
+      - name: Verify live repository failure intake without publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          install -d "$RUNNER_TEMP/eg94-intake-window"
+          cp .engineering/control-plane/github_supervisor.py "$RUNNER_TEMP/eg94-intake-window/"
+          cd "$RUNNER_TEMP/eg94-intake-window"
+          python3 - <<'PY'
+          import os,json
+          from datetime import datetime,timedelta,timezone
+          from github_supervisor import API,repository_intake
+          class ReadOnly(API):
+              def call(self,method,path,query=None,body=None):
+                  if method!="GET" or body is not None: raise ValueError("qualification is read-only")
+                  return super().call(method,path,query,body)
+          since=(datetime.now(timezone.utc)-timedelta(hours=48)).strftime("%Y-%m-%dT%H:%M:%SZ")
+          result=repository_intake(ReadOnly(os.environ["GH_TOKEN"]),since,write=False)
+          assert result["published"]==0 and not result["unverified"],result
+          print("LIVE REPOSITORY INTAKE:",json.dumps({"since":since,"inventory":result["inventory"],"newReceipts":len(result["new_receipts"]),"published":0},sort_keys=True))
+          PY
       - name: Verify historical GitHub run and exact-head independent review gate
         env:
           GH_TOKEN: ${{ github.token }}
@@ -322,7 +370,7 @@ jobs:
           print("LIVE EVIDENCE WORKER REPLAY PASS: existing failure verified and routed; no retry, writes or promotion")
           PY
   event-router:
-    needs: [unit, planner, coding-pilot, live-lock, evidence]
+    needs: [unit, planner, planner-migrated, coding-pilot, live-lock, evidence]
     if: github.event.repository.private == false && (always() && github.ref == 'refs/heads/engineering/control-plane')
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -335,7 +383,7 @@ jobs:
       - name: Route actual job outcomes without autonomous writes
         env:
           UNIT_RESULT: ${{ needs.unit.result }}
-          PLANNER_RESULT: ${{ needs.planner.result }}
+          PLANNER_RESULT: ${{ vars.EG94_STATE_MIGRATION_READY == 'true' && needs.planner-migrated.result || needs.planner.result }}
           PILOT_RESULT: ${{ needs.coding-pilot.result }}
           LOCK_RESULT: ${{ needs.live-lock.result }}
           EVIDENCE_RESULT: ${{ needs.evidence.result }}
@@ -473,11 +521,12 @@ jobs:
         run: python3 .engineering/control-plane/verify_local_engineering.py /tmp/eg94-local-draft.json /tmp/eg94-local-review.json
   pilot-disposition:
     needs: [unit, existing-model-engineering]
-    if: always() && !cancelled() && needs.unit.result == 'success' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-finalize]')
+    if: (always() && !cancelled() && needs.unit.result == 'success' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-finalize]')) && vars.EG94_STATE_MIGRATION_READY == 'true'
+    environment: engineering-state
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      contents: write
+      contents: read
       actions: read
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -486,14 +535,17 @@ jobs:
       - name: Persist actual engineering pilot disposition automatically
         env:
           GH_TOKEN: ${{ github.token }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_STATE_TOKEN: ${{ secrets.EG94_STATE_WRITE_TOKEN }}
         run: python3 .engineering/control-plane/pilot_disposition.py
   audit-repair:
     needs: unit
-    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-audit-repair]')
+    if: (github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-audit-repair]')) && vars.EG94_STATE_MIGRATION_READY == 'true'
+    environment: engineering-state
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      contents: write
+      contents: read
       actions: read
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -502,14 +554,17 @@ jobs:
       - name: Verify historical failing baseline and persist audited deterministic repair
         env:
           GH_TOKEN: ${{ github.token }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_STATE_TOKEN: ${{ secrets.EG94_STATE_WRITE_TOKEN }}
         run: python3 .engineering/control-plane/verify_audit_repair.py
   administrative-queue:
     needs: [unit, credential-negative, credential-positive]
-    if: always() && !cancelled() && needs.unit.result == 'success' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-queue]')
+    if: (always() && !cancelled() && needs.unit.result == 'success' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-queue]')) && vars.EG94_STATE_MIGRATION_READY == 'true'
+    environment: engineering-state
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      contents: write
+      contents: read
       actions: read
       pull-requests: read
       deployments: read
@@ -520,6 +575,8 @@ jobs:
       - name: Dispatch scoped administrative assignments and persist actual outcomes
         env:
           GH_TOKEN: ${{ github.token }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_STATE_TOKEN: ${{ secrets.EG94_STATE_WRITE_TOKEN }}
         run: python3 .engineering/control-plane/queue_executor.py
   independent-evidence-review:
     needs: unit

@@ -146,7 +146,8 @@ def main():
     identity=(int(os.environ["GITHUB_RUN_ID"]),os.environ["GITHUB_SHA"],int(os.environ["GITHUB_RUN_ATTEMPT"]))
     if not SHA.fullmatch(identity[1]) or identity[2]!=1:
         raise ValueError("no automatic run-attempt retry")
-    api=GitHubStore(os.environ["GH_TOKEN"])
+    from state_boundary import state_store_from_env
+    api=state_store_from_env(writable=True)
     if mode=="claim":
         with open(sys.argv[2]) as f: proof=json.load(f)
     elif mode!="finalize": raise ValueError("unknown action")

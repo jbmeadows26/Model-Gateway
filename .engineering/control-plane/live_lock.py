@@ -2,18 +2,19 @@
 import copy
 import os
 import time
-from ledger import GitHubStore, Conflict, claim, fail, plan, validate, URL
+from ledger import Conflict, claim, fail, plan, validate, URL
+from state_boundary import SeparatedStateStore, state_store_from_env
 
 TEST_URL = URL.replace("control-plane-state.json", "control-plane-lock-test.json")
 
-class TestStore(GitHubStore):
+class TestStore(SeparatedStateStore):
     def request(self, method, url, body=None):
         if not (url == URL or url.startswith(URL+"?")):
             raise ValueError("unexpected ledger endpoint")
         return super().request(method,url.replace(URL,TEST_URL,1),body)
 
 def main():
-    store = TestStore(os.environ.get("GH_TOKEN",""))
+    store = state_store_from_env(writable=True,store_class=TestStore)
     head = os.environ["GITHUB_SHA"]
     now = int(time.time())
     s,sha = store.load()

@@ -257,11 +257,12 @@ jobs:
           console.log('LARGER CPU CANDIDATE VERIFIED:',JSON.stringify(verifyCandidate('historical-defect/.engineering/control-plane/stage-evidence-review.mjs',row.answer)));
           JS
   ci-action-consume:
-    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-action-worker]')
+    if: (github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-action-worker]')) && vars.EG94_STATE_MIGRATION_READY == 'true'
+    environment: engineering-state
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      contents: write
+      contents: read
       actions: read
     outputs:
       reviewer_retry: ${{ steps.claim.outputs.reviewer_retry }}
@@ -287,6 +288,8 @@ jobs:
         name: Consume pending events and persist one exact preflight correction reservation
         env:
           GH_TOKEN: ${{ github.token }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_STATE_TOKEN: ${{ secrets.EG94_STATE_WRITE_TOKEN }}
         run: python3 .engineering/control-plane/ci_action_worker.py claim /tmp/eg94-coder-proof.json
   cpu-reviewer-native:
     needs: ci-action-consume
@@ -361,11 +364,12 @@ jobs:
           JS
   ci-action-disposition:
     needs: [cpu-coder-native, cpu-reviewer-native]
-    if: always() && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-ci-replay]') || contains(github.event.head_commit.message, '[eg94-cpu-coder]') || contains(github.event.head_commit.message, '[eg94-cpu-reviewer]') || contains(github.event.head_commit.message, '[eg94-action-worker]'))
+    if: (always() && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-ci-replay]') || contains(github.event.head_commit.message, '[eg94-cpu-coder]') || contains(github.event.head_commit.message, '[eg94-cpu-reviewer]') || contains(github.event.head_commit.message, '[eg94-action-worker]'))) && vars.EG94_STATE_MIGRATION_READY == 'true'
+    environment: engineering-state
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      contents: write
+      contents: read
       actions: read
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -376,14 +380,17 @@ jobs:
       - name: Consume terminal job evidence and persist actionable notifications
         env:
           GH_TOKEN: ${{ github.token }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_STATE_TOKEN: ${{ secrets.EG94_STATE_WRITE_TOKEN }}
         run: python3 .engineering/control-plane/ci_event_router.py
   ci-action-finalize:
     needs: [ci-action-disposition]
-    if: always() && !cancelled() && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && needs.ci-action-disposition.result == 'success'
+    if: (always() && !cancelled() && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && needs.ci-action-disposition.result == 'success') && vars.EG94_STATE_MIGRATION_READY == 'true'
+    environment: engineering-state
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      contents: write
+      contents: read
       actions: read
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -392,10 +399,13 @@ jobs:
       - name: Reconcile actual corrective run and persist acceptance or audit without retry
         env:
           GH_TOKEN: ${{ github.token }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_STATE_TOKEN: ${{ secrets.EG94_STATE_WRITE_TOKEN }}
         run: python3 .engineering/control-plane/ci_action_worker.py finalize
   exception-inbox:
     needs: [ci-action-finalize]
-    if: always() && !cancelled() && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && (needs.ci-action-finalize.result == 'success' || contains(github.event.head_commit.message, '[eg94-inbox-reconcile]'))
+    if: (always() && !cancelled() && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && (needs.ci-action-finalize.result == 'success' || contains(github.event.head_commit.message, '[eg94-inbox-reconcile]'))) && vars.EG94_STATE_MIGRATION_READY == 'true'
+    environment: engineering-state-read
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     concurrency:
@@ -414,10 +424,14 @@ jobs:
       - name: Reconcile verified unresolved exceptions into issue 96
         env:
           GH_TOKEN: ${{ github.token }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_STATE_TOKEN: ${{ secrets.EG94_STATE_READ_TOKEN }}
         run: python3 .engineering/control-plane/exception_inbox.py
       - name: Prove repeated delivery is deduplicated
         env:
           GH_TOKEN: ${{ github.token }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_STATE_TOKEN: ${{ secrets.EG94_STATE_READ_TOKEN }}
         run: python3 .engineering/control-plane/exception_inbox.py
   cpu-security-requalification:
     if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-cpu-security]')
