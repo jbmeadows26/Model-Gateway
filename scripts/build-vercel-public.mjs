@@ -12,7 +12,7 @@ const output = path.join(root, 'vercel-public');
 const env = { ...process.env, NEXT_TELEMETRY_DISABLED: '1', GATEWAY_MARKETING_BASE_PATH: '', GATEWAY_COMBINED_MARKETING: '1' };
 
 if (process.env.GATEWAY_SKIP_INSTALL !== '1') {
-  execFileSync('npm', ['install', '--no-audit', '--no-fund'], { cwd: marketing, env, stdio: 'inherit' });
+  execFileSync('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: marketing, env, stdio: 'inherit' });
 }
 execFileSync('npm', ['run', 'build'], { cwd: marketing, env, stdio: 'inherit' });
 const exported = path.join(marketing, 'out');

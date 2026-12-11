@@ -1,0 +1,93 @@
+name: Consolidated product dependency security qualification
+on:
+  push:
+    branches: ['feat/testing-visual-gate-local-access']
+    paths: ['package*.json','marketing/package*.json','scripts/build-vercel-public.mjs','vercel.json','.github/workflows/product-security-qualification.yml']
+  pull_request:
+    paths: ['package*.json','marketing/package*.json','scripts/build-vercel-public.mjs','vercel.json','.github/workflows/product-security-qualification.yml']
+permissions:
+  contents: read
+jobs:
+  locked-product:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Verify exact audited lock identity and manifest binding
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          test "$(git hash-object package.json)" = "1fa10f6f797b44e4b1cabf68bc752662636ab523"
+          test "$(git hash-object marketing/package.json)" = "0b470751c5c27287ad23229c4b851070eb20e513"
+          printf '%s  %s\n' d6600b70dcee038f0472c578e15052192afb765f4abb677883f3e6c1a9335d20 package-lock.json 01314d672589d47c291ea79fb58ffff463ae8f9f4447884912363ff1f630c36c marketing/package-lock.json | sha256sum -c -
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          for directory,count in [(Path('.'),71),(Path('marketing'),118)]:
+              p=json.loads((directory/'package.json').read_bytes())
+              l=json.loads((directory/'package-lock.json').read_bytes())
+              assert l['lockfileVersion']==3 and len(l['packages'])==count+1
+              for k in ('dependencies','devDependencies','optionalDependencies','peerDependencies'):
+                  assert p.get(k,{})==l['packages'][''].get(k,{})
+          PY
+          sha256sum package-lock.json marketing/package-lock.json > "$RUNNER_TEMP/product-locks.sha256"
+          mkdir -p security-qualification
+      - name: Reaudit exact public lockfiles without executing dependency scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          workspace="$PWD"
+          clean="$(mktemp -d)"
+          trap 'rm -rf "$clean"' EXIT
+          touch "$clean/user.npmrc" "$clean/global.npmrc"
+          npm_clean() {
+            env -i PATH="$PATH" HOME="$clean" CI=true npm "$@" --ignore-scripts --registry=https://registry.npmjs.org/ --userconfig="$clean/user.npmrc" --globalconfig="$clean/global.npmrc"
+          }
+          for project in backend marketing; do
+            if [ "$project" = backend ]; then cd "$workspace"; else cd "$workspace/marketing"; fi
+            set +e
+            npm_clean audit --json --audit-level=high > "$workspace/security-qualification/$project-audit.json"
+            code=$?
+            set -e
+            AUDIT_EXIT="$code" AUDIT_FILE="$workspace/security-qualification/$project-audit.json" node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const a=JSON.parse(fs.readFileSync(process.env.AUDIT_FILE,'utf8'));
+          assert.equal(a.auditReportVersion,2);assert(!a.error&&a.vulnerabilities&&a.metadata);
+          const v=a.metadata.vulnerabilities;
+          for(const k of ['info','low','moderate','high','critical','total'])assert(Number.isInteger(v[k])&&v[k]>=0);
+          assert.equal(v.total,v.info+v.low+v.moderate+v.high+v.critical);
+          console.log(JSON.stringify({file:process.env.AUDIT_FILE,advisories:v}));
+          assert.equal(Number(process.env.AUDIT_EXIT),0);assert.equal(v.high+v.critical,0);
+          JS
+          done
+          cd "$workspace"
+          sha256sum -c "$RUNNER_TEMP/product-locks.sha256"
+      - name: Install locked product and build without provider credentials
+        shell: bash
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund
+          node -e 'Promise.all([import("@netlify/blobs"),import("@neondatabase/serverless")])'
+          node scripts/build-vercel-public.mjs
+          test -s vercel-public/index.html
+          test -s vercel-public/workspace.html
+          sha256sum -c "$RUNNER_TEMP/product-locks.sha256"
+          git diff --exit-code -- package.json package-lock.json marketing/package.json marketing/package-lock.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: consolidated-product-security
+          path: security-qualification/
+          if-no-files-found: warn
+          retention-days: 7
