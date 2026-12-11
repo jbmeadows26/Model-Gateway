@@ -1,0 +1,32 @@
+name: EG78 Qwen3.5 backend compatibility preflight
+on:
+  push:
+    branches: ['repair/qwen35-08b-litert']
+    paths: ['.github/workflows/eg78-qwen35-preflight.yml','tests/eg78-qwen35-*.mjs']
+permissions:
+  contents: read
+jobs:
+  metadata:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify original acceptance tests and adapter unchanged
+        run: git diff --exit-code f86e69799d83631ce6c006a5d12db3b3c8929fa3 HEAD -- tests/qwen35-08b.browser.mjs tests/private-quality-fixtures.mjs tests/qwen35-lab/app.mjs scripts/build-qwen35-08b-candidate.mjs
+      - name: Backend mismatch regression
+        run: node --test tests/eg78-qwen35-backend-policy.test.mjs
+      - name: Fetch publisher metadata only
+        run: node tests/eg78-qwen35-inventory.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qwen35-compatibility
+          path: eg78-qwen35-compatibility.json
+          if-no-files-found: warn
+          retention-days: 7
