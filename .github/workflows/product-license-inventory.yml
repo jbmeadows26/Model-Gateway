@@ -1,7 +1,7 @@
 name: Product transitive license inventory
 on:
   pull_request:
-    paths: ['scripts/collect-product-license-inventory.mjs','.github/workflows/product-license-inventory.yml','package-lock.json','marketing/package-lock.json']
+    paths: ['scripts/collect-product-license-inventory.mjs','.github/workflows/product-license-inventory.yml','scripts/resolve-product-license-gaps.mjs','scripts/package-product-notices.mjs','scripts/audit-distributed-notices.mjs','package-lock.json','marketing/package-lock.json']
 permissions:
   contents: read
 jobs:
@@ -34,11 +34,42 @@ jobs:
           EG_EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           node scripts/collect-product-license-inventory.mjs "$PROJECT"
+          node scripts/resolve-product-license-gaps.mjs "$PROJECT"
           git diff --exit-code -- package-lock.json marketing/package-lock.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: product-license-${{ matrix.project }}
           path: security-license-evidence/${{ matrix.project }}/
+          if-no-files-found: error
+          retention-days: 14
+
+  distribution:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Build exact isolated distribution and verify notice delivery
+        env:
+          GATEWAY_LOCAL_LAB_PREVIEW: '1'
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: |
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          node scripts/build-vercel-public.mjs
+          node scripts/audit-distributed-notices.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: product-distribution-notices
+          path: |
+            security-license-evidence/distribution-inventory.json
+            vercel-public/third-party-notices/
           if-no-files-found: error
           retention-days: 14

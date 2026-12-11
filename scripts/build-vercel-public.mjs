@@ -116,6 +116,12 @@ button.onclick=async()=>{
 };
 cancel.onclick=()=>{sequence++;worker?.terminate();worker=null;button.disabled=false;cancel.disabled=true;result.dataset.state="cancelled";result.textContent="Private execution cancelled.";fail(result.textContent);};
 document.getElementById("prompt").after(button,cancel,result);\n}\n`);
+  // Include candidate framework notices only in the isolated local release.
+  execFileSync(process.execPath, [path.join(root, 'scripts/package-product-notices.mjs')], {cwd:root, env, stdio:'inherit'});
+  const noticeLink='<p class="note"><a href="/third-party-notices/index.html">Third-party notices</a></p>';
+  const noticeEntry=readFileSync(entry,'utf8');
+  assert(noticeEntry.includes(anchor),'Workspace notice anchor missing');
+  writeFileSync(entry,noticeEntry.replace(anchor,noticeLink+anchor));
   // Wire the preview-only bridge directly to the existing report state and export handler.
   // No DOM event can masquerade as a worker response; the production app remains untouched.
   assert(existsSync(appEntry),'Workspace report module missing');
