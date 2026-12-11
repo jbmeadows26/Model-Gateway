@@ -227,3 +227,89 @@ jobs:
           path: security-license-evidence/backend-file-trace.json
           if-no-files-found: error
           retention-days: 14
+
+  vercel-output-package:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Build Vercel output locally without account credentials or deployment
+        env:
+          GATEWAY_LOCAL_LAB_PREVIEW: '0'
+          NEXT_TELEMETRY_DISABLED: '1'
+          VERCEL_TELEMETRY_DISABLED: '1'
+          CI: '1'
+        run: |
+          set -eu
+          test -z "${VERCEL_TOKEN:-}"
+          test ! -e .vercel/project.json
+          mkdir -p .vercel security-license-evidence
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const c=JSON.parse(fs.readFileSync('vercel.json'));
+          fs.writeFileSync('.vercel/project.json',JSON.stringify({projectId:'prj_local_license_audit',orgId:'team_local_license_audit',projectName:'local-license-audit',settings:{createdAt:0,framework:c.framework,installCommand:c.installCommand,buildCommand:c.buildCommand,outputDirectory:c.outputDirectory,rootDirectory:null,directoryListing:false,devCommand:null,nodeVersion:'24.x'}}));
+          JS
+          # Version pinned to reviewed public CLI release. This is disposable CI
+          # tooling only: no project dependency, account linking, pull, or deploy.
+          npm exec --yes --package=vercel@58.4.4 -- vercel build
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import {createHash} from 'node:crypto';
+          import {execFileSync} from 'node:child_process';
+          const output=path.resolve('.vercel/output');
+          const hash=b=>createHash('sha256').update(b).digest('hex');
+          const functions=path.join(output,'functions'),staticRoot=path.join(output,'static');
+          assert(fs.existsSync(functions)&&fs.existsSync(staticRoot),'Missing actual builder outputs');
+          const native=/\.(?:node|so(?:\.\d+)*|dll|dylib|wasm)$/i;
+          const packages=['@netlify/dev-utils','@netlify/runtime-utils','callsite','decache','@neondatabase/serverless','@tailwindcss/oxide-wasm32-wasi','@napi-rs/wasm-runtime','@tybys/wasm-util','client-only','sharp'];
+          const packageName=(p)=>{const m=p.match(/(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)\/package\.json$/);return m?.[1]??null;};
+          const all=[];
+          function walk(dir,base,ancestors=new Set()){
+            const real=fs.realpathSync(dir);assert(!ancestors.has(real),'Directory cycle');
+            assert(real===output||real.startsWith(output+path.sep),'Output symlink escapes package');
+            const next=new Set(ancestors);next.add(real);
+            for(const e of fs.readdirSync(dir,{withFileTypes:true})){
+              const p=path.join(dir,e.name),rel=path.relative(base,p),resolved=fs.realpathSync(p);
+              assert(resolved.startsWith(output+path.sep),'Output path escapes package');
+              const st=fs.statSync(p);
+              if(st.isDirectory())walk(p,base,next);
+              else if(st.isFile()){
+                const b=fs.readFileSync(p),row={path:rel,sha256:hash(b),size:b.length};
+                if(packageName(rel)){const j=JSON.parse(b);row.package={name:j.name,version:j.version,license:j.license??null};}
+                all.push({root:path.relative(output,base),...row});
+              }else throw Error('Unexpected output member: '+rel);
+            }
+          }
+          walk(functions,functions);walk(staticRoot,staticRoot);
+          const funcFiles=all.filter(f=>f.root==='functions');
+          const entries=[...new Set(funcFiles.filter(f=>f.path.endsWith('/.vc-config.json')).map(f=>f.path.slice(0,-'/.vc-config.json'.length)))].sort();
+          assert(entries.some(e=>e.includes('gateway/[...path]'))&&entries.some(e=>e.includes('gateway/dispatch')),'Expected API packages absent');
+          const observations=packages.map(name=>({name,files:all.filter(f=>f.package?.name===name||('/'+f.path+'/').includes('/node_modules/'+name+'/')).map(f=>({root:f.root,path:f.path})),scope:'builder file membership, not complete transformed-code provenance'}));
+          const nativeFiles=all.filter(f=>native.test(f.path));
+          const sharp=all.filter(f=>/(?:^|\/)(?:sharp|sharp-libvips[^/]*|libvips[^/]*)(?:\/|$|\.)/i.test(f.path)||f.package?.name?.startsWith('@img/sharp'));
+          const notices=all.filter(f=>f.root==='static'&&f.path.startsWith('third-party-notices/'));
+          assert(notices.some(f=>f.path==='third-party-notices/inventory.json'));
+          const inv=JSON.parse(fs.readFileSync(path.join(staticRoot,'third-party-notices/inventory.json')));
+          const sourceCommit=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();assert.equal(inv.sourceCommit,sourceCommit);
+          for(const r of inv.records)assert.equal(notices.find(f=>f.path==='third-party-notices/'+r.file)?.sha256,r.sha256);
+          const report={schema:'eg.vercel-build-output-license.v1',sourceCommit,cliVersion:'58.4.4',settingsBasis:'local settings derived from tracked vercel.json; no credentials, remote settings or deployment',entries,files:all,observations,nativeFiles,sharp,noticeReferences:inv.records.length,actualLocalBuildOutputVerified:true,deployedPackageVerified:false,independentApproval:false,redistributionApproved:false};
+          fs.writeFileSync('security-license-evidence/vercel-build-output-license.json',JSON.stringify(report,null,2)+'\n');
+          console.log(JSON.stringify({entries,files:all.length,nativeFiles,sharp,observations,noticeReferences:inv.records.length,redistributionApproved:false}));
+          JS
+          git diff --exit-code -- package-lock.json marketing/package-lock.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vercel-build-output-license
+          path: security-license-evidence/vercel-build-output-license.json
+          if-no-files-found: error
+          retention-days: 14
