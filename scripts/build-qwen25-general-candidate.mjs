@@ -29,7 +29,11 @@ cpSync(source,out,{recursive:true,errorOnExist:true,force:false});
 for(const name of ['lab.mjs','worker.mjs','sw.js','index.html']){
   const target=join(out,name);
   let content=readFileSync(target,'utf8').replaceAll(base.model,model).replaceAll(base.revision,revision).replaceAll('eg-local-model-v1-smollm2','eg-local-model-v1-qwen25-general').replaceAll('eg-local-shell-v1','eg-local-shell-v1-qwen25-general').replaceAll('SmolLM2 135M Instruct','Qwen2.5 0.5B general evaluation').replaceAll('value="smollm2"','value="qwen25-general"');
-  if(name==='worker.mjs')assert(content.includes('max_new_tokens:48')&&content.includes('do_sample:false'),'Pinned generation contract drift');
+  if(name==='worker.mjs'){
+    const old='max_new_tokens:48,do_sample:false,return_full_text:false';
+    assert.equal(content.split(old).length,2,'Pinned generation contract drift');
+    content=content.replace(old,'max_new_tokens:48,do_sample:true,temperature:0.7,top_k:20,top_p:0.8,repetition_penalty:1.1,eos_token_id:[151645,151643],pad_token_id:151643,return_full_text:false');
+  }
   writeFileSync(target,content);
 }
 writeFileSync(join(out,'MODEL-CARD.md'),card);
