@@ -117,6 +117,29 @@ for(const p of bundledNeon.components){
  files.set(n.file,b);
  records.push({owner:p.name+"@"+p.version+" (Neon bundled candidate)",source:p.url+"#"+n.member,sha256:n.sha256,file:n.file,size:b.length,publisherArchiveIntegrity:p.integrity,publisherRevision:bundledNeon.publisherRevision,verifiedArtifact:n.verifiedArtifact??16491421458,sourceMemberSha256:n.sourceMemberSha256??null,sourceByteOffset:n.sourceByteOffset??null,sourceByteLength:n.sourceByteLength??null,review:p.review});
 }
+// Supplemental source attribution: preserve publisher facts without asserting unknown ownership.
+const bufferAuthorBytes=await readFile(resolve("licenses/neon/buffer-writer-author.json"));
+assert.equal(createHash("sha1").update("blob "+bufferAuthorBytes.length+"\0").update(bufferAuthorBytes).digest("hex"),"84c3c528518394f84b24ecb998125a1ef23b7934");
+const bufferAuthor=JSON.parse(bufferAuthorBytes);
+assert.equal(bufferAuthor.name,"buffer-writer");assert.equal(bufferAuthor.version,"2.0.0");assert.equal(bufferAuthor.author,"Brian M. Carlson");
+const bufferAttribution=await readFile(resolve("licenses/neon/buffer-writer-attribution.txt"));
+const a=Buffer.from("/* BEGIN BUFFER-WRITER AUTHOR ATTRIBUTION\n"),z=Buffer.from("END BUFFER-WRITER AUTHOR ATTRIBUTION */\n");
+const pos=carrier.indexOf(a),end=carrier.indexOf(z,pos+a.length);assert(pos>=0&&end>pos);assert.deepEqual(carrier.subarray(pos+a.length,end),bufferAttribution);
+for(const item of [
+ {owner:"buffer-writer@2.0.0 supplemental author attribution",path:"licenses/neon/buffer-writer-attribution.txt",source:"https://github.com/brianc/node-buffer-writer/blob/39d3adbd57b7e53c5e28ef972eb4b07590f38e99/package.json"},
+ {owner:"Next ES-module polyfill supplemental source attribution",path:"licenses/next-polyfill/module-attribution.txt",source:"https://github.com/vercel/next.js/blob/22ab07987c4de8e903097dd651c3a8ee99816a2a/packages/next-polyfill-module/src/index.js"},
+ {owner:"TC39 relative-indexing proposal supplemental MIT notice",path:"licenses/next-polyfill/tc39-relative-indexing.txt",source:"https://github.com/tc39/proposal-relative-indexing-method/blob/66b58f25220b046dd8d139075a188de5cfe6a1b2/LICENSE",blob:"6a9d0caf2b7234e5f507e7d4817a83258d0988a7"},
+ {owner:"TC39 hasOwn proposal supplemental MIT notice",path:"licenses/next-polyfill/tc39-hasown.txt",source:"https://github.com/tc39/proposal-accessible-object-hasownproperty/blob/c02a5cab48b3fdeeed3180b68c5d0630c4d46269/LICENSE",blob:"91e9e3284a86a5b3bf92e98fa6d66ac9eabcbb9f"}
+]){
+ const b=await readFile(resolve(item.path));
+ if(item.blob)assert.equal(createHash("sha1").update("blob "+b.length+"\0").update(b).digest("hex"),item.blob);
+ const sha=hash(b),file=sha+".txt";files.set(file,b);
+ records.push({owner:item.owner,source:item.source,sha256:sha,file,size:b.length,sourceNoticeBlob:item.blob??null,review:"Supplemental attribution; independent disposition pending"});
+}
+// Reuse the full Apache-2.0 terms from the locked SWC distribution. This
+// does not imply that SWC owns the copied developit snippets.
+const apache=records.find(r=>r.owner==="@swc/helpers@0.5.24"&&r.sha256==="d96eba1f1881334d50ffc144276dfa98e147a415e7c591ecdfcb81680361dc91");assert(apache);
+records.push({...apache,owner:"developit flat/flatMap and Promise.finally (Next ES-module polyfill; Apache-2.0 terms)",review:"Apache-2.0 identified by Next release source; exact original snippet revisions pending"});
 for(const [name,b] of files)await writeFile(join(dest,name),b,{flag:"wx"});
 const git=(()=>{try{return execFileSync("git",["-c","safe.directory="+process.cwd(),"rev-parse","HEAD"],{encoding:"utf8",stdio:["ignore","pipe","ignore"]}).trim();}catch{return null;}})();
 const sourceCommit=git??process.env.VERCEL_GIT_COMMIT_SHA;assert.match(sourceCommit??"",/^[a-f0-9]{40}$/);if(git&&process.env.VERCEL_GIT_COMMIT_SHA)assert.equal(git,process.env.VERCEL_GIT_COMMIT_SHA);

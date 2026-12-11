@@ -326,6 +326,10 @@ jobs:
             const embedded=packaged.subarray(start.length,endAt);
             assert.equal(hash(embedded),expectedNotice,'Embedded Neon license differs from reviewed archive');
             assert.deepEqual(embedded,fs.readFileSync(noticePath),'Publisher notice bytes changed in '+entry);
+            const authorOpen=Buffer.from('/* BEGIN BUFFER-WRITER AUTHOR ATTRIBUTION\n'),authorClose=Buffer.from('END BUFFER-WRITER AUTHOR ATTRIBUTION */\n');
+            const ai=packaged.indexOf(authorOpen),az=packaged.indexOf(authorClose,ai+authorOpen.length);
+            assert(ai>=0&&az>ai);
+            assert.deepEqual(packaged.subarray(ai+authorOpen.length,az),fs.readFileSync('licenses/neon/buffer-writer-attribution.txt'));
             for(const sha of bundledNoticeDigests){
               const a=Buffer.from('/* BEGIN NEON BUNDLED NOTICE '+sha+'\n');
               const z=Buffer.from('END NEON BUNDLED NOTICE '+sha+' */\n');
@@ -357,6 +361,7 @@ jobs:
           assert(inv.records.some(r=>r.owner==='@neondatabase/serverless@1.0.2'&&r.sha256===expectedNotice),'Public Neon notice missing');
           assert.equal(notices.find(f=>f.path==='third-party-notices/'+expectedNotice+'.txt')?.sha256,expectedNotice);
           for(const p of bundledCandidates){assert(inv.records.some(r=>r.owner===p.name+'@'+p.version+' (Neon bundled candidate)'&&r.sha256===p.notice.sha256));assert.equal(notices.find(f=>f.path==='third-party-notices/'+p.notice.file)?.sha256,p.notice.sha256);}
+          for(const owner of ['buffer-writer@2.0.0 supplemental author attribution','Next ES-module polyfill supplemental source attribution','TC39 relative-indexing proposal supplemental MIT notice','TC39 hasOwn proposal supplemental MIT notice','developit flat/flatMap and Promise.finally (Next ES-module polyfill; Apache-2.0 terms)'])assert(inv.records.some(r=>r.owner===owner),'Missing supplemental notice: '+owner);
           // Use identifiers collected from this exact normal builder invocation.
           // Every marketing JS/CSS file must match the private map record or an
           // exact installed Next asset; no inference from a different preview build.

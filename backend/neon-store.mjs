@@ -384,6 +384,16 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 END NEON BUNDLED NOTICE 492e56ee92e47d39ca91d60ef75f55b1104678fab8f09838206b61b43136e211 */
+/* BEGIN BUFFER-WRITER AUTHOR ATTRIBUTION
+Buffer-writer 2.0.0 — supplemental author attribution
+
+The exact publisher release package.json identifies Brian M. Carlson as author.
+Source: https://github.com/brianc/node-buffer-writer/blob/39d3adbd57b7e53c5e28ef972eb4b07590f38e99/package.json
+Source package.json Git blob: 84c3c528518394f84b24ecb998125a1ef23b7934
+Publisher LICENSE Git blob: 72dc60d84b692387206266939bc34656bcba1e15
+The unmodified MIT license is distributed separately. It contains no named copyright holder.
+Author attribution is not a representation of copyright ownership. Independent disposition remains required.
+END BUFFER-WRITER AUTHOR ATTRIBUTION */
 // Fixed queries only; values are bound through Neon's parameterized SQL tag.
 export function makeNeonStore(sql){
  const expiry=value=>{if(!Number.isFinite(value?.expires))throw Error("expiry required");return new Date(value.expires).toISOString();};

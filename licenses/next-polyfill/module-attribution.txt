@@ -1,0 +1,19 @@
+Next.js 16.5.1 — ES-module polyfill upstream attribution
+
+Release source: https://github.com/vercel/next.js/blob/22ab07987c4de8e903097dd651c3a8ee99816a2a/packages/next-polyfill-module/src/index.js
+Source Git blob: 1e2ab0293a2063e56ebd78c10ccfc23fc76bd4aa
+
+Array.prototype.flat and flatMap: copied from the developit gist, identified by its package metadata as Jason Miller (tiny-array-flat-polyfill), Apache-2.0.
+https://gist.github.com/developit/50364079cf0390a73e745e513fa912d9
+Promise.prototype.finally: Next identifies modified code from this developit gist as Apache-2.0.
+https://gist.github.com/developit/e96097d9b657f2a2f3e588ffde433437
+Full Apache-2.0 terms are included in the product notice inventory. Next's modifications are identified by its release source.
+
+Object.fromEntries: Next identifies modifications from TC39 and feross/fromentries; original pinned MIT notices are included.
+Array.prototype.at: Next identifies modifications from the TC39 relative-indexing proposal.
+Object.hasOwn: Next identifies modifications from the TC39 accessible-object-hasownproperty proposal.
+The MIT notices from the archived proposal snapshots are included as supplementary notices; the exact historical revisions used by Next are not established.
+URL.canParse: Next identifies modifications from core-js; the core-js 3.38.1 MIT notice is included for the nomodule polyfill. The precise source revision of the ES-module URL.canParse snippet remains unverified.
+
+No newly authored copyright line is asserted on behalf of an upstream rights holder.
+Independent review of these source attributions, exact revisions, and notice obligations remains required.

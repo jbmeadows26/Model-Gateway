@@ -44,7 +44,14 @@
         "member": "package/LICENSE",
         "file": "8f71659370c5268d9a1dc962a46232540e8fca63462586d8efaa95aab492a208.txt"
       },
-      "review": "Archive license lacks named copyright holder; review required"
+      "review": "Exact publisher LICENSE lacks named copyright holder; source package author Brian M. Carlson documented separately. Independent disposition required.",
+      "sourceAttribution": {
+        "revision": "39d3adbd57b7e53c5e28ef972eb4b07590f38e99",
+        "packageBlob": "84c3c528518394f84b24ecb998125a1ef23b7934",
+        "licenseBlob": "72dc60d84b692387206266939bc34656bcba1e15",
+        "author": "Brian M. Carlson",
+        "copyrightHolderVerified": false
+      }
     },
     {
       "path": "node_modules/events",
