@@ -52,8 +52,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PUBLISH_INBOX: 'true'
-          REPOSITORY_INTAKE: 'true'
-          PUBLISH_REPOSITORY_INBOX: 'false'
         run: |
           install -d "$RUNNER_TEMP/eg94-supervisor"
           cp .engineering/control-plane/github_supervisor.py "$RUNNER_TEMP/eg94-supervisor/"
@@ -96,4 +94,44 @@ jobs:
           print("LIVE API EVENT REPLAY PASS:",json.dumps(result,sort_keys=True))
           with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
               f.write("## Real CI evidence replay (not live webhook delivery)\n\n"+json.dumps(result,sort_keys=True)+"\n\nNo source writes, inference, activation or acceptance promotion.\n")
+          PY
+
+  repository-intake:
+    if: github.event_name == 'push'
+    needs: policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Verify repository terminal exceptions independently of PR sweep
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          install -d "$RUNNER_TEMP/eg96-intake"
+          cp .engineering/control-plane/github_supervisor.py "$RUNNER_TEMP/eg96-intake/"
+          cd "$RUNNER_TEMP/eg96-intake"
+          python3 - <<'PY'
+          import json, os
+          from datetime import datetime, timedelta, timezone
+          from github_supervisor import API, repository_intake, repository_receipt
+          api=API(os.environ["GH_TOKEN"])
+          # Verify real known repair failures explicitly, even if already published.
+          for rid,sha in [(48661099179,"5d5e0c4b287b110d0ecfcbd50495031c70821bd8"),(48684474755,"dcaa827a6d99d2518405cd8825f668c6e1b6cf4a")]:
+              r=api.call("GET",f"/actions/runs/{rid}/attempts/1")
+              receipt=repository_receipt(api,r)
+              assert receipt["id"]==rid and receipt["head"]==sha and receipt["issue"]==78 and receipt["failed_jobs"]
+              print("LIVE REPAIR RECEIPT:",json.dumps(receipt,sort_keys=True),flush=True)
+          since=(datetime.now(timezone.utc)-timedelta(hours=48)).strftime("%Y-%m-%dT%H:%M:%SZ")
+          result=repository_intake(api,since,write=False)
+          print("EG96 REPOSITORY INTAKE:",json.dumps(result,sort_keys=True),flush=True)
+          assert result["published"]==0 and not result["unverified"],"Incomplete repository intake"
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
+              f.write("## Repository exception coverage — read-only live verification\n\n"+json.dumps(result,sort_keys=True)+"\n")
           PY

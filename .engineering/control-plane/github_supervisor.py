@@ -232,12 +232,19 @@ def repository_intake(api,since,write=False):
     rows=repository_failures(api,since)
     known=existing(api)
     receipts=[];published=0;unverified=[]
-    for r in rows:
-        marker=f"<!-- eg-supervisor:{r['id']}:{r['run_attempt']}:{r['head_sha']} -->"
-        if marker in known: continue
+    pending=[r for r in rows if f"<!-- eg-supervisor:{r['id']}:{r['run_attempt']}:{r['head_sha']} -->" not in known]
+    print("EG96 INVENTORY:",len(rows),"NEW EXACT ATTEMPTS:",len(pending),flush=True)
+    def verify_one(r):
         try:
-            e=repository_receipt(api,r)
+            return r,repository_receipt(api,r)
         except Exception:
+            return r,None
+    # Only independent GETs are concurrent. Publication stays serialized.
+    with cf.ThreadPoolExecutor(max_workers=4) as pool:
+        verified=list(pool.map(verify_one,pending))
+    for r,e in verified:
+        marker=f"<!-- eg-supervisor:{r['id']}:{r['run_attempt']}:{r['head_sha']} -->"
+        if e is None:
             unverified.append(r["id"]);continue
         receipts.append(e)
         if write:
