@@ -56,7 +56,7 @@ def validated_jobs(api,run_id,attempt,sha):
         raise ValueError("duplicate job identity")
     return jobs
 
-def collect(api,track):
+def collect(api,track,only_workflow=None):
     issue,pr,branch,label=track
     p=api.call("GET",f"/pulls/{pr}")
     head=p.get("head",{});sha=head.get("sha","")
@@ -71,6 +71,7 @@ def collect(api,track):
         if r.get("name")=="Engineering GitHub supervisor": continue
         if (r.get("head_sha")!=sha or r.get("head_branch")!=branch or r.get("repository",{}).get("full_name")!=REPO or r.get("head_repository",{}).get("full_name")!=REPO): continue
         if not all(type(r.get(k)) is int and r[k]>0 for k in ("id","run_attempt","workflow_id")): raise ValueError("invalid run identity")
+        if only_workflow is not None and r["workflow_id"]!=only_workflow: continue
         # Only most recent run for each workflow at current exact head.
         rec=dict(id=r["id"],attempt=r["run_attempt"],workflow=r["workflow_id"],status=r["status"],conclusion=r.get("conclusion"),event_trigger=r.get("name") in EVENT_WORKFLOWS)
         out["runs"].append(rec)
@@ -106,7 +107,7 @@ def publish(api,tracks):
         # closed PR, superseded run or changed attempt. GitHub's separate
         # GET/POST calls are not atomic; the record remains exact-head evidence.
         track=next(x for x in TRACKS if x[1]==t["pr"])
-        current=collect(api,track)
+        current=collect(api,track,only_workflow=r['workflow'])
         if current["state"]!="open" or current["head"]!=t["head"] or r not in current["runs"]:
             continue
         ids=", ".join(str(x) for x in r["failed_jobs"]) or "none recorded"
@@ -273,11 +274,11 @@ def main():
             event_error=True
             print("SUPERVISOR EVENT NOT VERIFIED; independent collection continues")
     tracks,unverified=collect_all(api)
-    print(summary(tracks,unverified))
+    print(summary(tracks,unverified),flush=True)
     with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f: f.write(summary(tracks,unverified))
-    print("SUPERVISOR TRACKS:",len(tracks),"TERMINAL TRIAGE:",len(candidates(tracks)))
+    print("SUPERVISOR TRACKS:",len(tracks),"TERMINAL TRIAGE:",len(candidates(tracks)),flush=True)
     if os.environ.get("PUBLISH_INBOX")=="true":
-        n=publish(api,tracks);print("SUPERVISOR PUBLISHED:",n)
+        n=publish(api,tracks);print("SUPERVISOR PUBLISHED:",n,flush=True)
         assert publish(api,tracks)==0,"duplicate publication"
         print("SUPERVISOR DEDUPLICATION PASS")
     if os.environ.get("REPOSITORY_INTAKE")=="true":

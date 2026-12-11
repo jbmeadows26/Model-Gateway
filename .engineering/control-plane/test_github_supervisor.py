@@ -191,3 +191,26 @@ class RepositoryIntakeTests(unittest.TestCase):
         a=self.make_api()
         a.call=lambda *args,**kwargs: {"total_count":1001,"workflow_runs":[]}
         with self.assertRaises(ValueError): repository_failures(a,"2026-12-09T00:00:00Z")
+
+class TargetedPublicationTests(unittest.TestCase):
+    def test_revalidation_does_not_refetch_unrelated_jobs(self):
+        class CountAPI(FakeAPI):
+            def __init__(self):
+                super().__init__()
+                self.other=dict(self.run,id=124,workflow_id=999,conclusion="success")
+                self.calls=[]
+            def call(self,method,path,query=None,body=None):
+                if path=="/actions/runs":
+                    return {"total_count":2,"workflow_runs":[self.run,self.other]}
+                if path.endswith("/jobs"):
+                    self.calls.append(path)
+                    if "/124/" in path:
+                        return {"total_count":1,"jobs":[dict(self.jobs[0],id=322,run_id=124,conclusion="success")]}
+                return super().call(method,path,query,body)
+        a=CountAPI();t=collect(a,a.track)
+        self.assertEqual(len(a.calls),2)
+        a.calls.clear()
+        self.assertEqual(publish(a,[t]),1)
+        self.assertEqual(a.calls,["/actions/runs/123/attempts/1/jobs"])
+        self.assertEqual(publish(a,[t]),0)
+        self.assertEqual(len(a.calls),1)
