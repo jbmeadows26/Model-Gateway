@@ -1,0 +1,36 @@
+name: EG78 Qwen pinned tokenizer and generation audit
+on:
+  push:
+    branches: ['repair/qwen25-general']
+    paths: ['.github/workflows/eg78-qwen-metadata-audit.yml','tests/eg78-qwen-metadata-audit.mjs']
+permissions:
+  contents: read
+concurrency:
+  group: eg78-qwen-metadata-audit
+  cancel-in-progress: false
+jobs:
+  metadata:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify frozen candidate inputs
+        run: |
+          git diff --exit-code de14eeb6ff492adb06ebba5c0adb6d08232f8ac9 HEAD -- scripts/build-qwen25-general-candidate.mjs tests/qwen25-private-general.browser.mjs tests/private-quality-fixtures.mjs
+          node --check tests/eg78-qwen-metadata-audit.mjs
+      - name: Stage exact runtime
+        run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts @huggingface/transformers@3.8.1
+      - name: Audit pinned metadata and native template rendering (no inference)
+        run: node tests/eg78-qwen-metadata-audit.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eg78-qwen-metadata-audit
+          path: eg78-qwen-metadata-evidence.json
+          if-no-files-found: error
+          retention-days: 7
