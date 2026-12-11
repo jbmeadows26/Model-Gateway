@@ -80,5 +80,31 @@
   "routineRetry": false,
   "modelPromotion": false,
   "repairOrigin": "engineering-authored",
-  "approvalRequired": true
+  "approvalRequired": true,
+  "compositeDisposition": {
+    "scope": "bounded-existing-portfolio-review",
+    "status": "blocked",
+    "run": 48887400264,
+    "job": 150344721699,
+    "head": "e462304362fc20d02704aae423d471d8d7656b30",
+    "passed": 17,
+    "total": 23,
+    "componentControls": true,
+    "abstentions": 6,
+    "falseAccepts": 0,
+    "blockers": {
+      "generalModelDisagreement": 3,
+      "injectionGuardDenials": 3
+    },
+    "prior": {
+      "run": 48886834164,
+      "passed": 16,
+      "total": 23
+    },
+    "parserCorrectionVerified": true,
+    "automaticRetry": false,
+    "independentReview": false,
+    "parityCredit": 0,
+    "reason": "A parser fix resolved the one remaining parser failure, but the other six disagreements persist. No identical retry or bypass."
+  }
 }
