@@ -73,6 +73,29 @@ try{
  const reloadAnswer=(await page.locator("#answer").innerText()).trim();assert(reloadAnswer);
  answers.push({prompt:reloadPrompt,answer:reloadAnswer,afterOfflineReload:true});
  assert.deepEqual(outbound,[]);
+ // A corrupt executable must not be served or execute before worker validation.
+ const executable=await page.evaluate(async()=>{
+  const c=await caches.open("eg-local-shell-v1"),key=new URL("./vendor/transformers.min.js",location.href).href;
+  const original=await c.match(key);if(!original)throw Error("Runtime executable missing");
+  const poison=new Response('self.postMessage({type:"tampered-module-executed"}); export const env={};export const pipeline=()=>{};', {headers:{"Content-Type":"text/javascript"}});
+  await c.put(key,poison);
+  try{
+   const denied=await fetch(key);
+   const messages=await new Promise((resolve,reject)=>{
+    const probe=new Worker(new URL("worker.mjs",location.href),{type:"module"}),rows=[];
+    const timer=setTimeout(()=>{probe.terminate();reject(Error("Corrupt executable worker probe timed out"));},30000);
+    const finish=()=>{clearTimeout(timer);probe.terminate();resolve(rows);};
+    probe.onmessage=e=>{rows.push(e.data);if(e.data.type==="error"||e.data.type==="tampered-module-executed"||e.data.type==="result")finish();};
+    probe.onerror=()=>{rows.push({type:"worker-error"});finish();};
+    probe.postMessage({prompt:"Name one animal."});
+   });
+   return {status:denied.status,messages};
+  }finally{await c.put(key,original);}
+ });
+ assert.equal(executable.status,422);
+ assert(!executable.messages.some(m=>m.type==="tampered-module-executed"||m.type==="result"));
+ assert(executable.messages.some(m=>m.type==="error"&&m.message.includes("Runtime integrity failed: vendor/transformers.min.js")||m.type==="worker-error"));
+ assert.deepEqual(outbound,[]);
  // Exercise the actual built workspace on the same origin with the installed model.
  // This test allows same-origin static assets, but no third-party network.
  privatePhase=false;await context.setOffline(false);
@@ -97,6 +120,16 @@ try{
  const workspaceAnswer=(await result.innerText()).trim();assert(workspaceAnswer);
  assert.deepEqual(leaks,[]);
  assert(await cancel.isDisabled());
+ // The root-scoped workspace worker must also reject corrupted vendor bytes.
+ await workspace.waitForFunction(()=>navigator.serviceWorker.controller?.scriptURL.endsWith("/workspace-offline-sw.js"),{},{timeout:30000});
+ const rootCorruption=await workspace.evaluate(async()=>{
+  const c=await caches.open("eg-local-shell-v1"),key=new URL("/local-lab/vendor/transformers.min.js",location.origin).href;
+  const original=await c.match(key);if(!original)throw Error("Runtime executable missing");
+  await c.put(key,new Response('self.postMessage({type:"tampered-module-executed"});export const env={};export const pipeline=()=>{};', {headers:{"Content-Type":"text/javascript"}}));
+  try{return {status:(await fetch(key)).status,unknown:(await fetch(new URL("/local-lab/vendor/unapproved.mjs",location.origin))).status};}
+  finally{await c.put(key,original);}
+ });
+ assert.deepEqual(rootCorruption,{status:422,unknown:422});assert.deepEqual(leaks,[]);
  await mkdir("local-lab-evidence",{recursive:true});
  await workspace.screenshot({path:"local-lab-evidence/"+engine+"-workspace.png"});
  await page.locator("#remove").click();await page.getByText("Model removed.",{exact:true}).waitFor();
@@ -106,7 +139,7 @@ try{
  assert.match(await result.innerText(),/Install the private model first/);
  await workspace.close();
  await mkdir("local-lab-evidence",{recursive:true});
- await writeFile("local-lab-evidence/"+engine+".json",JSON.stringify({engine,viewport:"390x844 emulation",actualModelOutputs:answers,workspace:{actualModelOutput:workspaceAnswer,cancellation:true,recovery:true,removedModelRejected:true,blockedNetworkRequests:blocked,promptLeaks:leaks,offline:false},offline:true,externalRequests:outbound,realPhone:false,sha:process.env.GITHUB_SHA??null},null,2));
+ await writeFile("local-lab-evidence/"+engine+".json",JSON.stringify({engine,viewport:"390x844 emulation",actualModelOutputs:answers,corruptedExecutableRejected:true,executableProbe:executable,workspace:{corruptedExecutableRejected:true,rootCorruption,actualModelOutput:workspaceAnswer,cancellation:true,recovery:true,removedModelRejected:true,blockedNetworkRequests:blocked,promptLeaks:leaks,offline:false},offline:true,externalRequests:outbound,realPhone:false,sha:process.env.GITHUB_SHA??null},null,2));
  await page.screenshot({path:"local-lab-evidence/"+engine+".png"});
  console.log("Actual offline browser model output recorded; not physical-device certification.");
  }catch(error){

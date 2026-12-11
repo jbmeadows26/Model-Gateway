@@ -25,15 +25,15 @@ try{
  execFileSync("tar",["-xzf",tar],{cwd:temp});
  const pkg=JSON.parse(readFileSync(join(temp,"package/package.json"),"utf8"));assert.equal(pkg.version,runtime);
  rmSync(out,{recursive:true,force:true});cpSync("local-lab",out,{recursive:true});mkdirSync(join(out,"vendor"),{recursive:true});
- const dist=join(temp,"package/dist"),runtimeFiles=[];
+ const dist=join(temp,"package/dist"),runtimeFiles=[],runtimeHashes={};
  for(const name of readdirSync(dist)){
   if(!/^(?:transformers\.min\.js|ort-wasm[^/]+\.(?:mjs|wasm))$/.test(name))continue;
-  cpSync(join(dist,name),join(out,"vendor",name));runtimeFiles.push("vendor/"+name);
+  cpSync(join(dist,name),join(out,"vendor",name));runtimeFiles.push("vendor/"+name);runtimeHashes["vendor/"+name]=createHash("sha256").update(readFileSync(join(dist,name))).digest("hex");
  }
  assert(runtimeFiles.includes("vendor/transformers.min.js"));assert(runtimeFiles.some(x=>x.endsWith(".wasm")));
  for(const name of ["LICENSE","NOTICE","README.md"])if(existsSync(join(temp,"package",name)))cpSync(join(temp,"package",name),join(out,"vendor",name));
  const card=await fetch("https://huggingface.co/"+model+"/resolve/"+revision+"/README.md",{signal:AbortSignal.timeout(30000)});assert(card.ok);
  const cardText=await card.text();assert(/license:\s*apache-2\.0/i.test(cardText));writeFileSync(join(out,"MODEL-CARD.md"),cardText);
- writeFileSync(join(out,"manifest.json"),JSON.stringify({model,revision,runtime,license:"Apache-2.0",runtimeIntegrity:integrity,files,runtimeFiles},null,2));
+ writeFileSync(join(out,"manifest.json"),JSON.stringify({model,revision,runtime,license:"Apache-2.0",runtimeIntegrity:integrity,files,runtimeFiles,runtimeHashes},null,2));
  console.log("Isolated browser candidate built; artifact review and actual inference still required.");
 }finally{rmSync(temp,{recursive:true,force:true});}

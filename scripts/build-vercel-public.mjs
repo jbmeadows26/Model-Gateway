@@ -146,14 +146,14 @@ mountPrivateWorkspace({
   // Cache only the explicitly enumerated public workspace shell; no user data, API responses or marketing pages.
   const assets=['/workspace','/style.css?v=elephant-14','/app.mjs?v=elephant-marketing-entry-1','/engine.mjs','/orchestrator.mjs','/local-workspace.mjs'];
   const manifest=JSON.parse(readFileSync(path.join(target,'manifest.json'),'utf8'));
-  const labAssets=['worker.mjs','manifest.json',...manifest.runtimeFiles].map(f=>'/local-lab/'+f);
+  const labAssets=['worker.mjs','manifest.json','runtime-integrity.js','security-integrity.js','security-integrity.mjs',...manifest.runtimeFiles].map(f=>'/local-lab/'+f);
   const hash=createHash('sha256');
   for(const url of [...assets,...labAssets]) {
     const file=url==='/workspace'?'workspace.html':url.slice(1).split('?')[0];
     hash.update(url);hash.update(readFileSync(path.join(output,file)));
   }
   const revision=hash.digest('hex').slice(0,24);
-  writeFileSync(path.join(output,'workspace-offline-sw.js'),`const cacheName="eg-workspace-shell-${revision}";
+  writeFileSync(path.join(output,'workspace-offline-sw.js'),readFileSync(path.join(target,'runtime-integrity.js'),'utf8')+`\nconst cacheName="eg-workspace-shell-${revision}";
 const workspaceAssets=new Set(${JSON.stringify(assets)}),labAssets=new Set(${JSON.stringify(labAssets)});
 const key=u=>u.pathname+u.search;
 self.addEventListener("install",event=>event.waitUntil((async()=>{
@@ -170,6 +170,22 @@ self.addEventListener("fetch",event=>{
  if(req.method!=="GET"||u.origin!==self.location.origin)return;
  if(workspaceAssets.has(key(u))){
   event.respondWith((async()=>await (await caches.open(cacheName)).match(u.href)||fetch(req))());return;
+ }
+ // The root worker can also serve dedicated-worker module requests.
+ // Revalidate the exact executable bytes and deny unknown/altered modules without network fallback.
+ if(u.pathname.startsWith("/local-lab/vendor/")&&/\\.(?:m?js|wasm)$/i.test(u.pathname)){
+  event.respondWith((async()=>{
+   try{
+    if(u.search)throw Error("Unexpected executable URL");
+    const c=await caches.open("eg-local-shell-v1"),scope=new URL("/local-lab/",self.location.origin);
+    const relative=u.pathname.slice(scope.pathname.length),mres=await c.match(new URL("manifest.json",scope).href);
+    if(!mres?.ok)throw Error("Runtime manifest missing");
+    const m=await mres.json();globalThis.egRuntimeIntegrity.validate(m);
+    if(!Object.hasOwn(m.runtimeHashes,relative))throw Error("Unapproved executable");
+    const bytes=await globalThis.egRuntimeIntegrity.bytes(await c.match(u.href),m.runtimeHashes[relative],relative);
+    return new Response(bytes,{headers:{"Content-Type":relative.endsWith(".wasm")?"application/wasm":"text/javascript","X-Content-Type-Options":"nosniff"}});
+   }catch{return new Response("Runtime executable integrity failed",{status:422});}
+  })());return;
  }
  // The lab installs and validates its own runtime; share only exact public runtime asset URLs.
  if(labAssets.has(key(u)))event.respondWith((async()=>await (await caches.open("eg-local-shell-v1")).match(u.href)||fetch(req))());
