@@ -11,11 +11,11 @@ assert.equal(manifest.productionApproved,false);assert.equal(manifest.redistribu
 const expectedModels={
  general:['HuggingFaceTB/SmolLM2-135M-Instruct','12fd25f77366fa6b3b4b768ec3050bf629380bac'],
  retrieval:['Xenova/bge-small-en-v1.5','ea104dacec62c0de699686887e3f920caeb4f3e3'],
- entailment:['cross-encoder/nli-deberta-v3-xsmall','a150876415327c80daeff35ca6f68f5c24'],
+ entailment:['cross-encoder/nli-deberta-v3-xsmall','a150876415327c80daeff35ca6f68f5ed8cf5c24'],
  guard:['Horizon-Labs/prompt-injection-guard-small','b8913c48ad49cc55f5bd021410ea9af57583d937']
 };
 assert.equal(manifest.records.length,4);
-for(const [key,[model,rev]] of Object.entries(expectedModels)){const r=manifest.records.find(x=>x.key===key);assert(r&&r.model===model&&r.revision===rev);}
+for(const [key,[model,rev]] of Object.entries(expectedModels)){const r=manifest.records.find(x=>x.key===key);assert(r,'missing manifest role '+key);assert.equal(r.model,model,'model identity '+key);assert.equal(r.revision,rev,'revision identity '+key);}
 env.allowRemoteModels=false;env.allowLocalModels=true;env.localModelPath='/models/';env.useFSCache=false;env.useBrowserCache=false;
 const options={device:'cpu',dtype:'q8',local_files_only:true};
 const requests=JSON.parse(await readFile('/work/requests.json','utf8'));
