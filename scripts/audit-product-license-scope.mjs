@@ -37,7 +37,9 @@ async function trace(entries){
  const seen=new Map(),external=new Set(),todo=[...entries],unparsed=[];
  while(todo.length){
   const p=todo.pop();if(seen.has(p))continue;
-  assert(/^(?:api|backend|netlify)\/[^\0]+\.mjs$/.test(p));
+  // The backend deliberately shares the workspace's pure orchestration modules.
+  // Admit only the reviewed shared paths, not arbitrary repository traversal.
+  assert(/^(?:api|backend|netlify)\/[^\0]+\.mjs$/.test(p)||["site/fact-check/orchestrator.mjs","site/fact-check/engine.mjs"].includes(p),"Unexpected traced source path: "+p);
   const b=await readFile(p),s=b.toString("utf8");
   seen.set(p,sha(b));
   // All current entry modules use literal ESM imports. Flag dynamic imports or
