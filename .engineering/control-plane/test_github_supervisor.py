@@ -214,3 +214,25 @@ class TargetedPublicationTests(unittest.TestCase):
         self.assertEqual(a.calls,["/actions/runs/123/attempts/1/jobs"])
         self.assertEqual(publish(a,[t]),0)
         self.assertEqual(len(a.calls),1)
+
+class CancelledReceiptTests(unittest.TestCase):
+    def test_exact_cancelled_zero_jobs_is_not_test_failure(self):
+        from github_supervisor import repository_receipt
+        a=RepositoryIntakeTests().make_api()
+        a.run["conclusion"]="cancelled";a.jobs=[]
+        r=repository_receipt(a,a.run)
+        self.assertEqual(r["classification"],"cancelled-with-no-jobs")
+        self.assertEqual(r["job_count"],0);self.assertEqual(r["failed_jobs"],[])
+    def test_failed_run_zero_jobs_still_rejected(self):
+        from github_supervisor import repository_receipt
+        a=RepositoryIntakeTests().make_api();a.jobs=[]
+        with self.assertRaises(ValueError): repository_receipt(a,a.run)
+    def test_cancelled_inconsistent_job_total_rejected(self):
+        from github_supervisor import repository_receipt
+        a=RepositoryIntakeTests().make_api();a.run["conclusion"]="cancelled"
+        call=a.call
+        def bad(method,path,query=None,body=None):
+            if path.endswith("/jobs"): return {"total_count":1,"jobs":[]}
+            return call(method,path,query,body)
+        a.call=bad
+        with self.assertRaises(ValueError): repository_receipt(a,a.run)

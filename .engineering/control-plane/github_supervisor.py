@@ -45,10 +45,10 @@ class API:
             raw=r.read(8_000_001)
             if len(raw)>8_000_000: raise ValueError("oversize GitHub result")
             return json.loads(raw)
-def validated_jobs(api,run_id,attempt,sha):
+def validated_jobs(api,run_id,attempt,sha,*,allow_empty_cancelled=False):
     result=api.call("GET",f"/actions/runs/{run_id}/attempts/{attempt}/jobs",{"per_page":100})
     jobs=result.get("jobs",[])
-    if not isinstance(jobs,list) or not jobs or result.get("total_count")!=len(jobs) or len(jobs)>100:
+    if not isinstance(jobs,list) or (not jobs and not allow_empty_cancelled) or result.get("total_count")!=len(jobs) or len(jobs)>100:
         raise ValueError("job coverage incomplete")
     if any(j.get("run_id")!=run_id or j.get("run_attempt")!=attempt or j.get("head_sha")!=sha or type(j.get("id")) is not int or j["id"]<1 or j.get("status")!="completed" for j in jobs):
         raise ValueError("job identity mismatch")
@@ -223,11 +223,11 @@ def repository_receipt(api,r):
         raise ValueError("repository attempt mismatch")
     if actual.get("status")!="completed" or actual.get("conclusion") not in FAILURES:
         raise ValueError("not a terminal failure")
-    jobs=validated_jobs(api,r["id"],r["run_attempt"],r["head_sha"])
+    jobs=validated_jobs(api,r["id"],r["run_attempt"],r["head_sha"],allow_empty_cancelled=actual["conclusion"]=="cancelled")
     branch=r.get("head_branch")
     track=next((t for t in TRACKS if t[2]==branch),None)
     issue=track[0] if track else 78 if isinstance(branch,str) and branch in {"repair/bonsai2-general","repair/qwen25-general","repair/qwen35-08b-litert","repair/ministral3-performance"} else 96
-    return dict(issue=issue,id=r["id"],attempt=r["run_attempt"],head=r["head_sha"],conclusion=r["conclusion"],failed_jobs=[j["id"] for j in jobs if j.get("conclusion") in FAILURES])
+    return dict(issue=issue,id=r["id"],attempt=r["run_attempt"],head=r["head_sha"],conclusion=r["conclusion"],job_count=len(jobs),classification="cancelled-with-no-jobs" if not jobs else "terminal-jobs-verified",failed_jobs=[j["id"] for j in jobs if j.get("conclusion") in FAILURES])
 
 def repository_intake(api,since,write=False):
     rows=repository_failures(api,since)
@@ -250,7 +250,7 @@ def repository_intake(api,since,write=False):
         receipts.append(e)
         if write:
             jobs=", ".join(str(j) for j in e["failed_jobs"]) or "none recorded"
-            body=f"{marker}\n**Repository CI exception — terminal receipt**\n\n[Source issue #{e['issue']}]({WEB}/issues/{e['issue']}) · [run {e['id']}]({WEB}/actions/runs/{e['id']}) · attempt {e['attempt']} · head `{e['head']}`.\n\nConclusion: {e['conclusion']}. Failed jobs: {jobs}. Historical exact-attempt evidence only; current impact, remediation and owner intervention require source-track review. No automatic retries or acceptance."
+            body=f"{marker}\n**Repository CI exception — terminal receipt**\n\n[Source issue #{e['issue']}]({WEB}/issues/{e['issue']}) · [run {e['id']}]({WEB}/actions/runs/{e['id']}) · attempt {e['attempt']} · head `{e['head']}`.\n\nConclusion: {e['conclusion']}. Classification: {e['classification']}. Jobs: {e['job_count']}. Failed jobs: {jobs}. Historical exact-attempt evidence only; current impact, remediation and owner intervention require source-track review. No automatic retries or acceptance."
             reply=api.call("POST",INBOX,body=body)
             if type(reply.get("id")) is not int or reply.get("user",{}).get("login")!="github-actions[bot]" or marker not in reply.get("body",""):
                 raise ValueError("unverified repository publication")
