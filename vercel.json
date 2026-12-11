@@ -8,10 +8,12 @@
   ],
   "functions": {
     "api/gateway/[...path].mjs": {
-      "maxDuration": 60
+      "maxDuration": 60,
+      "includeFiles": "node_modules/@neondatabase/serverless/LICENSE"
     },
     "api/gateway/dispatch.mjs": {
-      "maxDuration": 60
+      "maxDuration": 60,
+      "includeFiles": "node_modules/@neondatabase/serverless/LICENSE"
     }
   },
   "headers": [
