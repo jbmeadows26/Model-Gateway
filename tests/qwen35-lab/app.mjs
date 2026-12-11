@@ -1,3 +1,4 @@
+import {assertBackendArtifact} from '../eg78-qwen35-backend-policy.mjs';
 import {Engine,Backend,SamplerType,loadLiteRtLm} from '@litert-lm/core';
 const status=document.querySelector('#status'),manifest=await(await fetch('/manifest.json')).json();
 const modelName='eg-qwen35-08b-'+manifest.revision+'.litertlm';
@@ -37,14 +38,15 @@ globalThis.lab={
   return {...verification,storage:'OPFS',size:file.size};
  },
  async load(){
+  assertBackendArtifact(manifest.file,'GPU');
   if(!navigator.gpu)throw Error('WebGPU unavailable');
   if(!verifiedModel)throw Error('No fully verified local model');
-  if(Backend.GPU_ARTISAN===undefined)throw Error('GPU_ARTISAN backend unavailable');
+  if(Backend.GPU===undefined)throw Error('GPU backend unavailable');
   try{
    await loadLiteRtLm(new URL('/wasm/',location.origin).href);
-   engine=await Engine.create({model:verifiedModel,backend:Backend.GPU_ARTISAN,benchmarkEnabled:true,mainExecutorSettings:{maxNumTokens:1024}});
-   if(engine.settings.backend!==Backend.GPU_ARTISAN)throw Error('Unexpected resolved backend: '+engine.settings.backend);
-   return {backend:engine.settings.backend,backendName:'GPU_ARTISAN',runtime:manifest.version,storage:'OPFS random-access File'};
+   engine=await Engine.create({model:verifiedModel,backend:Backend.GPU,benchmarkEnabled:true,mainExecutorSettings:{maxNumTokens:1024}});
+   if(engine.settings.backend!==Backend.GPU)throw Error('Unexpected resolved backend: '+engine.settings.backend);
+   return {backend:engine.settings.backend,backendName:'GPU',runtime:manifest.version,storage:'OPFS random-access File'};
   }catch(e){await engine?.delete();engine=null;throw e;}finally{verifiedModel=null;}
  },
  async run(prompt){

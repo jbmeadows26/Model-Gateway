@@ -28,7 +28,7 @@ try{
  assert.equal(await page.locator('#status').textContent(),'Verified installation');assert.equal(downloads,manifest.chunks.length);evidence.installation=true;
  await context.setOffline(true);await page.reload();await page.waitForFunction(()=>!!globalThis.lab&&document.querySelector('#status').textContent==='Ready',{},{timeout:120000});
  evidence.offlineIntegrity=await page.evaluate(()=>globalThis.lab.verifyInstalled());assert.equal(evidence.offlineIntegrity.verifiedBytes,manifest.bytes);assert.equal(evidence.offlineIntegrity.chunkCount,manifest.chunks.length);assert.equal(evidence.offlineIntegrity.storage,'OPFS');assert.equal(downloads,manifest.chunks.length);
- evidence.runtime=await bounded(page.evaluate(()=>globalThis.lab.load()),180000,'Engine initialization');assert.equal(evidence.runtime.backendName,'GPU_ARTISAN');assert.equal(downloads,manifest.chunks.length);
+ evidence.runtime=await bounded(page.evaluate(()=>globalThis.lab.load()),180000,'Engine initialization');assert.equal(evidence.runtime.backendName,'GPU');assert.equal(downloads,manifest.chunks.length);
  const frozen=qualityCases.filter(c=>c.role==='general');assert.equal(frozen.length,3);
  const heldout=Object.freeze([
   Object.freeze({id:'heldout-field',prompt:'The room code is H19. The gate code is R64. Return only the gate code.',expected:'R64'}),

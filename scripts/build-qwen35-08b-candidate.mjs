@@ -1,9 +1,11 @@
+import {assertBackendArtifact} from '../tests/eg78-qwen35-backend-policy.mjs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {mkdir,readFile,writeFile,cp,readdir,stat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {build} from 'esbuild';
 const root='acceptance-qwen35-08b',model='litert-community/Qwen3.5-0.8B',revision='7c656dc9e84b135df6b702e54fbe14a05c67abb8',file='Qwen3.5-0.8B_mixed48_h1024.litertlm',digest='61c65dbcaa86461184df1b60a82941c5d3e65fb535411d1b2192ccf222e98b35',bytes=486539264;
+assertBackendArtifact(file,'GPU');
 const chunkSize=16*1024*1024,version='0.20.1';
 const get=async(url,timeout=60000)=>{const r=await fetch(url,{signal:AbortSignal.timeout(timeout)});assert(r.ok,url+' '+r.status);return r;};
 const metadata=await(await get('https://huggingface.co/api/models/'+model+'/revision/'+revision)).json();
