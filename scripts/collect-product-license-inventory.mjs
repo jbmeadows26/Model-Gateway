@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import {execFileSync} from "node:child_process";
+import {mkdtemp,rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {fetchEvidence} from "./fetch-security-evidence.mjs";
 import {createHash} from "node:crypto";
 import {readFile,readdir,lstat,mkdir,writeFile,realpath} from "node:fs/promises";
 import {resolve,join,relative,sep} from "node:path";
@@ -59,6 +63,52 @@ if(project==="marketing"){
  }
  await walk(base);
 }
-const result={schema:"eg.product-license-inventory.v1",sourceCommit:process.env.GITHUB_SHA??null,project,platform:process.platform,arch:process.arch,lockSha256:sha(lockBytes),locked:records.length,installed:records.filter(r=>r.installed).length,findings,records,compiled,redistributionApproved:false,outputMappingVerified:false,independentReview:false};
+// Resolve the checked-out commit, never GitHub's synthetic merge SHA.
+const sourceCommit=execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim();
+assert.match(sourceCommit,/^[a-f0-9]{40}$/);
+if(process.env.EG_EXPECTED_HEAD)assert.equal(sourceCommit,process.env.EG_EXPECTED_HEAD,"Checkout identity mismatch");
+const temp=await mkdtemp(join(tmpdir(),"eg-license-archives-")),archiveEvidence=[],archives=new Map();
+try{
+ for(const finding of findings){
+  const row=records.find(r=>r.path===finding.path);
+  let archivePath=row.path,entry=lock.packages[archivePath],prefix="package/";
+  // Bundled packages must be evidenced from their exact containing archive,
+  // not a separately published version with no independent lock digest.
+  while(entry.inBundle){
+   const at=archivePath.lastIndexOf("/node_modules/");
+   assert(at>0,"Bundled package has no locked parent");
+   prefix="package/"+row.path.slice(at+1)+"/";
+   archivePath=archivePath.slice(0,at);
+   entry=lock.packages[archivePath];assert(entry,"Missing bundled parent");
+  }
+  assert.match(entry.integrity,/^sha512-[A-Za-z0-9+/]+={0,2}$/);
+  const url=new URL(entry.resolved);assert.equal(url.origin,"https://registry.npmjs.org");assert.equal(url.username+url.password+url.search+url.hash,"");
+  let archive=archives.get(archivePath);
+  if(!archive){
+   const response=await fetchEvidence(url,{attempts:2});
+   const reader=response.body.getReader(),chunks=[];let total=0;
+   try{for(;;){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;assert(total<=128*1024*1024,"Archive size cap");chunks.push(Buffer.from(value));}}finally{await reader.cancel().catch(()=>{});}
+   const bytes=Buffer.concat(chunks);assert.equal("sha512-"+createHash("sha512").update(bytes).digest("base64"),entry.integrity,"Locked tarball digest mismatch");
+   const file=join(temp,String(archives.size)+".tgz");await writeFile(file,bytes);
+   const names=execFileSync("tar",["-tzf",file],{encoding:"utf8",maxBuffer:8*1024*1024,timeout:30000}).split("\n").filter(Boolean);
+   archive={file,names,sha256:sha(bytes)};archives.set(archivePath,archive);
+  }
+  const read=path=>{assert(archive.names.filter(n=>n===path).length===1,"Ambiguous archive member");return execFileSync("tar",["-xOzf",archive.file,"--",path],{maxBuffer:16*1024*1024,timeout:30000});};
+  const pkg=JSON.parse(read(prefix+"package.json"));assert.equal(pkg.name,row.name);assert.equal(pkg.version,row.version);
+  const docs=[];
+  for(const path of archive.names.filter(n=>n.startsWith(prefix)&&!n.endsWith("/"))){
+   const name=path.slice(prefix.length);
+   if(name.includes("/node_modules/")||name.startsWith("node_modules/")||name.split("/").some(x=>x===".."||x==="."))continue;
+   const parts=name.split("/");
+   if(parts.length>4||!(/^(?:readme|licen[sc]e|notice|copying|copyright|third[-_ ]?party|authors|attribution)(?:[._ -].*)?$/i.test(parts.at(-1))))continue;
+   if(parts.length>1&&!parts.slice(0,-1).some(x=>/^(?:licenses?|notices?|legal|docs?)$/i.test(x)))continue;
+   const b=read(path),digest=sha(b);await writeFile(join(out,"notices",digest),b);
+   docs.push({archiveMember:path,sha256:digest,size:b.length});
+  }
+  archiveEvidence.push({path:row.path,name:row.name,version:row.version,archivePath,archiveSha256:archive.sha256,lockIntegrity:entry.integrity,declaredLicense:pkg.license??null,repository:pkg.repository??null,docs,requiresHumanReview:true});
+ }
+ assert.equal(archiveEvidence.length,findings.length);
+}finally{await rm(temp,{recursive:true,force:true});}
+const result={schema:"eg.product-license-inventory.v1",sourceCommit,workflowEventSha:process.env.GITHUB_SHA??null,archiveEvidence,project,platform:process.platform,arch:process.arch,lockSha256:sha(lockBytes),locked:records.length,installed:records.filter(r=>r.installed).length,findings,records,compiled,redistributionApproved:false,outputMappingVerified:false,independentReview:false};
 await writeFile(join(out,"inventory.json"),JSON.stringify(result,null,2)+"\n");
-console.log(JSON.stringify({project,locked:result.locked,installed:result.installed,reviewFindings:findings.length,compiledEvidence:compiled.length,redistributionApproved:false}));
+console.log(JSON.stringify({project,locked:result.locked,installed:result.installed,reviewFindings:findings.length,compiledEvidence:compiled.length,verifiedFlaggedArchives:archiveEvidence.length,sourceCommit,redistributionApproved:false}));

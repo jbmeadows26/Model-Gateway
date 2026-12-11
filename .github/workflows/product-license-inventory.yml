@@ -8,7 +8,7 @@ jobs:
   inventory:
     if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
@@ -31,7 +31,7 @@ jobs:
       - name: Collect exact installed package declarations and notice bytes
         env:
           PROJECT: ${{ matrix.project }}
-          GITHUB_SHA: ${{ github.event.pull_request.head.sha }}
+          EG_EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           node scripts/collect-product-license-inventory.mjs "$PROJECT"
           git diff --exit-code -- package-lock.json marketing/package-lock.json
