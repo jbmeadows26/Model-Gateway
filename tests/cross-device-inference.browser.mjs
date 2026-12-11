@@ -51,14 +51,31 @@ try{
  const quotaContext=await browser.newContext();
  let quotaStatus;
  try{
-  await quotaContext.addInitScript(()=>{Object.defineProperty(navigator.storage,"estimate",{configurable:true,value:async()=>({quota:1024,usage:1023})});});
   const quotaPage=await quotaContext.newPage();
   const quotaDownloads=[];
   quotaContext.on("request",r=>{if(r.url().startsWith("https://huggingface.co/"))quotaDownloads.push(r.url());});
   await quotaPage.goto(origin+"/local-lab/");
   await quotaPage.getByText("Ready to download.",{exact:true}).waitFor({timeout:120000});
+  // Install the test double in the actual controlled document, after SW
+  // activation. Confirm the browser exposes it before triggering installation.
+  const estimate=await quotaPage.evaluate(async()=>{
+   const storage=navigator.storage;
+   if(!storage)throw Error("StorageManager unavailable in quota fixture");
+   window.__egQuotaCalls=0;
+   const estimate=async()=>{window.__egQuotaCalls++;return {quota:1024,usage:1023};};
+   Object.defineProperty(Object.getPrototypeOf(storage),"estimate",{configurable:true,value:estimate});
+   Object.defineProperty(storage,"estimate",{configurable:true,value:estimate});
+   return await navigator.storage.estimate();
+  });
+  assert.deepEqual(estimate,{quota:1024,usage:1023});
   await quotaPage.locator("#consent").check();await quotaPage.locator("#install").click();
-  await quotaPage.getByText("Insufficient browser storage.",{exact:true}).waitFor({timeout:15000});
+  try{
+   await quotaPage.getByText("Insufficient browser storage.",{exact:true}).waitFor({timeout:15000});
+  }catch(e){
+   console.error("Quota fixture diagnostic: "+JSON.stringify(await quotaPage.evaluate(()=>({calls:window.__egQuotaCalls,status:document.getElementById("status")?.textContent}))));
+   throw e;
+  }
+  assert.equal(await quotaPage.evaluate(()=>window.__egQuotaCalls),2,"Install must actually consult the injected estimate");
   assert(await quotaPage.locator("#run").isDisabled());
   assert(await quotaPage.locator("#install").isEnabled());
   assert.deepEqual(quotaDownloads,[]);
