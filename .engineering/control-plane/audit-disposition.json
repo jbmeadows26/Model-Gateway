@@ -155,7 +155,22 @@
       "independentReview": false,
       "compositeApproved": false,
       "parityCredit": 0,
-      "automaticRetry": false
+      "automaticRetry": false,
+      "independentDiagnosticAcceptance": {
+        "status": "accepted",
+        "scope": "limited frozen diagnostic correctness only",
+        "comment": 7640392818,
+        "reviewedHead": "b701412066948225c01132b796f21c0299b99706",
+        "passed": 23,
+        "total": 23
+      },
+      "strictAcceptance": {
+        "status": "blocked",
+        "passed": 20,
+        "total": 23,
+        "reason": "Three guard-denied cases require genuinely independent authorized adjudication; no denied instruction or patch authorization released.",
+        "assignment": 7642715991
+      }
     }
   }
 }
