@@ -10,7 +10,7 @@ import {resolve,dirname,sep} from 'node:path';
 const root=resolve(process.argv[2]),manifestPath=process.argv[3];
 const standard=['config.json','tokenizer.json','tokenizer_config.json','special_tokens_map.json'];
 const specs=[
- {key:'guard',model:'Horizon-Labs/prompt-injection-guard-small',revision:'e06f9626dc214338093993e1ac7a6bc687b1a555',license:'apache-2.0',upstream:'jhu-clsp/mmBERT-small',upstreamRevision:'abc32620dd4f6ab06f5fbe905dc25f310618e09f',upstreamLicense:'mit',weight:'onnx/model_quantized.onnx',limit:400000000,files:[...standard,'LICENSE','NOTICE','SHA256SUMS']}
+ {key:'guard',model:'Horizon-Labs/prompt-injection-guard-base',revision:'ada120c45cc8b32ef3e692b84f9cb3810bb3ed89',license:'apache-2.0',upstream:'jhu-clsp/mmBERT-base',upstreamRevision:'c5955035435e2bf121cde7f3c8863ef52ff35d82',upstreamLicense:'mit',weight:'onnx/model_quantized.onnx',limit:800000000,files:[...standard,'LICENSE','NOTICE','SHA256SUMS']}
 ];
 const get=async(path,ms=30000)=>{const r=await fetch('https://huggingface.co/'+path,{signal:AbortSignal.timeout(ms)});assert(r.ok,'Pinned public artifact HTTP '+r.status);return r;};
 const meta=async(id,rev)=>{const m=await(await get('api/models/'+id+'/revision/'+rev)).json();assert.equal(m.id,id);assert.equal(m.sha,rev);assert(!m.private&&!m.gated);return m;};
@@ -24,7 +24,7 @@ for(const s of specs){
   const kind=f.lfs?'sha256':'git-sha1',hash=f.lfs?.oid??f.oid;
   assert(Number.isSafeInteger(f.size)&&f.size>0&&f.size<s.limit);
   assert((kind==='sha256'?/^[a-f0-9]{64}$/:/^[a-f0-9]{40}$/).test(hash));
-  if(path===s.weight){assert.equal(kind,'sha256');s.hash=hash;}
+  if(path===s.weight){assert.equal(kind,'sha256');assert.notEqual(hash,'5e4511b71f5010358ea714c3dd829187f3c11f3dbbf7f59bf5746b74ed804ef7','refuse identical rejected weights');s.hash=hash;}
   return {path,size:f.size,kind,hash,localPath:path===s.weight&&s.alias?s.alias:path};
  });
  assert(files.reduce((a,f)=>a+f.size,0)<s.limit);
