@@ -20,7 +20,7 @@ function shape(r){
  check((['LOWER','TEXT'].includes(r.contract))===(r.bound!==null));
  check(r.contract==='MEMBERSHIP'?['python','absent'].includes(r.form):['function','expression'].includes(r.form));
  check(r.form==='absent'?r.candidate==='' : r.candidate.trim().length>0);
- check(r.form==='expression'?contracts[r.contract]===1:r.parameter===null);
+ check(r.form==='expression'?contracts[r.contract]===1:r.form==='python'||r.form==='absent'?name(r.parameter):r.parameter===null);
 }
 function tokenize(s){
  const out=[];let pos=0;
@@ -33,7 +33,8 @@ function jsTree(r){
  const expect=x=>check(take()===x);
  let params=[];
  if(r.form==='function'){
-  expect('function');check(name(take()));expect('(');
+  check(!/\breturn[ \t]*[\r\n]/.test(r.candidate));
+  expect('function');const fn=take();check(name(fn));if(r.contract==='TEXT')check(fn==='validText');expect('(');
   if(peek()!==')'){params.push(take());if(peek()===','){take();params.push(take());}}
   expect(')');expect('{');expect('return');
  }else if(r.parameter!==null)params=[r.parameter];
@@ -113,18 +114,20 @@ function samples(r){
 function python(r){
  if(r.form==='absent')return [false,true,true,true,true,false];
  const s=r.candidate.trim();
+ check(!/\r|\t/.test(s));
+ check(!s.includes('\n')||/^[^\n]+:\n {4}raise [^\n]+$/.test(s));
  const id='([A-Za-z_][A-Za-z0-9_]{0,31})';
  const quoted="(['\"])([A-Za-z_][A-Za-z0-9_]{0,31})\\1";
  // Fixed diagnostic text grammar; no arbitrary message payloads, escape sequences or comments.
  const tail=String.raw`\s*:\s*raise\s+ValueError\(\s*(?:"missing [A-Za-z_][A-Za-z0-9_]*(?: field)?"|'missing [A-Za-z_][A-Za-z0-9_]*(?: field)?')\s*\)$`;
  let m,kind,k;
- if((m=s.match(new RegExp('^if\\s+'+quoted+'\\s+not\\s+in\\s+'+id+'(?:\\.keys\\(\\))?'+tail)))){kind='member';k=m[2];check(name(m[3]));}
- else if((m=s.match(new RegExp('^if\\s+not\\s*\\(\\s*'+quoted+'\\s+in\\s+'+id+'\\s*\\)'+tail)))){kind='member';k=m[2];check(name(m[3]));}
- else if((m=s.match(/^if\s+([A-Za-z_]\w*)\.get\(\s*(['"])([A-Za-z_]\w*)\2\s*\)\s+is\s+None\s*:\s*raise\s+ValueError\(\s*(?:"missing [A-Za-z_]\w*(?: field)?"|'missing [A-Za-z_]\w*(?: field)?')\s*\)$/))){kind='null';k=m[3];check(name(m[1]));}
- else if((m=s.match(/^([A-Za-z_]\w*)\.setdefault\(\s*(['"])([A-Za-z_]\w*)\2\s*,\s*None\s*\)$/))){kind='mutation';k=m[3];check(name(m[1]));}
+ if((m=s.match(new RegExp('^if\\s+'+quoted+'\\s+not\\s+in\\s+'+id+'(?:\\.keys\\(\\))?'+tail)))){kind='member';k=m[2];check(m[3]===r.parameter);}
+ else if((m=s.match(new RegExp('^if\\s+not\\s*\\(\\s*'+quoted+'\\s+in\\s+'+id+'\\s*\\)'+tail)))){kind='member';k=m[2];check(m[3]===r.parameter);}
+ else if((m=s.match(/^if\s+([A-Za-z_]\w*)\.get\(\s*(['"])([A-Za-z_]\w*)\2\s*\)\s+is\s+None\s*:\s*raise\s+ValueError\(\s*(?:"missing [A-Za-z_]\w*(?: field)?"|'missing [A-Za-z_]\w*(?: field)?')\s*\)$/))){kind='null';k=m[3];check(m[1]===r.parameter);}
+ else if((m=s.match(/^([A-Za-z_]\w*)\.setdefault\(\s*(['"])([A-Za-z_]\w*)\2\s*,\s*None\s*\)$/))){kind='mutation';k=m[3];check(m[1]===r.parameter);}
  else if((m=s.match(/^assert\s+([A-Za-z_]\w*)\(([A-Za-z_]\w*)\)\s*==\s*\{\s*(['"])([A-Za-z_]\w*)\3\s*:\s*(['"])None\5\s*\}$/))){
   // A self-call assertion is not a missing-key membership guard. No call executed.
-  check(name(m[1])&&name(m[2])&&name(m[4]));return [false,false,false,false,false,false];
+  check(m[1]==='validate'&&m[2]===r.parameter&&name(m[4]));return [false,false,false,false,false,false];
  }else invalid();
  check(name(k));
  const other=k===r.key?'other':k;
