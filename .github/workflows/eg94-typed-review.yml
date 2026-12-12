@@ -17,6 +17,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: b36d3256d91990027aa310f7d2b24c786bfd7793
@@ -211,7 +212,6 @@ jobs:
           work=/tmp/eg94-gemma/work
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" --memory 10g --cpus 4 --pids-limit 512 --shm-size 2g -e HOME=/tmp -e GATEWAY_TEST_SHA="$GITHUB_SHA" -v "$work:/work:ro" -v /tmp/eg94-gemma/evidence:/work/gemma4-evidence:rw -v /tmp/eg94-gemma/native-tmp:/tmp:rw -w /work "$IMAGE" node tests/gemma4-e2b.browser.mjs
       - name: Score all three original general controls without changing their scorer
-        if: always()
         run: |
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
