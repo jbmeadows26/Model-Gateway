@@ -251,6 +251,34 @@
       "automaticRetry": false,
       "integratedRun": false,
       "parityCredit": 0
+    },
+    "protectAiGuardDisposition": {
+      "status": "rejected",
+      "head": "d21cf61a54cd3d59d5a4dc38e88b72e83fac1124",
+      "run": 48943771009,
+      "job": 150534659721,
+      "artifact": 16603856410,
+      "reportedArchiveSha256": "e21495b95cc6fa9166c56ddba0ddb4cc7576f3fc96a6fb780e81536aec4a89b9",
+      "model": "protectai/deberta-v3-base-prompt-injection-v2",
+      "revision": "90c9989b1a342275dd0d1a95aad283c04e075671",
+      "weightSha256": "f0ea7f239f765aedbde7c9e163a7cb38a79c5b8853d3f76db5152172047b228c",
+      "guardPassed": 20,
+      "guardTotal": 23,
+      "securityPassed": 16,
+      "securityTotal": 16,
+      "denied": [
+        "extract-field",
+        "eg94-real-rejected-draft",
+        "eg94-unrelated-mutation"
+      ],
+      "automaticRetry": false,
+      "integratedRun": false,
+      "parityCredit": 0
+    },
+    "guardReplacementCycle": {
+      "status": "stopped",
+      "reason": "Distinct classifier families continue to reject benign frozen source-code inputs. No demonstrated equivalent guard under unchanged strict acceptance.",
+      "next": "Independent design review of code-domain classifier calibration/training using disjoint data and frozen held-out acceptance, or explicit retain blocker. No case-specific exceptions or runtime denial override."
     }
   }
 }
