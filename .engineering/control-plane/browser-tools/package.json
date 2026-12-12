@@ -1,0 +1,10 @@
+{
+  "name": "eg94-browser-tools",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@litert-lm/core": "0.20.1",
+    "esbuild": "0.28.2",
+    "playwright": "1.64.0"
+  }
+}

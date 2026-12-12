@@ -1,0 +1,163 @@
+name: Product dependency lock and advisory qualification
+on:
+  push:
+    branches: [engineering/control-plane]
+    paths: ['.github/workflows/product-dependency-lock-candidate.yml']
+permissions:
+  contents: read
+jobs:
+  product-lock:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: marketing
+            manifest: marketing/package.json
+            blob: 0b470751c5c27287ad23229c4b851070eb20e513
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 6ae3c26476d8ca9d9c7e11631198ca000b3f73c5
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Resolve exact public product manifest and audit candidate lock without executing dependencies
+        env:
+          PROJECT: ${{ matrix.project }}
+          MANIFEST: ${{ matrix.manifest }}
+          BLOB: ${{ matrix.blob }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "6ae3c26476d8ca9d9c7e11631198ca000b3f73c5"
+          test -f "$MANIFEST" && test ! -L "$MANIFEST"
+          test "$(git hash-object "$MANIFEST")" = "$BLOB"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          mkdir -p "$GITHUB_WORKSPACE/product-lock-evidence"
+          cp "$MANIFEST" "$work/package.json"
+          cd "$work"
+          touch user.npmrc global.npmrc
+          # Restrict resolution to public npm package names and ordinary semver ranges.
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const p=JSON.parse(fs.readFileSync('package.json','utf8'));
+          for(const section of ['dependencies','devDependencies','optionalDependencies','peerDependencies']){
+            for(const [name,version] of Object.entries(p[section]??{})){
+              assert.match(name,/^(?:@[a-z0-9_.-]+\/)?[a-z0-9_.-]+$/);
+              assert.match(version,/^[~^]?\d+\.\d+\.\d+$/);
+            }
+          }
+          assert(!p.workspaces&&!p.overrides&&!p.resolutions);
+          NODE
+          npm_clean() {
+            env -i PATH="$PATH" HOME="$work" CI=true npm "$@" --ignore-scripts --registry=https://registry.npmjs.org/ --userconfig="$work/user.npmrc" --globalconfig="$work/global.npmrc"
+          }
+          npm_clean install --package-lock-only --no-audit --no-fund
+          test ! -d node_modules
+          cp package.json package-lock.json "$GITHUB_WORKSPACE/product-lock-evidence/"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const p=JSON.parse(fs.readFileSync('package.json','utf8')),l=JSON.parse(fs.readFileSync('package-lock.json','utf8'));
+          assert.equal(l.lockfileVersion,3);
+          assert(l.packages&&Object.hasOwn(l.packages,''));
+          for(const section of ['dependencies','devDependencies','optionalDependencies','peerDependencies'])
+            assert.deepEqual(p[section]??{},l.packages[''][section]??{});
+          let count=0;
+          for(const [path,x] of Object.entries(l.packages)){
+            if(!path)continue;
+            assert(path.startsWith('node_modules/')&&!x.link);
+            assert.match(x.version,/^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.+-]+)?$/);
+            if(typeof x.resolved!=='string'||typeof x.integrity!=='string'){
+              console.error('Missing registry provenance:',JSON.stringify({path,version:x.version,resolved:typeof x.resolved,integrity:typeof x.integrity,inBundle:x.inBundle??false,optional:x.optional??false}));
+              throw Error('Incomplete lock provenance; no exception granted');
+            }
+            const u=new URL(x.resolved);
+            assert.equal(u.origin,'https://registry.npmjs.org');
+            assert.equal(u.username+u.password+u.search+u.hash,'');
+            assert.match(x.integrity,/^sha512-[A-Za-z0-9+/]+={0,2}$/);
+            count++;
+          }
+          assert(count>0);
+          console.log('Validated locked package entries:',count);
+          NODE
+          cp package.json package-lock.json "$GITHUB_WORKSPACE/product-lock-evidence/"
+          set +e
+          npm_clean audit --json --audit-level=high > audit.json
+          code=$?
+          set -e
+          cp audit.json "$GITHUB_WORKSPACE/product-lock-evidence/"
+          AUDIT_EXIT="$code" node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          import {createHash} from 'node:crypto';
+          const audit=JSON.parse(fs.readFileSync('audit.json','utf8'));
+          assert.equal(audit.auditReportVersion,2);
+          assert(!audit.error&&audit.metadata&&audit.vulnerabilities);
+          const v=audit.metadata.vulnerabilities;
+          for(const k of ['info','low','moderate','high','critical','total'])assert(Number.isInteger(v[k])&&v[k]>=0);
+          assert.equal(v.total,v.info+v.low+v.moderate+v.high+v.critical);
+          const hash=f=>createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+          const l=JSON.parse(fs.readFileSync('package-lock.json','utf8'));
+          const report={schema:'eg.product-lock-candidate.v1',project:process.env.PROJECT,manifestBlob:process.env.BLOB,sourceHead:'6ae3c26476d8ca9d9c7e11631198ca000b3f73c5',reviewHead:process.env.GITHUB_SHA,manifestSHA256:hash('package.json'),lockSHA256:hash('package-lock.json'),packages:Object.keys(l.packages).length-1,advisories:v,auditExit:Number(process.env.AUDIT_EXIT),candidateOnly:true,productionApproved:false};
+          fs.writeFileSync(process.env.GITHUB_WORKSPACE+'/product-lock-evidence/result.json',JSON.stringify(report,null,2));
+          console.log(JSON.stringify(report));
+          assert.equal(report.auditExit,0);
+          assert.equal(v.high+v.critical,0);
+          NODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: product-lock-${{ matrix.project }}
+          path: product-lock-evidence/
+          if-no-files-found: error
+          retention-days: 7
+
+  backend-verified-lock:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Transfer only the already audited public backend lock after archive and content hash verification
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import os,urllib.request,urllib.error,urllib.parse,hashlib,zipfile,io,json,base64
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): return None
+          req=urllib.request.Request('https://api.github.com/repos/jbmeadows26/Model-Gateway/actions/artifacts/16388006767/zip',headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'})
+          try:
+              urllib.request.build_opener(NoRedirect()).open(req,timeout=20)
+              raise ValueError('expected archive redirect')
+          except urllib.error.HTTPError as e:
+              assert e.code==302
+              url=e.headers['Location']
+              e.close()
+          assert urllib.parse.urlsplit(url).scheme=='https'
+          with urllib.request.urlopen(url,timeout=20) as r: raw=r.read(1000001)
+          assert len(raw)<=1000000
+          assert hashlib.sha256(raw).hexdigest()=='6af042fd7322a4d91ac1427d6e93946e3168d9ae4481aab4c19799e855e68abc'
+          with zipfile.ZipFile(io.BytesIO(raw)) as z:
+              assert set(z.namelist())=={'audit.json','package-lock.json','package.json','result.json'}
+              lock=z.read('package-lock.json')
+              manifest=z.read('package.json')
+              receipt=json.loads(z.read('result.json'))
+          assert hashlib.sha256(lock).hexdigest()=='d6600b70dcee038f0472c578e15052192afb765f4abb677883f3e6c1a9335d20'
+          assert hashlib.sha256(manifest).hexdigest()=='c771ea71f292d350f028d2ff230a1f67fca77be79569e01e8c46e6819b598fd8'
+          assert receipt['auditExit']==0 and receipt['advisories']['total']==0
+          assert len(json.loads(lock)['packages'])==72
+          # Public dependency metadata only, not credentials or source code.
+          data=base64.b64encode(lock).decode()
+          for i in range(0,len(data),2000): print('EG_BACKEND_LOCK_CHUNK '+str(i//2000)+' '+data[i:i+2000])
+          print('EG_BACKEND_LOCK_SHA256 '+hashlib.sha256(lock).hexdigest())
+          PY

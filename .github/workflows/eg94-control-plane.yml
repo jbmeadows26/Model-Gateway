@@ -1,0 +1,746 @@
+name: EG94 isolated control plane
+on:
+  push:
+    branches: [engineering/control-plane, qualification/state-credentials]
+    paths:
+      - '.engineering/control-plane/**'
+      - '.github/workflows/eg94-control-plane.yml'
+permissions:
+  contents: read
+concurrency:
+  group: eg94-control-plane
+  cancel-in-progress: false
+jobs:
+  unit:
+    if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane' || github.ref == 'refs/heads/qualification/state-credentials')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test deterministic policy and isolated supervisor
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The control-plane queue.py is intentionally a local module. The
+          # supervisor uses concurrent.futures, which needs stdlib queue.
+          # Discover every existing test; run the supervisor in a clean process
+          # and directory, without the control-plane module on sys.path.
+          python3 - <<'PY'
+          import pathlib, subprocess, sys
+          root=pathlib.Path(".engineering/control-plane").resolve()
+          supervisor="test_github_supervisor.py"
+          tests=sorted(p.stem for p in root.glob("test_*.py") if p.name!=supervisor)
+          assert tests and (root/supervisor).is_file()
+          subprocess.run([sys.executable,"-m","unittest","-v",*tests],cwd=root,check=True)
+          PY
+          install -d "$RUNNER_TEMP/eg94-supervisor-unit"
+          cp .engineering/control-plane/{github_supervisor,test_github_supervisor}.py "$RUNNER_TEMP/eg94-supervisor-unit/"
+          cd "$RUNNER_TEMP/eg94-supervisor-unit"
+          python3 -m unittest discover -s . -p 'test_*.py' -v
+  credential-negative:
+    needs: unit
+    if: (github.event_name == 'push' && !contains(github.event.head_commit.message, '[eg94-new-defect]') && (github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-probe]') || contains(github.event.head_commit.message, '[eg94-pilot]') || contains(github.event.head_commit.message, '[eg94-new-defect]'))))) || (github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-queue]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - name: Assert dedicated secret unavailable outside environment
+        env:
+          CHECK_KEY: ${{ secrets.EG94_OPENROUTER_API_KEY }}
+        run: |
+          if [ -n "$CHECK_KEY" ]; then echo "BLOCKED: dedicated secret exists outside environment"; exit 1; fi
+          echo "PASS: dedicated secret absent outside environment"
+  credential-positive:
+    needs: credential-negative
+    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && vars.EG94_HOSTED_INFERENCE_APPROVED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: engineering-automation
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Authenticate dedicated environment secret and zero-dollar key limit
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.EG94_OPENROUTER_API_KEY }}
+          EG94_HOSTED_INFERENCE_APPROVED: ${{ vars.EG94_HOSTED_INFERENCE_APPROVED }}
+        run: python3 .engineering/control-plane/credential_gate.py
+  state-credential-qualification:
+    needs: unit
+    # Separate nonproduction authorization; never activate migrated execution to test a token.
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/qualification/state-credentials' && github.event_name == 'push' && github.event.forced == false && github.event.deleted == false && vars.EG94_STATE_QUALIFICATION_APPROVED == 'true' && vars.EG94_STATE_QUALIFICATION_HEAD == github.sha && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true'
+    environment: engineering-state-qualification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      deployments: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify isolated environment, restricted credentials and disposable CAS
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EG94_QUALIFICATION_READER: ${{ secrets.EG94_STATE_QUALIFICATION_READ_TOKEN }}
+          EG94_QUALIFICATION_WRITER: ${{ secrets.EG94_STATE_QUALIFICATION_WRITE_TOKEN }}
+          EG94_STATE_QUALIFICATION_APPROVED: ${{ vars.EG94_STATE_QUALIFICATION_APPROVED }}
+          EG94_STATE_QUALIFICATION_HEAD: ${{ vars.EG94_STATE_QUALIFICATION_HEAD }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_HOSTED_INFERENCE_APPROVED: ${{ vars.EG94_HOSTED_INFERENCE_APPROVED }}
+        run: python3 .engineering/control-plane/state_qualification.py
+  supply-chain:
+    needs: unit
+    if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-pilot]') || contains(github.event.head_commit.message, '[eg94-new-defect]') || contains(github.event.head_commit.message, '[eg94-supply]')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Resolve exact npm lock without executing package scripts
+        run: |
+          set -eu
+          cd .engineering/control-plane
+          if test -f package-lock.json; then
+            npm ci --ignore-scripts --no-audit --no-fund
+            echo "LOCK VERIFIED"
+          else
+            npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+            echo "LOCK_BASE64: $(base64 -w0 package-lock.json)"
+            echo "BLOCKED: review and commit resolved lock before any agent execution"
+            exit 1
+          fi
+      - name: Verify dependency installation uses locked inputs
+        run: |
+          grep -q '^FROM .*@sha256:' .engineering/control-plane/Dockerfile.pilot
+          grep -q 'npm ci' .engineering/control-plane/Dockerfile.pilot
+          test -f .engineering/control-plane/apt-packages.lock
+      - name: Build locked image without credentials and verify offline executable
+        run: |
+          docker build --file .engineering/control-plane/Dockerfile.pilot --tag eg94-pilot:local .engineering/control-plane
+          docker run --rm --network=none --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m,mode=1777 --cap-drop=ALL --security-opt=no-new-privileges eg94-pilot:local opencode --version
+  budget-reservation:
+    needs: [unit, credential-positive, supply-chain]
+    if: (github.event.repository.private == false && (always() && needs.unit.result == 'success' && needs.credential-positive.result == 'success' && (needs.supply-chain.result == 'success' || (needs.supply-chain.result == 'skipped' && contains(github.event.head_commit.message, '[eg94-probe]'))) && github.ref == 'refs/heads/engineering/control-plane')) && vars.EG94_STATE_MIGRATION_READY == 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED == 'true'
+    environment: engineering-state
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      deployments: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Enforce current environment branch and administrator-bypass protection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/environment_gate.py
+      - name: Reserve worst-case daily inference calls
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_STATE_TOKEN: ${{ secrets.EG94_STATE_WRITE_TOKEN }}
+        run: python3 .engineering/control-plane/daily_budget.py
+  probe:
+    needs: budget-reservation
+    if: (github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-probe]'))) && vars.EG94_STATE_MIGRATION_READY == 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: engineering-automation
+    permissions:
+      contents: read
+      deployments: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Enforce current environment branch and administrator-bypass protection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/environment_gate.py
+      - name: Verify exact current reservation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_STATE_TOKEN: ${{ secrets.EG94_STATE_READ_TOKEN }}
+        run: python3 .engineering/control-plane/daily_budget.py verify
+      - name: One free inference qualification request
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.EG94_OPENROUTER_API_KEY }}
+        run: python3 .engineering/control-plane/probe.py
+  new-defect-baseline:
+    needs: unit
+    # The defect is now corrected; historical failing evidence remains immutable.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Reproduce actual missing-lease failure
+        run: |
+          cd .engineering/control-plane
+          set +e
+          python3 -m unittest -v test_ledger ledger_regression > /tmp/eg94-baseline.log 2>&1
+          code=$?
+          set -e
+          cat /tmp/eg94-baseline.log
+          test "$code" = 1
+          grep -F 'FAILED (failures=1)' /tmp/eg94-baseline.log
+          grep -F 'Ran 6 tests' /tmp/eg94-baseline.log
+          grep -F 'AssertionError: ValueError not raised' /tmp/eg94-baseline.log
+          echo "NEW DEFECT CONFIRMED; coding candidate requires credential and supply-chain gates"
+  coding-pilot:
+    needs: [budget-reservation, new-defect-baseline]
+    if: (github.event.repository.private == false && (always() && needs.budget-reservation.result == 'success' && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && ((contains(github.event.head_commit.message, '[eg94-pilot]') && needs.new-defect-baseline.result == 'skipped') || (contains(github.event.head_commit.message, '[eg94-new-defect]') && needs.new-defect-baseline.result == 'success')))) && vars.EG94_STATE_MIGRATION_READY == 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment: engineering-automation
+    permissions:
+      contents: read
+      deployments: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build disposable pinned OpenCode pilot
+        run: docker build --file .engineering/control-plane/Dockerfile.pilot --tag eg94-pilot:local .engineering/control-plane
+      - name: Enforce current environment branch and administrator-bypass protection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/environment_gate.py
+      - name: Verify exact current reservation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_STATE_TOKEN: ${{ secrets.EG94_STATE_READ_TOKEN }}
+        run: python3 .engineering/control-plane/daily_budget.py verify
+      - name: Run bounded free-only agent and separate verifier
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.EG94_OPENROUTER_API_KEY }}
+          NEW_DEFECT: ${{ contains(github.event.head_commit.message, '[eg94-new-defect]') }}
+        run: |
+          if [ "$NEW_DEFECT" = true ]; then
+            python3 .engineering/control-plane/pilot.py ledger
+          else
+            python3 .engineering/control-plane/pilot.py
+          fi
+  planner:
+    needs: unit
+    if: (github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane')) && vars.EG94_STATE_MIGRATION_READY != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Read legacy assignment ledger before migration (read-only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/ledger.py plan
+  planner-migrated:
+    needs: unit
+    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && vars.EG94_STATE_MIGRATION_READY == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: engineering-state-read
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Read migrated assignment ledger with state read credential
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_STATE_TOKEN: ${{ secrets.EG94_STATE_READ_TOKEN }}
+        run: python3 .engineering/control-plane/ledger.py plan-migrated
+  live-lock:
+    needs: unit
+    if: (github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-lock]'))) && vars.EG94_STATE_MIGRATION_READY == 'true'
+    environment: engineering-state
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify live CAS and lease release on disposable ledger
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_STATE_TOKEN: ${{ secrets.EG94_STATE_WRITE_TOKEN }}
+        run: python3 .engineering/control-plane/live_lock.py
+  evidence:
+    needs: unit
+    if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify repository-wide exception intake adopted from passing supervisor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          install -d "$RUNNER_TEMP/eg94-intake"
+          cp .engineering/control-plane/github_supervisor.py "$RUNNER_TEMP/eg94-intake/"
+          cd "$RUNNER_TEMP/eg94-intake"
+          python3 - <<'PY'
+          import json,os
+          from github_supervisor import API,repository_receipt,existing
+          api=API(os.environ["GH_TOKEN"])
+          r=api.call("GET","/actions/runs/48519518914/attempts/1")
+          e=repository_receipt(api,r)
+          assert e["id"]==48519518914 and e["head"]=="6ae3c26476d8ca9d9c7e11631198ca000b3f73c5"
+          assert e["failed_jobs"]==[149058449533] and e["issue"]==96
+          print("EG94 INTEGRATED REPOSITORY RECEIPT:",json.dumps(e,sort_keys=True))
+          PY
+      - name: Verify live launch-candidate monitoring coverage without writes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          install -d "$RUNNER_TEMP/eg94-launch-coverage"
+          cp .engineering/control-plane/github_supervisor.py "$RUNNER_TEMP/eg94-launch-coverage/"
+          cd "$RUNNER_TEMP/eg94-launch-coverage"
+          python3 - <<'PY'
+          import json,os
+          from github_supervisor import API,TRACKS,collect,verify_completed_event,REPO
+          api=API(os.environ["GH_TOKEN"])
+          track=next(t for t in TRACKS if t[1]==62)
+          evidence=collect(api,track)
+          assert evidence["state"]=="open" and evidence["runs"]
+          assert all(r["event_trigger"] for r in evidence["runs"]), "Launch workflow outside event allowlist"
+          terminal=[r for r in evidence["runs"] if r["status"]=="completed"]
+          assert terminal, "No live terminal launch evidence"
+          for r in terminal:
+              actual=api.call("GET",f"/actions/runs/{r['id']}/attempts/{r['attempt']}")
+              result=verify_completed_event(api,{"action":"completed","repository":{"full_name":REPO},"workflow_run":actual})
+              assert result["head"]==evidence["head"] and result["pr"]==62 and result["jobs"]==r["jobs"] and result["passed"]==r["passed"]
+          print("LIVE LAUNCH MONITORING REPLAY:",json.dumps({"head":evidence["head"],"workflows":len(evidence["runs"]),"terminalReplayed":len(terminal),"sourceWrites":False,"acceptancePromoted":False},sort_keys=True))
+          PY
+      - name: Verify live repository failure intake without publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          install -d "$RUNNER_TEMP/eg94-intake-window"
+          cp .engineering/control-plane/github_supervisor.py "$RUNNER_TEMP/eg94-intake-window/"
+          cd "$RUNNER_TEMP/eg94-intake-window"
+          python3 - <<'PY'
+          import os,json
+          from datetime import datetime,timedelta,timezone
+          from github_supervisor import API,repository_intake,historical_reconciliation_start
+          class ReadOnly(API):
+              def call(self,method,path,query=None,body=None):
+                  if method!="GET" or body is not None: raise ValueError("qualification is read-only")
+                  return super().call(method,path,query,body)
+          since=historical_reconciliation_start()
+          result=repository_intake(ReadOnly(os.environ["GH_TOKEN"]),since,write=False)
+          assert result["published"]==0 and not result["unverified"],result
+          assert len(result["deferred"])==len(result["new_receipts"]) and not result["publication_enabled"],result
+          assert result["publication_limit"]==5 and not result["window_delivery_guaranteed"],result
+          assert result["reconciliation_since"]=="2026-12-09T07:32:43Z" and not result["automatic_expiry"],result
+          print("LIVE REPOSITORY INTAKE:",json.dumps({"since":since,"inventory":result["inventory"],"newReceipts":len(result["new_receipts"]),"published":0,"deferred":len(result["deferred"]),"publicationLimit":result["publication_limit"]},sort_keys=True))
+          PY
+      - name: Verify historical GitHub run and exact-head independent review gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/evidence.py
+      - name: Replay a real previously unlisted event through the existing action worker
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-event-recovery]')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd .engineering/control-plane
+          python3 - <<'PY'
+          import base64,json,os
+          from ci_action_worker import verified_for_state,plan,STATE
+          from ledger import GitHubStore,SHA
+          class ReadOnly:
+              def __init__(self): self.api=GitHubStore(os.environ["GH_TOKEN"])
+              def request(self,method,url,body=None):
+                  if method!="GET" or body is not None: raise ValueError("read-only replay")
+                  return self.api.request(method,url)
+          api=ReadOnly()
+          remote=api.request("GET",STATE+"?ref=engineering%2Fcontrol-plane-state")
+          assert remote["encoding"]=="base64" and SHA.fullmatch(remote["sha"])
+          ledger=json.loads(base64.b64decode(remote["content"]))
+          original=next(e for e in ledger["cpuQualificationEvents"] if e["job"]==148111249988)
+          assert original["status"]=="awaiting_engineering_audit" and original["conclusion"]=="failure"
+          # Use an ephemeral copy of actual evidence. Never reopen the live ledger.
+          row={**original,"status":"queued"}
+          snapshot={"schema":1,"task":ledger["task"],"revision":ledger["revision"],"cpuQualificationEvents":[row]}
+          identity=(int(os.environ["GITHUB_RUN_ID"]),os.environ["GITHUB_SHA"],int(os.environ["GITHUB_RUN_ATTEMPT"]))
+          evidence=verified_for_state(api,snapshot,identity,"claim")
+          updated,selected=plan(snapshot,evidence,{},identity)
+          assert not selected and "ciRemediation" not in updated
+          assert updated["revision"]==snapshot["revision"]+1
+          assert updated["cpuQualificationEvents"][0]["status"]=="awaiting_engineering_audit"
+          assert snapshot["cpuQualificationEvents"][0]["status"]=="queued"
+          print("LIVE EVIDENCE WORKER REPLAY PASS: existing failure verified and routed; no retry, writes or promotion")
+          PY
+  event-router:
+    needs: [unit, planner, planner-migrated, coding-pilot, live-lock, evidence]
+    if: github.event.repository.private == false && (always() && github.ref == 'refs/heads/engineering/control-plane')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Route actual job outcomes without autonomous writes
+        env:
+          UNIT_RESULT: ${{ needs.unit.result }}
+          PLANNER_RESULT: ${{ vars.EG94_STATE_MIGRATION_READY == 'true' && needs.planner-migrated.result || needs.planner.result }}
+          PILOT_RESULT: ${{ needs.coding-pilot.result }}
+          LOCK_RESULT: ${{ needs.live-lock.result }}
+          EVIDENCE_RESULT: ${{ needs.evidence.result }}
+        run: |
+          python3 - <<'PY'
+          import os,sys,json
+          sys.path.insert(0,'.engineering/control-plane')
+          from remediation import route
+          for name,var in [('unit','UNIT_RESULT'),('planner','PLANNER_RESULT'),('coding-pilot','PILOT_RESULT'),('live-lock','LOCK_RESULT'),('evidence','EVIDENCE_RESULT')]:
+              outcome=os.environ[var]
+              print(json.dumps({'job':name,'result':outcome,'decision':route('completed',outcome,name,int(os.environ['GITHUB_RUN_ATTEMPT']))}))
+          PY
+  known-remediation:
+    needs: [unit, evidence]
+    if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-remediation]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Route recorded failed CI and verify known correction
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/remediation_live.py
+  archive-checksums:
+    needs: unit
+    if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-archive]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Collect exact archive hashes from signed Debian repositories
+        run: |
+          docker run --rm -v "$PWD/.engineering/control-plane/apt-packages.lock:/opt/apt-packages.lock:ro" -v "$PWD/.engineering/control-plane/archive-lock.sh:/opt/archive-lock.sh:ro" node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb sh /opt/archive-lock.sh > /tmp/eg94-deb-hashes
+          echo "ARCHIVE_LOCK_BASE64: $(base64 -w0 /tmp/eg94-deb-hashes)"
+          test "$(wc -l < /tmp/eg94-deb-hashes)" -eq 41
+  route-discovery:
+    needs: unit
+    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-discovery]') && vars.EG94_HOSTED_INFERENCE_APPROVED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: engineering-automation
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Read dedicated key and free route metadata; no inference
+        env:
+          EG94_HOSTED_INFERENCE_APPROVED: ${{ vars.EG94_HOSTED_INFERENCE_APPROVED }}
+          OPENROUTER_API_KEY: ${{ secrets.EG94_OPENROUTER_API_KEY }}
+        run: |
+          cd .engineering/control-plane
+          python3 - <<'PY'
+          import json,os
+          from probe import MODEL,request,zero,Blocked
+          if os.environ.get("EG94_HOSTED_INFERENCE_APPROVED")!="true":
+              raise SystemExit("BLOCKED: hosted provider contact not approved")
+          key=os.environ.pop("OPENROUTER_API_KEY")
+          k=request("/key",key)["data"]
+          if not zero(k.get("limit")) or not zero(k.get("limit_remaining")):
+              raise SystemExit("BLOCKED: dedicated key zero-dollar limit not verified")
+          print("KEY_LIMIT:",json.dumps({"limit":k.get("limit"),"limit_remaining":k.get("limit_remaining"),"usage":k.get("usage"),"usage_daily":k.get("usage_daily"),"is_free_tier":k.get("is_free_tier")}))
+          models=request("/models",key)["data"]
+          free=[]
+          for m in models:
+              pricing=m.get("pricing",{})
+              if (str(m.get("id","")).endswith(":free") and all(x in pricing for x in ("prompt","completion")) and all(zero(v) for v in pricing.values()) and "tools" in m.get("supported_parameters",[])):
+                  free.append({"id":m["id"],"context_length":m.get("context_length")})
+          print("FREE_TOOL_MODELS:",json.dumps(free[:100]))
+          try:
+              data=request("/models/"+MODEL+"/endpoints",key)["data"]
+              endpoints=data.get("endpoints",[])
+              print("FLINT_ENDPOINTS:",json.dumps({"count":len(endpoints),"zero_priced":sum(bool(e.get("pricing")) and all(zero(v) for v in e["pricing"].values()) for e in endpoints)}))
+          except Blocked as e:
+              print("FLINT_ENDPOINT_DISCOVERY:",str(e))
+          print("INFERENCE_REQUESTS: 0")
+          PY
+  existing-model-engineering:
+    needs: unit
+    # Historical task rejected on real model accuracy. Do not rerun for correctness.
+    if: ${{ false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: c410e593e9e4257d90613b3733286e70fe9b72f3
+          path: qualified-coder-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 8619b6e2c464aff4cedf878c283018e151dbd8ea
+          path: qualified-reviewer-source
+          persist-credentials: false
+      - name: Stage exact prior-qualified Qwen browser package
+        run: |
+          cd qualified-coder-source
+          test "$(git rev-parse HEAD)" = c410e593e9e4257d90613b3733286e70fe9b72f3
+          GATEWAY_LOCAL_CANDIDATE=qwen-coder node scripts/build-local-lab.mjs
+      - name: Install exact existing browser test runner
+        run: npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+      - name: Generate real engineering candidate using qualified Qwen worker
+        env:
+          HOME: /root
+        run: |
+          node --check .engineering/control-plane/local-engineering.browser.mjs
+          node .engineering/control-plane/local-engineering.browser.mjs coder qualified-coder-source/.local-lab-build /tmp/eg94-local-draft.json
+      - name: Stage exact prior-qualified Gemma browser package
+        if: always() && !cancelled()
+        run: |
+          cd qualified-reviewer-source
+          test "$(git rev-parse HEAD)" = 8619b6e2c464aff4cedf878c283018e151dbd8ea
+          npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0 @litert-lm/core@0.20.1 esbuild@0.28.2
+          node scripts/build-gemma4-e2b-candidate.mjs
+      - name: Independent Gemma review of actual candidate
+        env:
+          HOME: /root
+        run: node .engineering/control-plane/local-engineering.browser.mjs reviewer qualified-reviewer-source/acceptance-gemma4-e2b /tmp/eg94-local-review.json /tmp/eg94-local-draft.json
+      - name: Verify unchanged real defect tests and model review
+        run: python3 .engineering/control-plane/verify_local_engineering.py /tmp/eg94-local-draft.json /tmp/eg94-local-review.json
+  pilot-disposition:
+    needs: [unit, existing-model-engineering]
+    if: (always() && !cancelled() && needs.unit.result == 'success' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-finalize]')) && vars.EG94_STATE_MIGRATION_READY == 'true'
+    environment: engineering-state
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Persist actual engineering pilot disposition automatically
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_STATE_TOKEN: ${{ secrets.EG94_STATE_WRITE_TOKEN }}
+        run: python3 .engineering/control-plane/pilot_disposition.py
+  audit-repair:
+    needs: unit
+    if: (github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-audit-repair]')) && vars.EG94_STATE_MIGRATION_READY == 'true'
+    environment: engineering-state
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify historical failing baseline and persist audited deterministic repair
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_STATE_TOKEN: ${{ secrets.EG94_STATE_WRITE_TOKEN }}
+        run: python3 .engineering/control-plane/verify_audit_repair.py
+  administrative-queue:
+    needs: [unit, credential-negative, credential-positive]
+    if: (always() && !cancelled() && needs.unit.result == 'success' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-queue]')) && vars.EG94_STATE_MIGRATION_READY == 'true'
+    environment: engineering-state
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      deployments: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Dispatch scoped administrative assignments and persist actual outcomes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_STATE_TOKEN: ${{ secrets.EG94_STATE_WRITE_TOKEN }}
+        run: python3 .engineering/control-plane/queue_executor.py
+  independent-evidence-review:
+    needs: unit
+    # Historical 13/14 result failed strict role gate. No retries for correctness.
+    if: ${{ false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: d305f3eb82c25ecf7b94f36000d49e59e0c38302
+          path: reviewer-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: c410e593e9e4257d90613b3733286e70fe9b72f3
+          path: qualified-model-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 88e000707e664babe143e73d2d07ca1c15908d09
+          path: historical-baseline
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 584d0aabaf599454c3691322a4261878a3a4cc56
+          path: historical-repair
+          persist-credentials: false
+      - name: Observe actual baseline and repaired ledger behavior
+        run: python3 .engineering/control-plane/prepare_evidence_review.py historical-baseline historical-repair /tmp/eg94-review-cases.json
+      - name: Stage prior-qualified model shell and pinned NLI package
+        run: |
+          cd qualified-model-source
+          test "$(git rev-parse HEAD)" = c410e593e9e4257d90613b3733286e70fe9b72f3
+          GATEWAY_LOCAL_CANDIDATE=smollm2 node scripts/build-local-lab.mjs
+          mv .local-lab-build ../reviewer-source/acceptance-smollm2
+          cd ../reviewer-source
+          test "$(git rev-parse HEAD)" = d305f3eb82c25ecf7b94f36000d49e59e0c38302
+          npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+          node scripts/build-deberta-nli-candidate.mjs
+      - name: Native offline independent evidence review
+        env:
+          HOME: /root
+          LOCAL_QA_ENGINE: chromium
+          GATEWAY_TEST_SHA: ${{ github.sha }}
+        run: |
+          node .engineering/control-plane/stage-evidence-review.mjs reviewer-source/tests/deberta-private-nli.browser.mjs /tmp/eg94-review-cases.json
+          cd reviewer-source
+          node --check tests/deberta-private-nli.browser.mjs
+          node tests/deberta-private-nli.browser.mjs
+          node -e 'const r=require("./deberta-nli-evidence/chromium.json"); if (!r.passed || r.cases.length!==14 || !r.cases.every(x=>x.correct) || r.outbound.length) process.exit(1); console.log("INDEPENDENT EVIDENCE REVIEW PASS: 6/6 original; 8/8 engineering claims; raw code review not certified")'
+  direct-code-review:
+    needs: unit
+    # Prior E4B software-GPU screening timed out; no automatic repeats.
+    if: ${{ false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    permissions:
+      contents: read
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: b36d3256d91990027aa310f7d2b24c786bfd7793
+          path: direct-reviewer-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 584d0aabaf599454c3691322a4261878a3a4cc56
+          path: historical-repair
+          persist-credentials: false
+      - name: Stage exact previously prepared E4B checkpoint and frozen controls
+        run: |
+          test "$(git -C historical-repair rev-parse HEAD)" = 584d0aabaf599454c3691322a4261878a3a4cc56
+          node --check .engineering/control-plane/stage-direct-review.mjs
+          node .engineering/control-plane/stage-direct-review.mjs direct-reviewer-source/tests/gemma4-e4b.browser.mjs historical-repair/.engineering/control-plane/ledger.py
+          cd direct-reviewer-source
+          test "$(git rev-parse HEAD)" = b36d3256d91990027aa310f7d2b24c786bfd7793
+          npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0 @litert-lm/core@0.20.1 esbuild@0.28.2
+          node --check tests/gemma4-e4b.browser.mjs
+          node scripts/build-gemma4-e4b-candidate.mjs
+      - name: Actual offline direct source review with independent model family
+        env:
+          HOME: /root
+          GATEWAY_TEST_SHA: ${{ github.sha }}
+        run: |
+          cd direct-reviewer-source
+          node tests/gemma4-e4b.browser.mjs
+          node -e 'const r=require("./gemma4-e4b-evidence/result.json"); if (!r.passed || r.cases.length!==19 || !r.cases.every(x=>x.verdict.status==="conforms") || r.outbound.length) process.exit(1); console.log("DIRECT REVIEW STRICT SCREEN PASS: 19/19; independent holdout, native completion and security approval remain required")'
+  environment-gate-audit:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-security-gate]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      deployments: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify strict gate against actual environment settings without hosted inference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd .engineering/control-plane
+          python3 - <<'PY'
+          import os, json
+          from ledger import GitHubStore
+          from environment_gate import verify_environment, BASE
+          api=GitHubStore(os.environ["GH_TOKEN"])
+          policy=api.request("GET",BASE)
+          try:
+              verify_environment(api)
+          except ValueError as e:
+              assert policy.get("can_admins_bypass") is not False and "administrator bypass" in str(e), str(e)
+              print("HOSTED INFERENCE BLOCKED:",str(e))
+              print("FAIL-CLOSED AUDIT PASS; environment security acceptance remains blocked")
+          else:
+              assert policy.get("can_admins_bypass") is False
+              print("ACTUAL ENVIRONMENT POLICY GATE PASS; no inference requested")
+          PY

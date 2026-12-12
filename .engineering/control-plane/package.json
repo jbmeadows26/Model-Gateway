@@ -1,0 +1,8 @@
+{
+  "name": "eg94-opencode-pilot",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "opencode-ai": "1.19.6"
+  }
+}

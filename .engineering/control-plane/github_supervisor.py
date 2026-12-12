@@ -5,6 +5,7 @@ import os
 import re
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.parse import urlencode
+from datetime import datetime, timedelta, timezone
 
 REPO="jbmeadows26/Model-Gateway"
 BASE="https://api.github.com/repos/"+REPO
@@ -21,11 +22,20 @@ TRACKS=(
  (77,69,"qa/functional-acceptance","Functional acceptance"),
  (76,76,"qa/workspace-device-lifecycle","QA"),
  (77,71,"release/production-preflight","Release"),
+ (77,62,"feat/testing-visual-gate-local-access","Launch candidate"),
 )
-EVENT_WORKFLOWS=frozenset(["Delivery reset Kokoro frozen WAV diagnosis","Customer BYOK review transport policy","Device-adaptive admission policy","Advanced PDF isolated candidate","Unified multimodal workspace admission and native evaluation","Selected native video frame regression","Shared qualification artifact integrity pilot","EG94 parallel engineering qualification","EG94 agentic framework and local execution pilot","Integrated workspace cross-device QA","Workspace functional acceptance","Exact browser-local model inference QA","Cross-device inference QA","Marketing browser QA","Production release preflight regression","EG94 isolated control plane"])
+EVENT_WORKFLOWS=frozenset(["Delivery reset Kokoro frozen WAV diagnosis","Customer BYOK review transport policy","Device-adaptive admission policy","Advanced PDF isolated candidate","Unified multimodal workspace admission and native evaluation","Selected native video frame regression","Shared qualification artifact integrity pilot","EG94 parallel engineering qualification","EG94 agentic framework and local execution pilot","Integrated workspace cross-device QA","Workspace functional acceptance","Exact browser-local model inference QA","Cross-device inference QA","Marketing browser QA","Production release preflight regression","EG94 isolated control plane","Consolidated security boundary qualification","Consolidated local license and runtime evidence","Native direct provider contract QA","Independent multimodal model coverage audit","Consolidated product dependency security qualification","Product transitive license inventory","Commercial release source and bundle qualification","Publish independent Free Model Gateway","Marketing preview build","Extended cross-device platform QA","Shared engineering security gate"])
 SHA=re.compile(r"[0-9a-f]{40}")
 FAILURES={"failure","cancelled","timed_out","action_required","startup_failure","stale"}
 INBOX="/issues/96/comments"
+# Historical receipts are intentionally slower than current-head triage.
+MAX_HISTORICAL_PUBLICATIONS=5
+# Freeze the lower bound at the first audited outstanding inventory. Never
+# advance it automatically: a rolling window silently loses deferred receipts.
+HISTORICAL_RECONCILIATION_SINCE="2026-12-09T07:32:43Z"
+
+def historical_reconciliation_start():
+    return HISTORICAL_RECONCILIATION_SINCE
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs): raise ValueError("redirect denied")
 class API:
@@ -44,10 +54,10 @@ class API:
             raw=r.read(8_000_001)
             if len(raw)>8_000_000: raise ValueError("oversize GitHub result")
             return json.loads(raw)
-def validated_jobs(api,run_id,attempt,sha):
+def validated_jobs(api,run_id,attempt,sha,*,allow_empty_cancelled=False):
     result=api.call("GET",f"/actions/runs/{run_id}/attempts/{attempt}/jobs",{"per_page":100})
     jobs=result.get("jobs",[])
-    if not isinstance(jobs,list) or not jobs or result.get("total_count")!=len(jobs) or len(jobs)>100:
+    if not isinstance(jobs,list) or (not jobs and not allow_empty_cancelled) or result.get("total_count")!=len(jobs) or len(jobs)>100:
         raise ValueError("job coverage incomplete")
     if any(j.get("run_id")!=run_id or j.get("run_attempt")!=attempt or j.get("head_sha")!=sha or type(j.get("id")) is not int or j["id"]<1 or j.get("status")!="completed" for j in jobs):
         raise ValueError("job identity mismatch")
@@ -55,7 +65,7 @@ def validated_jobs(api,run_id,attempt,sha):
         raise ValueError("duplicate job identity")
     return jobs
 
-def collect(api,track):
+def collect(api,track,only_workflow=None):
     issue,pr,branch,label=track
     p=api.call("GET",f"/pulls/{pr}")
     head=p.get("head",{});sha=head.get("sha","")
@@ -70,6 +80,7 @@ def collect(api,track):
         if r.get("name")=="Engineering GitHub supervisor": continue
         if (r.get("head_sha")!=sha or r.get("head_branch")!=branch or r.get("repository",{}).get("full_name")!=REPO or r.get("head_repository",{}).get("full_name")!=REPO): continue
         if not all(type(r.get(k)) is int and r[k]>0 for k in ("id","run_attempt","workflow_id")): raise ValueError("invalid run identity")
+        if only_workflow is not None and r["workflow_id"]!=only_workflow: continue
         # Only most recent run for each workflow at current exact head.
         rec=dict(id=r["id"],attempt=r["run_attempt"],workflow=r["workflow_id"],status=r["status"],conclusion=r.get("conclusion"),event_trigger=r.get("name") in EVENT_WORKFLOWS)
         out["runs"].append(rec)
@@ -105,7 +116,7 @@ def publish(api,tracks):
         # closed PR, superseded run or changed attempt. GitHub's separate
         # GET/POST calls are not atomic; the record remains exact-head evidence.
         track=next(x for x in TRACKS if x[1]==t["pr"])
-        current=collect(api,track)
+        current=collect(api,track,only_workflow=r['workflow'])
         if current["state"]!="open" or current["head"]!=t["head"] or r not in current["runs"]:
             continue
         ids=", ".join(str(x) for x in r["failed_jobs"]) or "none recorded"
@@ -182,6 +193,94 @@ def verify_completed_event(api,event):
         disposition="nonpassing-terminal-review"
     return dict(pr=track[1],id=run["id"],attempt=run["run_attempt"],head=sha,disposition=disposition,jobs=len(jobs),passed=passed,skipped=skipped)
 
+
+# EG96: repository-wide terminal exception reconciliation. The fixed floor
+# never advances automatically; API coverage limits fail closed.
+def repository_failures(api,since):
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z",since):
+        raise ValueError("invalid reconciliation boundary")
+    seen={}
+    for conclusion in sorted(FAILURES):
+        expected=None; count=0
+        for page in range(1,11):
+            response=api.call("GET","/actions/runs",{"status":conclusion,"created":">="+since,"per_page":100,"page":page})
+            rows=response.get("workflow_runs")
+            total=response.get("total_count")
+            if not isinstance(rows,list) or type(total) is not int or total<0 or total>1000 or len(rows)>100:
+                raise ValueError("repository coverage incomplete")
+            if expected is None: expected=total
+            if expected!=total: raise ValueError("repository run inventory changed")
+            count+=len(rows)
+            for r in rows:
+                if r.get("name")=="Engineering GitHub supervisor": continue
+                if any(r.get(k,{}).get("full_name")!=REPO for k in ("repository","head_repository")): continue
+                if r.get("status")!="completed" or r.get("conclusion")!=conclusion:
+                    raise ValueError("terminal inventory mismatch")
+                if not all(type(r.get(k)) is int and r[k]>0 for k in ("id","run_attempt","workflow_id")) or not SHA.fullmatch(r.get("head_sha","")):
+                    raise ValueError("invalid repository run identity")
+                k=(r["id"],r["run_attempt"],r["head_sha"])
+                if k in seen: raise ValueError("duplicate repository run identity")
+                seen[k]=r
+            if len(rows)<100 or count==total: break
+        if count!=expected: raise ValueError("repository pagination incomplete")
+    return list(seen.values())
+
+def repository_receipt(api,r):
+    actual=api.call("GET",f"/actions/runs/{r['id']}/attempts/{r['run_attempt']}")
+    fields=("id","run_attempt","workflow_id","head_sha","head_branch","status","conclusion","event","name")
+    if any(actual.get(k)!=r.get(k) for k in fields) or any(actual.get(k,{}).get("full_name")!=REPO for k in ("repository","head_repository")):
+        raise ValueError("repository attempt mismatch")
+    if actual.get("status")!="completed" or actual.get("conclusion") not in FAILURES:
+        raise ValueError("not a terminal failure")
+    jobs=validated_jobs(api,r["id"],r["run_attempt"],r["head_sha"],allow_empty_cancelled=actual["conclusion"]=="cancelled")
+    branch=r.get("head_branch")
+    track=next((t for t in TRACKS if t[2]==branch),None)
+    issue=track[0] if track else 78 if isinstance(branch,str) and branch in {"repair/bonsai2-general","repair/qwen25-general","repair/qwen35-08b-litert","repair/ministral3-performance"} else 96
+    return dict(issue=issue,id=r["id"],attempt=r["run_attempt"],head=r["head_sha"],conclusion=r["conclusion"],job_count=len(jobs),classification="cancelled-with-no-jobs" if not jobs else "terminal-jobs-verified",failed_jobs=[j["id"] for j in jobs if j.get("conclusion") in FAILURES])
+
+def publish_repository_receipt(api,e,known):
+    """Publish one independently verified terminal receipt, not a current acceptance claim."""
+    marker=f"<!-- eg-supervisor:{e['id']}:{e['attempt']}:{e['head']} -->"
+    if marker in known: return 0
+    jobs=", ".join(str(j) for j in e["failed_jobs"]) or "none recorded"
+    body=f"{marker}\n**Repository CI exception — terminal receipt**\n\n[Source issue #{e['issue']}]({WEB}/issues/{e['issue']}) · [run {e['id']}]({WEB}/actions/runs/{e['id']}) · attempt {e['attempt']} · head `{e['head']}`.\n\nConclusion: {e['conclusion']}. Classification: {e['classification']}. Jobs: {e['job_count']}. Failed jobs: {jobs}. Historical exact-attempt evidence only; current impact, remediation and owner intervention require source-track review. No automatic retries or acceptance."
+    reply=api.call("POST",INBOX,body=body)
+    if type(reply.get("id")) is not int or reply.get("user",{}).get("login")!="github-actions[bot]" or marker not in reply.get("body",""):
+        raise ValueError("unverified repository publication")
+    known.add(marker);return 1
+
+def repository_intake(api,since,write=False):
+    rows=repository_failures(api,since)
+    known=existing(api)
+    receipts=[];published=0;unverified=[];deferred=[]
+    pending=[r for r in rows if f"<!-- eg-supervisor:{r['id']}:{r['run_attempt']}:{r['head_sha']} -->" not in known]
+    # Oldest run IDs first, then exact attempt and SHA, independent of API ordering.
+    # The fixed created-time floor prevents automatic age-out, but the API
+    # lists current attempts only; coverage failures require explicit audit.
+    pending.sort(key=lambda r:(r["id"],r["run_attempt"],r["head_sha"]))
+    print("EG96 INVENTORY:",len(rows),"NEW EXACT ATTEMPTS:",len(pending),flush=True)
+    def verify_one(r):
+        try:
+            return r,repository_receipt(api,r)
+        except Exception:
+            return r,None
+    # Only independent GETs are concurrent. Publication stays serialized.
+    with cf.ThreadPoolExecutor(max_workers=4) as pool:
+        verified=list(pool.map(verify_one,pending))
+    for r,e in verified:
+        marker=f"<!-- eg-supervisor:{r['id']}:{r['run_attempt']}:{r['head_sha']} -->"
+        if e is None:
+            unverified.append(r["id"]);continue
+        receipts.append(e)
+        if write and published<MAX_HISTORICAL_PUBLICATIONS:
+            published+=publish_repository_receipt(api,e,known)
+        else:
+            deferred.append(dict(id=e["id"],attempt=e["attempt"],head=e["head"]))
+    return dict(inventory=len(rows),new_receipts=receipts,published=published,unverified=unverified,
+                deferred=deferred,publication_limit=MAX_HISTORICAL_PUBLICATIONS,
+                publication_enabled=write,window_delivery_guaranteed=False,
+                reconciliation_since=since,automatic_expiry=False)
+
 def main():
     if os.environ.get("GITHUB_REPOSITORY")!=REPO or os.environ.get("GITHUB_EVENT_NAME") not in {"push","schedule","workflow_run","workflow_dispatch"}: raise ValueError("wrong execution scope")
     api=API(os.environ["GH_TOKEN"])
@@ -199,13 +298,25 @@ def main():
             event_error=True
             print("SUPERVISOR EVENT NOT VERIFIED; independent collection continues")
     tracks,unverified=collect_all(api)
-    print(summary(tracks,unverified))
+    print(summary(tracks,unverified),flush=True)
     with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f: f.write(summary(tracks,unverified))
-    print("SUPERVISOR TRACKS:",len(tracks),"TERMINAL TRIAGE:",len(candidates(tracks)))
+    print("SUPERVISOR TRACKS:",len(tracks),"TERMINAL TRIAGE:",len(candidates(tracks)),flush=True)
     if os.environ.get("PUBLISH_INBOX")=="true":
-        n=publish(api,tracks);print("SUPERVISOR PUBLISHED:",n)
+        n=publish(api,tracks);print("SUPERVISOR PUBLISHED:",n,flush=True)
         assert publish(api,tracks)==0,"duplicate publication"
         print("SUPERVISOR DEDUPLICATION PASS")
+    if os.environ.get("REPOSITORY_INTAKE")=="true":
+        since=historical_reconciliation_start()
+        # Default to evidence collection. Historical writes need separate opt-in
+        # and only scheduled or manually dispatched default-branch execution.
+        historical_write=(os.environ["GITHUB_EVENT_NAME"] in {"schedule","workflow_dispatch"}
+                          and os.environ.get("PUBLISH_REPOSITORY_INBOX")=="true")
+        result=repository_intake(api,since,write=historical_write)
+        print("EG96 REPOSITORY INTAKE:",json.dumps(result,sort_keys=True))
+        with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
+            f.write("\n## EG96 repository terminal intake (fixed reconciliation floor; no automatic expiry)\n\n"+json.dumps(result,sort_keys=True)+"\n")
+        print("EG96 DEFERRED:",len(result["deferred"]),"PUBLICATION CAP:",result["publication_limit"],flush=True)
+        if result["unverified"]: event_error=True
     if unverified or event_error:
         raise RuntimeError("One or more tracks or triggering event could not be verified; successful independent work preserved")
 if __name__=="__main__": main()

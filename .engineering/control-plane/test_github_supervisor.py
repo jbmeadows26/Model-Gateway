@@ -154,3 +154,216 @@ class PublicationAuditTests(unittest.TestCase):
         self.assertIn("outside event allowlist",summary([collect(a,a.track)]))
         a.run["name"]="EG94 isolated control plane"
         self.assertNotIn("outside event allowlist",summary([collect(a,a.track)]))
+
+class RepositoryIntakeTests(unittest.TestCase):
+    def make_api(self):
+        class RepoAPI(FakeAPI):
+            def __init__(self):
+                super().__init__()
+                self.run.update(name="Corrective run",head_branch="repair/qwen25-general",event="push")
+            def call(self,method,path,query=None,body=None):
+                if path=="/actions/runs":
+                    rows=[self.run] if query["status"]=="failure" and query["page"]==1 else []
+                    return {"total_count":1 if query["status"]=="failure" else 0,"workflow_runs":rows}
+                if path=="/actions/runs/123/attempts/1": return self.run
+                return super().call(method,path,query,body)
+        return RepoAPI()
+    def test_repository_repair_receipt_and_dedup(self):
+        from github_supervisor import repository_intake
+        a=self.make_api();since="2026-12-09T00:00:00Z"
+        result=repository_intake(a,since)
+        self.assertEqual(result["new_receipts"][0]["issue"],78)
+        self.assertEqual(result["new_receipts"][0]["failed_jobs"],[321])
+        self.assertEqual(a.comments,[])
+        self.assertEqual(repository_intake(a,since,write=True)["published"],1)
+        self.assertEqual(repository_intake(a,since,write=True)["published"],0)
+    def test_foreign_head_excluded(self):
+        from github_supervisor import repository_intake
+        a=self.make_api();a.run["head_repository"]={"full_name":"other/repo"}
+        self.assertEqual(repository_intake(a,"2026-12-09T00:00:00Z")["inventory"],0)
+    def test_unverified_jobs_not_published(self):
+        from github_supervisor import repository_intake
+        a=self.make_api();a.jobs=[]
+        result=repository_intake(a,"2026-12-09T00:00:00Z",write=True)
+        self.assertEqual(result["unverified"],[123]);self.assertEqual(a.comments,[])
+    def test_pagination_fails_closed(self):
+        from github_supervisor import repository_failures
+        a=self.make_api()
+        a.call=lambda *args,**kwargs: {"total_count":1001,"workflow_runs":[]}
+        with self.assertRaises(ValueError): repository_failures(a,"2026-12-09T00:00:00Z")
+
+class TargetedPublicationTests(unittest.TestCase):
+    def test_revalidation_does_not_refetch_unrelated_jobs(self):
+        class CountAPI(FakeAPI):
+            def __init__(self):
+                super().__init__()
+                self.other=dict(self.run,id=124,workflow_id=999,conclusion="success")
+                self.calls=[]
+            def call(self,method,path,query=None,body=None):
+                if path=="/actions/runs":
+                    return {"total_count":2,"workflow_runs":[self.run,self.other]}
+                if path.endswith("/jobs"):
+                    self.calls.append(path)
+                    if "/124/" in path:
+                        return {"total_count":1,"jobs":[dict(self.jobs[0],id=322,run_id=124,conclusion="success")]}
+                return super().call(method,path,query,body)
+        a=CountAPI();t=collect(a,a.track)
+        self.assertEqual(len(a.calls),2)
+        a.calls.clear()
+        self.assertEqual(publish(a,[t]),1)
+        self.assertEqual(a.calls,["/actions/runs/123/attempts/1/jobs"])
+        self.assertEqual(publish(a,[t]),0)
+        self.assertEqual(len(a.calls),1)
+
+class CancelledReceiptTests(unittest.TestCase):
+    def test_exact_cancelled_zero_jobs_is_not_test_failure(self):
+        from github_supervisor import repository_receipt
+        a=RepositoryIntakeTests().make_api()
+        a.run["conclusion"]="cancelled";a.jobs=[]
+        r=repository_receipt(a,a.run)
+        self.assertEqual(r["classification"],"cancelled-with-no-jobs")
+        self.assertEqual(r["job_count"],0);self.assertEqual(r["failed_jobs"],[])
+    def test_failed_run_zero_jobs_still_rejected(self):
+        from github_supervisor import repository_receipt
+        a=RepositoryIntakeTests().make_api();a.jobs=[]
+        with self.assertRaises(ValueError): repository_receipt(a,a.run)
+    def test_cancelled_inconsistent_job_total_rejected(self):
+        from github_supervisor import repository_receipt
+        a=RepositoryIntakeTests().make_api();a.run["conclusion"]="cancelled"
+        call=a.call
+        def bad(method,path,query=None,body=None):
+            if path.endswith("/jobs"): return {"total_count":1,"jobs":[]}
+            return call(method,path,query,body)
+        a.call=bad
+        with self.assertRaises(ValueError): repository_receipt(a,a.run)
+
+class RepositoryPublicationTests(unittest.TestCase):
+    def test_real_path_single_receipt_and_fresh_dedup(self):
+        from github_supervisor import repository_receipt,publish_repository_receipt,existing
+        a=RepositoryIntakeTests().make_api()
+        e=repository_receipt(a,a.run)
+        self.assertEqual(publish_repository_receipt(a,e,existing(a)),1)
+        self.assertEqual(publish_repository_receipt(a,e,existing(a)),0)
+        self.assertEqual(len(a.comments),1)
+        self.assertIn("Historical exact-attempt evidence only",a.comments[0]["body"])
+
+
+class LaunchCandidateCoverageTests(unittest.TestCase):
+    def test_launch_candidate_monitored_without_acceptance_promotion(self):
+        from github_supervisor import EVENT_WORKFLOWS, verify_completed_event
+        track=next(t for t in TRACKS if t[1]==62)
+        self.assertEqual(track[2],"feat/testing-visual-gate-local-access")
+        required=["Consolidated security boundary qualification","Consolidated local license and runtime evidence","Native direct provider contract QA","Independent multimodal model coverage audit","Consolidated product dependency security qualification","Product transitive license inventory","Commercial release source and bundle qualification","Exact browser-local model inference QA","Integrated workspace cross-device QA","Cross-device inference QA","Publish independent Free Model Gateway","Marketing browser QA","Marketing preview build","Workspace functional acceptance","Extended cross-device platform QA"]
+        self.assertTrue(set(required)<=EVENT_WORKFLOWS)
+        class LaunchAPI(EventAPI):
+            def call(self,method,path,query=None,body=None):
+                if path.startswith("/pulls/"):
+                    self.assert_pr_read(method,path)
+                    return {"number":62,"state":"open","head":{"sha":self.current_sha,"ref":self.track[2],"repo":{"full_name":REPO}}}
+                return super().call(method,path,query,body)
+            def assert_pr_read(self,method,path):
+                if method!="GET" or path!="/pulls/62": raise AssertionError("wrong launch PR scope")
+        a=LaunchAPI();a.track=track
+        a.run.update(head_branch=track[2],name="Commercial release source and bundle qualification",conclusion="success")
+        a.actual=dict(a.run);a.jobs[0]["conclusion"]="success"
+        snapshot=collect(a,track)
+        self.assertEqual(snapshot["pr"],62);self.assertTrue(snapshot["runs"][0]["event_trigger"])
+        result=verify_completed_event(a,a.event())
+        self.assertEqual(result["pr"],62)
+        self.assertEqual(result["disposition"],"verify-required-acceptance-evidence")
+        self.assertEqual(a.comments,[])
+
+
+class SharedSecurityCoverageTests(unittest.TestCase):
+    def test_shared_security_workflow_is_in_event_allowlist(self):
+        from github_supervisor import EVENT_WORKFLOWS
+        a=FakeAPI();a.run['name']='Shared engineering security gate'
+        self.assertIn(a.run['name'],EVENT_WORKFLOWS)
+        self.assertTrue(collect(a,a.track)['runs'][0]['event_trigger'])
+
+
+class HistoricalPublicationBudgetTests(unittest.TestCase):
+    """Transport fixtures for publication bounds, not live historical posting."""
+    def make_batch(self,count):
+        from unittest.mock import patch
+        a=RepositoryIntakeTests().make_api()
+        rows=[dict(a.run,id=1000+i,run_attempt=1,head_sha="a"*40) for i in range(count)]
+        # Deliberately reverse API order. A real exact identity is retained for
+        # each fixture; no production or live GitHub writes occur in this test.
+        def receipt(api,r):
+            return dict(issue=78,id=r["id"],attempt=r["run_attempt"],head=r["head_sha"],
+                        conclusion="failure",job_count=1,classification="terminal-jobs-verified",
+                        failed_jobs=[r["id"]+5000])
+        return a,patch("github_supervisor.repository_failures",return_value=list(reversed(rows))),patch("github_supervisor.repository_receipt",side_effect=receipt)
+
+    def test_134_receipts_bounded_with_all_deferred_identities_visible(self):
+        from github_supervisor import repository_intake,MAX_HISTORICAL_PUBLICATIONS
+        a,inventory,verify=self.make_batch(134)
+        with inventory,verify:
+            r=repository_intake(a,"2026-12-09T00:00:00Z",write=True)
+        self.assertEqual(MAX_HISTORICAL_PUBLICATIONS,5)
+        self.assertEqual((r["published"],len(r["new_receipts"]),len(r["deferred"])),(5,134,129))
+        self.assertEqual([x["id"] for x in r["deferred"]],list(range(1005,1134)))
+        self.assertEqual(len(a.comments),5)
+        self.assertFalse(r["window_delivery_guaranteed"])
+
+    def test_next_invocation_reconciles_deferred_without_duplicate_writes(self):
+        from github_supervisor import repository_intake
+        a,inventory,verify=self.make_batch(7)
+        with inventory,verify:
+            first=repository_intake(a,"2026-12-09T00:00:00Z",write=True)
+            second=repository_intake(a,"2026-12-09T00:00:00Z",write=True)
+            third=repository_intake(a,"2026-12-09T00:00:00Z",write=True)
+        self.assertEqual((first["published"],second["published"],third["published"]),(5,2,0))
+        self.assertEqual([x["id"] for x in first["deferred"]],[1005,1006])
+        self.assertEqual(second["deferred"],[])
+        self.assertEqual(len(a.comments),7)
+        self.assertEqual(len({x["body"] for x in a.comments}),7)
+
+    def test_default_dry_run_retains_all_verified_receipts_without_posting(self):
+        from github_supervisor import repository_intake
+        a,inventory,verify=self.make_batch(134)
+        with inventory,verify:
+            r=repository_intake(a,"2026-12-09T00:00:00Z")
+        self.assertEqual((r["published"],len(r["deferred"]),len(r["new_receipts"])),(0,134,134))
+        self.assertEqual(a.comments,[])
+        self.assertFalse(r["publication_enabled"])
+
+    def test_unverified_receipt_does_not_consume_budget_or_get_published(self):
+        from github_supervisor import repository_intake
+        a,inventory,verify=self.make_batch(8)
+        # Exercise the same verification failure path with a distinct run.
+        from unittest.mock import patch
+        def receipt(api,r):
+            if r["id"]==1000: raise ValueError("unverified fixture")
+            return dict(issue=78,id=r["id"],attempt=r["run_attempt"],head=r["head_sha"],
+                        conclusion="failure",job_count=1,classification="terminal-jobs-verified",failed_jobs=[r["id"]+5000])
+        with inventory,patch("github_supervisor.repository_receipt",side_effect=receipt):
+            r=repository_intake(a,"2026-12-09T00:00:00Z",write=True)
+        self.assertEqual(r["unverified"],[1000])
+        self.assertEqual(r["published"],5)
+        self.assertEqual([x["id"] for x in r["deferred"]],[1006,1007])
+        self.assertNotIn("eg-supervisor:1000:", "\n".join(x["body"] for x in a.comments))
+
+
+class HistoricalExpiryReconciliationTests(unittest.TestCase):
+    def test_reconciliation_floor_never_moves_with_wall_clock(self):
+        from github_supervisor import historical_reconciliation_start
+        from unittest.mock import patch
+        with patch("github_supervisor.datetime") as clock:
+            clock.now.side_effect=AssertionError("wall clock cannot advance reconciliation floor")
+            self.assertEqual(historical_reconciliation_start(),"2026-12-09T07:32:43Z")
+    def test_old_deferred_identity_remains_in_fixed_floor_reconciliation(self):
+        from github_supervisor import historical_reconciliation_start,repository_intake
+        from unittest.mock import patch
+        a,inventory,verify=HistoricalPublicationBudgetTests().make_batch(7)
+        with inventory as queried,verify:
+            first=repository_intake(a,historical_reconciliation_start(),write=True)
+            second=repository_intake(a,historical_reconciliation_start(),write=True)
+            third=repository_intake(a,historical_reconciliation_start(),write=False)
+        self.assertEqual([x.args[1] for x in queried.call_args_list],["2026-12-09T07:32:43Z"]*3)
+        self.assertEqual([e["id"] for e in first["deferred"]],[1005,1006])
+        self.assertEqual(second["published"],2)
+        self.assertFalse(third["automatic_expiry"])
+        self.assertEqual(third["reconciliation_since"],"2026-12-09T07:32:43Z")
+        self.assertFalse(third["window_delivery_guaranteed"])

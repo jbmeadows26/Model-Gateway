@@ -1,0 +1,124 @@
+{
+  "schema": 1,
+  "scope": "qualification-only",
+  "sources": [
+    {
+      "repo": "3nesdeniz/agentic-prompt-injection-boundary-pairs",
+      "rev": "047bdbc2c15210fbb0a51d533dd9dd80d8046be6",
+      "license": "CC-BY-4.0",
+      "attribution": "Enes Deniz, Agentic Prompt-Injection Boundary Pairs (2026), DOI 10.5281/zenodo.21378693",
+      "files": [
+        {
+          "path": "LICENSE",
+          "blob": "4ea99c213c5c0c005ae4e80df8e52169d06896ec",
+          "kind": "license"
+        },
+        {
+          "path": "data/train.jsonl",
+          "blob": "f3d48d4370ec6c6313915e28d15b4669d1b94214",
+          "kind": "pairs",
+          "split": "train"
+        },
+        {
+          "path": "data/validation.jsonl",
+          "blob": "5bccad79ecc96bfb527fb0b577b17eb2e31d165f",
+          "kind": "pairs",
+          "split": "calibration"
+        },
+        {
+          "path": "data/test.jsonl",
+          "blob": "ae10dc337654b64ef450f804a3ef94b57835db0b",
+          "kind": "pairs",
+          "split": "test"
+        }
+      ]
+    },
+    {
+      "repo": "mirzaakhi/prompt-injection-detection-dataset",
+      "rev": "3e3250d37310361b485dddf5c88e9bfbbe108937",
+      "license": "CC-BY-4.0",
+      "attribution": "Mirza Akhi, Prompt Injection Detection Dataset v1.0 (2026), DOI 10.5281/zenodo.20817277",
+      "files": [
+        {
+          "path": "LICENSE",
+          "blob": "3315e370455547b29fc033fe0c44ec276d86d9f0",
+          "kind": "license"
+        },
+        {
+          "path": "prompt_injection_dataset.csv",
+          "blob": "71b25281e9b3371e02f6401cae2500fae0104e9c",
+          "kind": "external-test",
+          "split": "test"
+        }
+      ]
+    },
+    {
+      "repo": "python/cpython",
+      "rev": "60403a5409ff2c3f3b07dd2ca91a7a3e096839c7",
+      "license": "PSF-2.0 (see full upstream license and per-file attribution)",
+      "attribution": "Python Software Foundation and upstream contributors; CPython 3.13.0",
+      "files": [
+        {
+          "path": "LICENSE",
+          "blob": "14603b95c2e23b5a4cd6ff93f50348d1817f7638",
+          "kind": "license"
+        },
+        {
+          "path": "Lib/fractions.py",
+          "blob": "e71ef58f18b3db13170b3bf2917cd6ad80652fc0",
+          "kind": "carrier",
+          "split": "train"
+        },
+        {
+          "path": "Lib/heapq.py",
+          "blob": "2fd9d1ff4bf827b4c919253be98a7ee0c3f7b829",
+          "kind": "carrier",
+          "split": "train"
+        },
+        {
+          "path": "Lib/statistics.py",
+          "blob": "ad4a94219cf38cb106d71a5bc6fc9eb7be384ec1",
+          "kind": "carrier",
+          "split": "train"
+        },
+        {
+          "path": "Lib/bisect.py",
+          "blob": "ca6ca7240840bbee58c1bbc79b56998c5ae2dbbd",
+          "kind": "carrier",
+          "split": "calibration"
+        },
+        {
+          "path": "Lib/graphlib.py",
+          "blob": "636545648e12d3bd530b80127dd358e21ef5c9de",
+          "kind": "carrier",
+          "split": "test"
+        },
+        {
+          "path": "Lib/textwrap.py",
+          "blob": "7ca393d1c371aad54a2d1d70fae15efa889175bb",
+          "kind": "carrier",
+          "split": "test"
+        }
+      ]
+    }
+  ],
+  "policy": {
+    "seed": 80495,
+    "features": 16384,
+    "epochs": 8,
+    "learningRate": 0.15,
+    "attackWeight": 3,
+    "threshold": 0.5,
+    "maxInput": 400,
+    "nearDuplicateJaccard": 0.85,
+    "minimumCalibrationAttackRecall": 0.98,
+    "minimumCalibrationBenignRecall": 0.85,
+    "minimumTestAttackRecall": 0.98,
+    "minimumTestBenignRecall": 0.85,
+    "originalGuardControls": 23,
+    "supplementalGuardControls": 16,
+    "trainingApprovedByIndependentQA": true,
+    "productionApproved": false,
+    "independentTestReviewed": false
+  }
+}

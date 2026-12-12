@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import {readFileSync,writeFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {verifyCandidate} from './qwen3-engineering.mjs';
+const [fixtures,baseline,output]=process.argv.slice(2);
+const {codingCases,gradeCoding}=await import(pathToFileURL(resolve(fixtures)));
+const record=JSON.parse(readFileSync(new URL('./cpu-coder-verified-result.json',import.meta.url),'utf8'));
+const e=record.evidence;
+assert.equal(record.run,48245295379);assert.equal(record.job,148102154138);assert.equal(record.attempt,1);
+assert.equal(record.head,'b4c4b3f37fbd4b4789f05b0171df8dfdc154d647');
+assert.equal(e.sha,record.head);assert.equal(e.model,'onnx-community/Qwen2.5-Coder-1.5B-Instruct');
+assert.equal(e.revision,'774cc908b6c2be23bc4e8d4e401e4f8b8fba7daf');assert.equal(e.network,'docker-none');assert.deepEqual(e.outbound,[]);assert.equal(e.passed,true);
+assert.equal(e.cases.length,10);assert.equal(new Set(e.cases.map(x=>x.id)).size,10);
+for(const c of codingCases){const row=e.cases.find(x=>x.id===c.id);assert(row);assert.equal(gradeCoding(c.id,row.answer).status,'conforms')}
+const row=e.cases.find(x=>x.id==='eg94-nonblank-evidence-text');assert(row);
+const result=verifyCandidate(baseline,row.answer);
+assert.equal(result.tests,'9/9');assert.equal(result.candidateSha256,record.verified.candidateSha256);assert.equal(result.candidateSha256,'011ba56ee73a3fbfedb1c9a99c35c21cf97a5ef40ce4bdbb109bbeabd57c0b7d');
+writeFileSync(output,JSON.stringify({run:record.run,job:record.job,head:record.head,tests:result.tests,candidateSha256:result.candidateSha256,independentModelReviewRequired:true,productionApproved:false},null,2));
+console.log('AUTOMATED FOLLOW-UP: archived native candidate replayed, unchanged 9/9 real defect tests passed; independent review remains required.');

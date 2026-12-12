@@ -1,0 +1,150 @@
+name: Exact product dependency lock integration
+on:
+  push:
+    branches: [engineering/control-plane]
+    paths: ['package-lock.json', '.github/workflows/product-dependency-integration.yml']
+permissions:
+  contents: read
+jobs:
+  backend:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify committed backend lock is the exact previously audited artifact
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git hash-object package.json)" = "1fa10f6f797b44e4b1cabf68bc752662636ab523"
+          test "$(git hash-object package-lock.json)" = "069d266636e09e06ce8793d34bc354ee8d365c28"
+          printf '%s  %s\n' d6600b70dcee038f0472c578e15052192afb765f4abb677883f3e6c1a9335d20 package-lock.json | sha256sum -c -
+          python3 - <<'PY'
+          import json
+          p=json.load(open('package.json'));l=json.load(open('package-lock.json'))
+          assert l['lockfileVersion']==3 and len(l['packages'])==72
+          assert p['dependencies']==l['packages']['']['dependencies']
+          print('Exact audited backend lock integrated in draft; prior audit job 149041138956, zero advisories; production approval remains false.')
+          PY
+  marketing:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Verify exact retained candidate and bundled registry archive bytes; no install
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          mkdir -p "$GITHUB_WORKSPACE/marketing-lock-evidence"
+          cd "$work"
+          python3 - <<'PY'
+          import os,urllib.request,urllib.error,urllib.parse,hashlib,zipfile,io,json,base64,re,tarfile
+          from pathlib import Path
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): return None
+          req=urllib.request.Request('https://api.github.com/repos/jbmeadows26/Model-Gateway/actions/artifacts/16387774082/zip',headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'})
+          try:
+              urllib.request.build_opener(NoRedirect()).open(req,timeout=20)
+              raise ValueError('expected archive redirect')
+          except urllib.error.HTTPError as e:
+              assert e.code==302
+              url=e.headers['Location']
+              e.close()
+          assert urllib.parse.urlsplit(url).scheme=='https'
+          with urllib.request.urlopen(url,timeout=20) as r: raw=r.read(1000001)
+          assert len(raw)<=1000000 and hashlib.sha256(raw).hexdigest()=='3170b585403331fd6ae7403296c5deff99667f84e041eb342b28fb11637ffd59'
+          with zipfile.ZipFile(io.BytesIO(raw)) as z:
+              assert set(z.namelist())=={'package-lock.json','package.json'}
+              lock=z.read('package-lock.json'); manifest=z.read('package.json')
+          assert hashlib.sha256(lock).hexdigest()=='01314d672589d47c291ea79fb58ffff463ae8f9f4447884912363ff1f630c36c'
+          assert hashlib.sha1(b'blob '+str(len(manifest)).encode()+b'\0'+manifest).hexdigest()=='0b470751c5c27287ad23229c4b851070eb20e513'
+          Path('package.json').write_bytes(manifest);Path('package-lock.json').write_bytes(lock)
+          p=json.loads(manifest);l=json.loads(lock);pkgs=l['packages']
+          assert l['lockfileVersion']==3 and len(pkgs)==119
+          for k in ('dependencies','devDependencies','optionalDependencies','peerDependencies'):
+              assert p.get(k,{})==pkgs[''].get(k,{})
+          parent='node_modules/@tailwindcss/oxide-wasm32-wasi'
+          bundled={}
+          for path,x in pkgs.items():
+              if not path: continue
+              assert path.startswith('node_modules/') and not x.get('link')
+              assert re.fullmatch(r'\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.+-]+)?',x['version'])
+              if not x.get('resolved') or not x.get('integrity'):
+                  assert 'resolved' not in x and 'integrity' not in x and x.get('inBundle') is True
+                  assert path.startswith(parent+'/node_modules/')
+                  name=path[len(parent+'/node_modules/'):]
+                  assert name in pkgs[parent]['bundleDependencies']
+                  bundled[name]=x['version'];continue
+              u=urllib.parse.urlsplit(x['resolved'])
+              assert u.scheme=='https' and u.netloc=='registry.npmjs.org' and not u.query and not u.fragment
+              assert re.fullmatch(r'sha512-[A-Za-z0-9+/]+={0,2}',x['integrity'])
+          assert bundled=={'@emnapi/core':'1.11.3','@emnapi/runtime':'1.11.3','@emnapi/wasi-threads':'1.2.3','@napi-rs/wasm-runtime':'1.2.2','@tybys/wasm-util':'0.10.3','tslib':'2.8.1'}
+          outer=pkgs[parent]
+          assert set(outer['bundleDependencies'])==set(bundled)
+          with urllib.request.urlopen(outer['resolved'],timeout=60) as r:
+              assert r.geturl()==outer['resolved']
+              tar=r.read(64*1024*1024+1)
+          assert len(tar)<=64*1024*1024
+          assert 'sha512-'+base64.b64encode(hashlib.sha512(tar).digest()).decode()==outer['integrity']
+          wanted={'package/package.json':('@tailwindcss/oxide-wasm32-wasi',outer['version'])}
+          wanted.update({'package/node_modules/'+n+'/package.json':(n,v) for n,v in bundled.items()})
+          seen={};total=0;members=0
+          with tarfile.open(fileobj=io.BytesIO(tar),mode='r|gz') as t:
+              for m in t:
+                  members+=1;total+=m.size
+                  assert members<=20000 and total<=256*1024*1024
+                  assert not m.name.startswith('/') and '..' not in m.name.split('/')
+                  if m.name not in wanted: continue
+                  assert m.isfile() and m.name not in seen and m.size<=1000000
+                  f=t.extractfile(m); assert f is not None
+                  b=f.read();d=json.loads(b)
+                  assert (d['name'],d['version'])==wanted[m.name]
+                  seen[m.name]=hashlib.sha256(b).hexdigest()
+          assert set(seen)==set(wanted)
+          report={'schema':'eg.marketing-bundle-provenance.v1','lockSHA256':hashlib.sha256(lock).hexdigest(),'parentSHA512':outer['integrity'],'bundled':bundled,'verifiedManifestSHA256':seen,'candidateOnly':True,'productionApproved':False}
+          out=Path(os.environ['GITHUB_WORKSPACE'])/'marketing-lock-evidence'
+          for n in ('package.json','package-lock.json'): (out/n).write_bytes(Path(n).read_bytes())
+          (out/'bundle-provenance.json').write_text(json.dumps(report,indent=2))
+          print(json.dumps(report))
+          PY
+          touch user.npmrc global.npmrc
+          set +e
+          env -i PATH="$PATH" HOME="$work" CI=true npm audit --json --audit-level=high --ignore-scripts --registry=https://registry.npmjs.org/ --userconfig="$work/user.npmrc" --globalconfig="$work/global.npmrc" > audit.json
+          code=$?
+          set -e
+          cp audit.json "$GITHUB_WORKSPACE/marketing-lock-evidence/"
+          AUDIT_EXIT="$code" python3 - <<'PY'
+          import os,json,hashlib,base64
+          from pathlib import Path
+          a=json.load(open('audit.json'));assert a['auditReportVersion']==2 and not a.get('error')
+          v=a['metadata']['vulnerabilities']
+          assert all(type(v[k]) is int and v[k]>=0 for k in ('info','low','moderate','high','critical','total'))
+          assert v['total']==sum(v[k] for k in ('info','low','moderate','high','critical'))
+          r={'schema':'eg.marketing-lock-audit.v1','head':os.environ['GITHUB_SHA'],'advisories':v,'auditExit':int(os.environ['AUDIT_EXIT']),'candidateOnly':True,'productionApproved':False}
+          (Path(os.environ['GITHUB_WORKSPACE'])/'marketing-lock-evidence'/'result.json').write_text(json.dumps(r,indent=2))
+          print(json.dumps(r));assert r['auditExit']==0 and v['high']+v['critical']==0
+          raw=Path('package-lock.json').read_bytes()
+          assert hashlib.sha256(raw).hexdigest()=='01314d672589d47c291ea79fb58ffff463ae8f9f4447884912363ff1f630c36c'
+          data=base64.b64encode(raw).decode()
+          for i in range(0,len(data),2000): print('EG_MARKETING_LOCK_CHUNK '+str(i//2000)+' '+data[i:i+2000])
+          print('EG_MARKETING_LOCK_SHA256 '+hashlib.sha256(raw).hexdigest())
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: marketing-lock-verified-candidate
+          path: marketing-lock-evidence/
+          if-no-files-found: error
+          retention-days: 7

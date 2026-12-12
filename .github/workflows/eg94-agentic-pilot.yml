@@ -1,0 +1,130 @@
+name: EG94 agentic framework and local execution pilot
+on:
+  push:
+    branches: [engineering/control-plane]
+    paths: ['.github/workflows/eg94-agentic-pilot.yml']
+permissions:
+  contents: read
+concurrency:
+  group: eg94-agentic-pilot-${{ contains(github.event.head_commit.message, '[compile-only]') && 'compile' || 'full' }}
+  cancel-in-progress: false
+jobs:
+  compile-framework:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install immutable release compiler after exact SHA256 verification
+        run: |
+          set -eu
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 https://github.com/github/gh-aw/releases/download/v1.4.8/linux-amd64 -o "$RUNNER_TEMP/gh-aw"
+          printf '%s  %s\n' 706ecc3eb412d19e0fa4059c87bf8e18c945e61d1e599792697e76886a567826 "$RUNNER_TEMP/gh-aw" | sha256sum -c -
+          chmod 700 "$RUNNER_TEMP/gh-aw"
+      - name: Compile isolated local engine without provider credentials or dispatch
+        run: |
+          set -eu
+          "$RUNNER_TEMP/gh-aw" version
+          # Immutable upstream actions release corresponding to pinned gh-aw v1.4.8.
+          "$RUNNER_TEMP/gh-aw" compile --action-mode action --action-tag 77d9990c6365a3aec005be071518ac236abafce5 .github/workflows/eg94-agentic-local.md
+          test -s .github/workflows/eg94-agentic-local.lock.yml
+          sha256sum .github/workflows/eg94-agentic-local.lock.yml
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path('.github/workflows/eg94-agentic-local.lock.yml')
+          s=p.read_text()
+          assert 'eg94-local' in s
+          # This lock is evidence only. Never commit or dispatch it in this job.
+          # Hosted inference / detector credential references block activation.
+          deny=r'(?:secrets\.(?:COPILOT_GITHUB_TOKEN|OPENAI_API_KEY|ANTHROPIC_API_KEY|CODEX_API_KEY|GEMINI_API_KEY|GOOGLE_API_KEY)|copilot-requests:\s*write)'
+          matches=[(n, m.group(0)) for n,line in enumerate(s.splitlines(),1) for m in re.finditer(deny,line,re.I)]
+          lines=s.splitlines()
+          for n,ref in matches:
+              print(f'Blocked generated reference at line {n}: {ref}')
+              # Compiler output contains symbolic references, never resolved credentials.
+              # Only emit the generated line and nearby job/step names for diagnosis.
+              job=next((l.strip() for l in reversed(lines[:n]) if re.fullmatch(r'  [a-zA-Z0-9_-]+:',l)), 'unknown job')
+              step=next((l.strip() for l in reversed(lines[:n]) if re.match(r'\s*- name:',l)), 'unknown step')
+              print('CONTEXT:',job,step)
+              print('EXPRESSION:',lines[n-1].strip()[:600])
+          assert not matches, 'hosted inference credential reference: activation denied'
+          # Generated remote action references must be immutable; local and Docker refs require separate review.
+          remote_uses = []
+          for n, line in enumerate(lines, 1):
+              match = re.match(r"\s*(?:-\s+)?uses:\s*['\"]?([^\s'\"#]+)", line)
+              if not match:
+                  continue
+              value = match.group(1)
+              if value.startswith(('./', 'docker://')):
+                  continue
+              remote_uses.append((n, value))
+          assert remote_uses, 'no generated remote action references found'
+          unpinned = [(n, value) for n, value in remote_uses if not re.fullmatch(r'[^@]+@[0-9a-f]{40}', value)]
+          for n, value in unpinned:
+              print(f'Unpinned remote action at line {n}: {value}')
+          assert not unpinned, 'mutable generated action reference: activation denied'
+          print(f'IMMUTABLE REMOTE ACTION REFERENCES: {len(remote_uses)}')
+          print('GH-AW COMPILE PREFLIGHT PASS; compiled lock is not activated; complete runtime review remains required')
+          PY
+  native-local-agent:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && !contains(github.event.head_commit.message, '[compile-only]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 368959c766e3f7ada218b8fde933074dccfdb6a6
+          path: baseline
+          persist-credentials: false
+      - name: Stage exact locked runtime and model bytes
+        run: |
+          set -eu
+          test "$(git -C baseline rev-parse HEAD)" = 368959c766e3f7ada218b8fde933074dccfdb6a6
+          mkdir -p /tmp/eg94-agentic/work /tmp/eg94-agentic/models/coder /tmp/eg94-agentic/result
+          cp .engineering/control-plane/cpu-tools/package*.json /tmp/eg94-agentic/work/
+          cp .engineering/control-plane/{agentic-local-runner.mjs,cpu-output-adapter.mjs,cpu-coder-manifest.json} /tmp/eg94-agentic/work/
+          node .engineering/control-plane/stage-cpu-coder.mjs .engineering/control-plane/cpu-coder-manifest.json /tmp/eg94-agentic/models/coder
+          IMAGE=mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+          docker pull "$IMAGE"
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v /tmp/eg94-agentic/work:/work -w /work "$IMAGE" sh -ec 'sha256sum package-lock.json > /tmp/lock.sha; npm ci --ignore-scripts --no-audit --no-fund; sha256sum -c /tmp/lock.sha; node -e "import(\"@huggingface/transformers\")"'
+      - name: Execute actual new coding task with network and credentials unavailable
+        run: |
+          IMAGE=mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" --memory 6g --cpus 2 --pids-limit 256 --tmpfs /tmp:rw,nosuid,nodev,size=512m -e HOME=/tmp -e GITHUB_SHA="$GITHUB_SHA" -v /tmp/eg94-agentic/work:/work:ro -v /tmp/eg94-agentic/models:/models:ro -v /tmp/eg94-agentic/work/cpu-coder-manifest.json:/model-manifest.json:ro -v /tmp/eg94-agentic/result:/result:rw -w /work "$IMAGE" node agentic-local-runner.mjs
+      - name: Independently verify candidate against reproduced actual defect
+        run: |
+          cp .engineering/control-plane/verify_agentic_candidate.py /tmp/eg94-agentic/verify.py
+          python3 -I /tmp/eg94-agentic/verify.py "$PWD/baseline/.engineering/control-plane/github_supervisor.py" /tmp/eg94-agentic/result/agentic-candidate.json
+  disposition:
+    if: always()
+    needs: [compile-framework, native-local-agent]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Record terminal disposition without promotion or automatic quality retry
+        env:
+          COMPILER: ${{ needs.compile-framework.result }}
+          LOCAL: ${{ needs.native-local-agent.result }}
+          COMPILE_ONLY: ${{ contains(github.event.head_commit.message, '[compile-only]') }}
+        run: |
+          printf '# Agentic pilot terminal disposition\n\nCompiler: %s\n\nNative coding trial: %s\n\nNo repository promotion. No hosted fallback. Full gh-aw runtime integration remains unqualified.\n' "$COMPILER" "$LOCAL" >> "$GITHUB_STEP_SUMMARY"
+          test "$COMPILER" = success || exit 1
+          case "$COMPILE_ONLY:$LOCAL" in
+            true:skipped)
+              printf '\n**Compile-only preflight; local coding NOT evaluated. Full qualification remains blocked.**\n' >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            false:success)
+              printf '\n**Both isolated pilot checks passed; runtime integration and independent review still required.**\n' >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *)
+              printf '\n**Pilot failed or required coding evidence missing.**\n' >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+              ;;
+          esac

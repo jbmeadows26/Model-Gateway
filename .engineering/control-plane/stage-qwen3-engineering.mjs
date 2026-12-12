@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {readFileSync,writeFileSync,copyFileSync} from 'node:fs';
+const [harness]=process.argv.slice(2);assert(harness);
+const spec=JSON.parse(readFileSync(new URL('./qwen3-engineering.json',import.meta.url),'utf8'));
+let s=readFileSync(harness,'utf8');
+const a='const cases=codingCases;',b='const verdict=gradeCoding(c.id,raw);';
+assert.equal(s.split(a).length,2);assert.equal(s.split(b).length,2);
+s=s.replace(a,'const cases=[...codingCases,'+JSON.stringify({id:spec.id,partition:'actual-engineering',prompt:spec.prompt})+']; assert.equal(cases.length,10);').replace(b,'const verdict=c.id==='+JSON.stringify(spec.id)+'?gradeEngineering(raw):gradeCoding(c.id,raw);');
+s="import {gradeEngineering} from './eg94-qwen3-engineering.mjs';\n"+s;
+writeFileSync(harness,s);
+const dir=harness.slice(0,harness.lastIndexOf('/')+1);
+copyFileSync(new URL('./qwen3-engineering.mjs',import.meta.url),dir+'eg94-qwen3-engineering.mjs');
+copyFileSync(new URL('./qwen3-engineering.json',import.meta.url),dir+'qwen3-engineering.json');

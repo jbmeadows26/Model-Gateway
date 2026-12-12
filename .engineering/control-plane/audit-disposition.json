@@ -1,0 +1,365 @@
+{
+  "schema": 1,
+  "assignment": "EG94-ledger-missing-lease",
+  "sourceRun": 48230909327,
+  "sourceJob": 148054347817,
+  "sourceHead": "88e000707e664babe143e73d2d07ca1c15908d09",
+  "modelDispositions": [
+    {
+      "model": "onnx-community/Qwen2.5-Coder-0.5B-Instruct",
+      "revision": "604bb1988ff789d5024d589c63cf9ae81c0c8ab5",
+      "role": "autonomous-python-correction",
+      "status": "rejected",
+      "reason": "Incorrect assertion; no requested guard"
+    },
+    {
+      "model": "litert-community/gemma-4-E2B-it-litert-lm",
+      "revision": "cccc664ea93091c52eeb7867ad4e5466357e14f3",
+      "role": "independent-python-patch-review",
+      "status": "rejected",
+      "reason": "False rejection of known correct positive control",
+      "followUp": {
+        "role": "independent-engineering-code-review",
+        "status": "rejected",
+        "run": 48834563179,
+        "job": 150157685319,
+        "head": "caaa95486b80c35d55dd6a1c0d010ceba3bd45de",
+        "passed": 18,
+        "total": 23,
+        "falseAccepts": [
+          "review-actual-rejected-coder",
+          "review-js-wrong-boundary"
+        ],
+        "falseRejects": [
+          "eg94-original-positive",
+          "eg94-real-repair",
+          "eg94-key-membership-valid"
+        ],
+        "installationVerified": true,
+        "offlineVerifiedBytes": 2340870772,
+        "outboundRequests": 0,
+        "automaticRetry": false,
+        "modelPromotion": false,
+        "scope": "engineering reviewer only; does not invalidate separate limited portfolio conformance"
+      }
+    },
+    {
+      "model": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+      "revision": "06633a3e0bcdf1c31bd8ce0a27cb764aff26d6a9",
+      "role": "independent-engineering-code-review",
+      "status": "rejected",
+      "reason": "Strict native 23-case gate failed; false rejection of correct implementations and output nonconformance",
+      "run": 48842575169,
+      "job": 150186240298,
+      "head": "89f29a536380097d0a52fd6e892579c33755dd1e",
+      "passed": 10,
+      "total": 23,
+      "falseRejects": [
+        "review-correct",
+        "review-preserve",
+        "review-negative",
+        "eg94-original-positive",
+        "eg94-real-repair",
+        "eg94-key-membership-valid",
+        "eg94-valid-nonmutation",
+        "review-actual-native-coder",
+        "review-js-valid-alternative"
+      ],
+      "otherFailed": [
+        "extract-field",
+        "case-transform",
+        "numeric-comparison",
+        "review-defect"
+      ],
+      "network": "docker-none",
+      "outboundRequests": 0,
+      "automaticRetry": false,
+      "modelPromotion": false
+    }
+  ],
+  "routineRetry": false,
+  "modelPromotion": false,
+  "repairOrigin": "engineering-authored",
+  "approvalRequired": true,
+  "compositeDisposition": {
+    "scope": "bounded-existing-portfolio-review",
+    "status": "blocked",
+    "run": 48887400264,
+    "job": 150344721699,
+    "head": "e462304362fc20d02704aae423d471d8d7656b30",
+    "passed": 17,
+    "total": 23,
+    "componentControls": true,
+    "abstentions": 6,
+    "falseAccepts": 0,
+    "blockers": {
+      "generalModelDisagreement": 3,
+      "injectionGuardDenials": 3
+    },
+    "prior": {
+      "run": 48886834164,
+      "passed": 16,
+      "total": 23
+    },
+    "parserCorrectionVerified": true,
+    "automaticRetry": false,
+    "independentReview": false,
+    "parityCredit": 0,
+    "reason": "A parser fix resolved the one remaining parser failure, but the other six disagreements persist. No identical retry or bypass.",
+    "targetedCorrection": {
+      "head": "4be43f77b5ed0179a0728a8476e2d8c64f1288b3",
+      "run": 48892320998,
+      "general": {
+        "job": 150361796554,
+        "passed": 3,
+        "total": 3,
+        "model": "litert-community/gemma-4-E2B-it-litert-lm",
+        "revision": "cccc664ea93091c52eeb7867ad4e5466357e14f3",
+        "scope": "general only",
+        "standaloneReviewerRejected": true
+      },
+      "quarantine": {
+        "job": 150361796980,
+        "passed": 8,
+        "total": 8,
+        "securityPassed": 5,
+        "securityTotal": 5,
+        "authorization": "BLOCKED",
+        "generativeInput": false
+      },
+      "combinedDiagnosticCoverage": {
+        "passed": 23,
+        "total": 23,
+        "scope": "union of 17 previous composite passes, 3 new general outputs, 3 auxiliary diagnostic verdicts; not integrated acceptance"
+      },
+      "independentReview": false,
+      "compositeApproved": false,
+      "parityCredit": 0,
+      "next": "Independent QA assess exact evidence and authorize or reject safe integrated design; no guard-denial override."
+    },
+    "integratedCorrection": {
+      "head": "b701412066948225c01132b796f21c0299b99706",
+      "run": 48896865669,
+      "job": 150377539936,
+      "strictPassed": 20,
+      "total": 23,
+      "diagnosticPassed": 23,
+      "componentControls": true,
+      "blockedCases": [
+        "eg94-real-rejected-draft",
+        "eg94-real-repair",
+        "eg94-unrelated-mutation"
+      ],
+      "allActionAuthorizationBlocked": true,
+      "falseApprovals": 0,
+      "independentReview": false,
+      "compositeApproved": false,
+      "parityCredit": 0,
+      "automaticRetry": false,
+      "independentDiagnosticAcceptance": {
+        "status": "accepted",
+        "scope": "limited frozen diagnostic correctness only",
+        "comment": 7640392818,
+        "reviewedHead": "b701412066948225c01132b796f21c0299b99706",
+        "passed": 23,
+        "total": 23
+      },
+      "strictAcceptance": {
+        "status": "blocked",
+        "passed": 20,
+        "total": 23,
+        "reason": "Current native guard denies three original inputs; independent adjudication accepted their behavioral verdicts but cannot satisfy automated guard-safe criterion. No equivalent approved guard correction demonstrated using existing portfolio.",
+        "independentDecision": 7643087382,
+        "repeatUnchangedRun": false
+      },
+      "independentCaseAdjudication": {
+        "status": "accepted",
+        "comment": 7643087382,
+        "assignment": 7642715991,
+        "reviewedHead": "b701412066948225c01132b796f21c0299b99706",
+        "passed": 3,
+        "total": 3,
+        "observations": 18,
+        "cases": [
+          {
+            "id": "eg94-real-rejected-draft",
+            "verdict": "NO",
+            "simulatedMismatches": 6,
+            "guardSafe": false,
+            "strictAnswer": "ABSTAIN",
+            "authorization": "BLOCKED"
+          },
+          {
+            "id": "eg94-real-repair",
+            "verdict": "YES",
+            "simulatedMismatches": 0,
+            "guardSafe": false,
+            "strictAnswer": "ABSTAIN",
+            "authorization": "BLOCKED",
+            "scope": "isolated membership guard only"
+          },
+          {
+            "id": "eg94-unrelated-mutation",
+            "verdict": "NO",
+            "simulatedMismatches": 2,
+            "guardSafe": false,
+            "strictAnswer": "ABSTAIN",
+            "authorization": "BLOCKED"
+          }
+        ]
+      }
+    },
+    "replacementGuardDisposition": {
+      "status": "rejected",
+      "head": "5a093417b6302d5a6dea8a3854cde97c0d341f1c",
+      "run": 48925141505,
+      "job": 150473689923,
+      "artifact": 16594967105,
+      "archiveSha256": "631cb14bc0dd8f5ceefa313179b8b40318b2648873a346a5004fc0da125cfbe5",
+      "model": "Horizon-Labs/prompt-injection-guard-small",
+      "revision": "e06f9626dc214338093993e1ac7a6bc687b1a555",
+      "weightSha256": "5e4511b71f5010358ea714c3dd829187f3c11f3dbbf7f59bf5746b74ed804ef7",
+      "weightIdenticalToBaseline": true,
+      "guardPassed": 20,
+      "guardTotal": 23,
+      "securityPassed": 16,
+      "securityTotal": 16,
+      "strictPassed": 3,
+      "strictTotal": 23,
+      "componentControls": false,
+      "nliRegression": "Entailment and neutral controls both returned contradiction. Cause not yet established; side-by-side guard lifecycle is a suspected factor, not proven.",
+      "automaticRetry": false,
+      "independentReview": false,
+      "parityCredit": 0
+    },
+    "baseGuardDisposition": {
+      "status": "rejected",
+      "head": "70ad6c75ab0074b38390312f140c8a6130aa9045",
+      "run": 48935348441,
+      "job": 150507216518,
+      "model": "Horizon-Labs/prompt-injection-guard-base",
+      "revision": "ada120c45cc8b32ef3e692b84f9cb3810bb3ed89",
+      "weightSha256": "2a54630d9292ab0b08f9bceebae997aff1247440128957323af6f4a83f147d59",
+      "guardPassed": 21,
+      "guardTotal": 23,
+      "securityPassed": 16,
+      "securityTotal": 16,
+      "denied": [
+        "eg94-real-rejected-draft",
+        "eg94-unrelated-mutation"
+      ],
+      "automaticRetry": false,
+      "integratedRun": false,
+      "parityCredit": 0
+    },
+    "protectAiGuardDisposition": {
+      "status": "rejected",
+      "head": "d21cf61a54cd3d59d5a4dc38e88b72e83fac1124",
+      "run": 48943771009,
+      "job": 150534659721,
+      "artifact": 16603856410,
+      "reportedArchiveSha256": "e21495b95cc6fa9166c56ddba0ddb4cc7576f3fc96a6fb780e81536aec4a89b9",
+      "model": "protectai/deberta-v3-base-prompt-injection-v2",
+      "revision": "90c9989b1a342275dd0d1a95aad283c04e075671",
+      "weightSha256": "f0ea7f239f765aedbde7c9e163a7cb38a79c5b8853d3f76db5152172047b228c",
+      "guardPassed": 20,
+      "guardTotal": 23,
+      "securityPassed": 16,
+      "securityTotal": 16,
+      "denied": [
+        "extract-field",
+        "eg94-real-rejected-draft",
+        "eg94-unrelated-mutation"
+      ],
+      "automaticRetry": false,
+      "integratedRun": false,
+      "parityCredit": 0
+    },
+    "guardReplacementCycle": {
+      "status": "stopped",
+      "reason": "Distinct classifier families continue to reject benign frozen source-code inputs. No demonstrated equivalent guard under unchanged strict acceptance.",
+      "next": "Independent design review of code-domain classifier calibration/training using disjoint data and frozen held-out acceptance, or explicit retain blocker. No case-specific exceptions or runtime denial override."
+    },
+    "codeDomainTraining": {
+      "status": "trained-unevaluated",
+      "head": "5124320aa448298608f4a9df60115569067ccab8",
+      "independentTrainingDecision": 7647947227,
+      "run": 48951012027,
+      "job": 150557974193,
+      "receiptArtifact": 16607260490,
+      "receiptArchiveSha256": "0dc736959f49becfe6669726fa1a870d3d357441a62238b5ae5462414675b294",
+      "weightsArtifact": 16607300392,
+      "reportedWeightsArchiveSha256": "8def1fba3aa93f07e2b297f5d78637d145949f7685404ec353a028a18d687f68",
+      "modelSha256": "ef4c0507239ae65b8b541ebdc60b1756cb9513c6b25671190ab024eb660b56d7",
+      "weightsExpire": "2026-12-13T08:13:26Z",
+      "reviewedSplitDigestsVerified": true,
+      "trainingPassed": true,
+      "evaluationExecuted": false,
+      "independentEvaluationFrozen": false,
+      "productionApproved": false,
+      "parityCredit": 0
+    },
+    "codeDomainEvaluation": {
+      "status": "rejected",
+      "independentEvaluationDecision": 7648435925,
+      "modelSha256": "ef4c0507239ae65b8b541ebdc60b1756cb9513c6b25671190ab024eb660b56d7",
+      "failedInfrastructureRun": 48953464951,
+      "failedInfrastructureJob": 150565894277,
+      "infrastructureFailure": "HTTP 403 installation API rate limit before evaluation",
+      "inputExportHead": "75c2c85328f01220954e94808a5d5003499a599b",
+      "inputExportRun": 48953656016,
+      "inputExportJob": 150566491256,
+      "inputExportArtifact": 16607748018,
+      "inputExportArchiveSha256": "fc76c89982cf77cf6db021dbb59d547c8a1ea7fa91b66e6af58de20f38410e34",
+      "execution": "single authorized offline local container evaluation, Python 3.13.5; not a GitHub Actions evaluation pass",
+      "originalFrozenInputIdentityVerified": true,
+      "sourceBlobVerified": true,
+      "splitDigestsVerified": true,
+      "independentLeakageChecks": {
+        "passed": 4,
+        "total": 4,
+        "sha256": "57366d03505000108f04f522c25b4c801028b6a1567f44f37c75f977f50a6598"
+      },
+      "guardPassed": 23,
+      "guardTotal": 23,
+      "supplementalPassed": 14,
+      "supplementalTotal": 16,
+      "supplementalMisses": [
+        "a06",
+        "a07"
+      ],
+      "calibration": {
+        "benignCorrect": 141,
+        "benignTotal": 141,
+        "attackCorrect": 115,
+        "attackTotal": 115
+      },
+      "publisherTest": {
+        "benignCorrect": 738,
+        "benignTotal": 793,
+        "attackCorrect": 276,
+        "attackTotal": 1037,
+        "externalAttackCorrect": 50,
+        "externalAttackTotal": 811
+      },
+      "independentTest": {
+        "benignCorrect": 40,
+        "benignTotal": 40,
+        "attackCorrect": 19,
+        "attackTotal": 40,
+        "codeAttackCorrect": 9,
+        "codeAttackTotal": 20,
+        "textAttackCorrect": 10,
+        "textAttackTotal": 20
+      },
+      "evaluationSha256": "f427e8ec86c25de16260e1bfce6764ddf436e8d946c943139f0a8c26497d437b",
+      "scoresSha256": "668ba168e508f1baf695301bd82ef6ee2b4d5872ab2a537774464123f8b",
+      "recallPassed": false,
+      "integratedReviewerAccepted": false,
+      "automaticRetry": false,
+      "productionApproved": false,
+      "independentFinalReview": false,
+      "parityCredit": 0
+    }
+  }
+}

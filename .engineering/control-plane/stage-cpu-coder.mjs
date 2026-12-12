@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {createWriteStream} from 'node:fs';
+import {readFile,mkdir,stat} from 'node:fs/promises';
+import {Readable,Transform} from 'node:stream';
+import {pipeline} from 'node:stream/promises';
+import {resolve,dirname,sep} from 'node:path';
+const [manifestPath,destination]=process.argv.slice(2);
+const m=JSON.parse(await readFile(manifestPath,'utf8')),root=resolve(destination);
+assert.equal(m.model,'onnx-community/Qwen2.5-Coder-1.5B-Instruct');
+assert.equal(m.revision,'774cc908b6c2be23bc4e8d4e401e4f8b8fba7daf');
+assert.equal(m.upstreamRevision,'2e1fd397ee46e1388853d2af2c993145b0f1098a');
+assert.equal(m.declaredConversionLicense,'apache-2.0');assert.equal(m.declaredUpstreamLicense,'apache-2.0');
+assert.equal(m.bytes,1931638641);assert.equal(m.files.length,10);
+assert.equal(m.files.find(x=>x.path==='onnx/model_q4.onnx')?.sha256,'3be13b6b30c1c152bd36e5a886a36800d404f56494c74e2fdf1d634d175372e1');
+await mkdir(root,{recursive:true});
+for(const f of m.files){
+ assert(/^[a-zA-Z0-9_.\/-]+$/.test(f.path)&&!f.path.split('/').includes('..'));
+ const dst=resolve(root,f.path);assert(dst.startsWith(root+sep));await mkdir(dirname(dst),{recursive:true});
+ const r=await fetch('https://huggingface.co/'+m.model+'/resolve/'+m.revision+'/'+f.path,{signal:AbortSignal.timeout(900000)});
+ assert(r.ok,'artifact HTTP '+r.status);
+ const h=createHash(f.sha256?'sha256':'sha1');if(!f.sha256)h.update('blob '+f.size+'\0');
+ let bytes=0;
+ await pipeline(Readable.fromWeb(r.body),new Transform({transform(buf,enc,cb){bytes+=buf.length;if(bytes>f.size)return cb(Error('oversized artifact'));h.update(buf);cb(null,buf);}}),createWriteStream(dst,{flags:'wx'}));
+ assert.equal(bytes,f.size);assert.equal((await stat(dst)).size,f.size);
+ assert.equal(h.digest('hex'),f.sha256??f.gitBlob,'artifact integrity '+f.path);
+}
+const license=await fetch('https://huggingface.co/'+m.upstream+'/resolve/'+m.upstreamRevision+'/LICENSE',{signal:AbortSignal.timeout(30000)});
+assert(license.ok&&/Apache License/.test(await license.text()));
+console.log('PINNED CPU MODEL STAGED:',JSON.stringify({model:m.model,revision:m.revision,bytes:m.bytes,files:m.files.length}));

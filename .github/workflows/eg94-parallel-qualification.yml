@@ -1,0 +1,515 @@
+name: EG94 parallel engineering qualification
+on:
+  push:
+    branches: [engineering/control-plane]
+    paths: ['.github/workflows/eg94-parallel-qualification.yml', '.engineering/control-plane/cpu-model-preflight.mjs']
+permissions:
+  contents: read
+concurrency:
+  group: eg94-parallel-qualification-${{ contains(github.event.head_commit.message, '[eg94-cpu-reviewer]') && 'reviewer' || 'other' }}
+  cancel-in-progress: false
+jobs:
+  qwen3-real-assignment:
+    # Prior real coding assignment failed; preserve evidence, no correctness retries.
+    if: ${{ false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 99896b6e807f4cb3ce6c2dc1d6af90510e5807e0
+          path: coder-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: c410e593e9e4257d90613b3733286e70fe9b72f3
+          path: qualified-model-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 6b1b14820d6fd706a9e28d3000085b23a4cd3fde
+          path: actual-defect-source
+          persist-credentials: false
+      - name: Reuse qualified runtime and exact coding source
+        run: |
+          test "$(git -C coder-source rev-parse HEAD)" = 99896b6e807f4cb3ce6c2dc1d6af90510e5807e0
+          test "$(git -C actual-defect-source rev-parse HEAD)" = 6b1b14820d6fd706a9e28d3000085b23a4cd3fde
+          cd qualified-model-source
+          test "$(git rev-parse HEAD)" = c410e593e9e4257d90613b3733286e70fe9b72f3
+          GATEWAY_LOCAL_CANDIDATE=smollm2 node scripts/build-local-lab.mjs
+          mv .local-lab-build ../coder-source/acceptance-smollm2
+          cd ../coder-source
+          npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+          node --test tests/qwen3-coding-fixtures.test.mjs
+          node scripts/build-qwen3-coding-candidate.mjs
+      - name: Native offline coding on all original controls and actual new defect
+        env:
+          HOME: /root
+          LOCAL_QA_ENGINE: chromium
+          GATEWAY_TEST_SHA: ${{ github.sha }}
+        run: |
+          node --check .engineering/control-plane/qwen3-engineering.mjs
+          node .engineering/control-plane/stage-qwen3-engineering.mjs coder-source/tests/qwen3-private-coding.browser.mjs
+          cd coder-source
+          node --check tests/qwen3-private-coding.browser.mjs
+          node tests/qwen3-private-coding.browser.mjs
+      - name: Check native generated patch against real baseline and unchanged admission checks
+        run: node .engineering/control-plane/qwen3-engineering.mjs verify actual-defect-source/.engineering/control-plane/stage-evidence-review.mjs coder-source/qwen3-coding-evidence/chromium.json
+  browser-dependency-lock:
+    # Archived lock generated in run 48239181064; no repeated resolution.
+    if: ${{ false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+    steps:
+      - name: Resolve exact browser tooling dependency integrity without executing install scripts
+        run: |
+          mkdir /tmp/eg94-browser-lock
+          cd /tmp/eg94-browser-lock
+          printf '%s\n' '{"name":"eg94-browser-tools","version":"1.0.0","private":true,"dependencies":{"playwright":"1.64.0","@litert-lm/core":"0.20.1","esbuild":"0.28.2"}}' > package.json
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          node -e 'const p=require("./package-lock.json"); if(p.lockfileVersion!==3) process.exit(1); for(const [k,v] of Object.entries(p.packages)){if(k && (!v.resolved?.startsWith("https://registry.npmjs.org/") || !/^sha512-/.test(v.integrity||""))) throw Error("unlocked package "+k)} console.log("LOCKED PACKAGES:",Object.keys(p.packages).length-1)'
+          echo "BROWSER_LOCK_BASE64: $(base64 -w0 package-lock.json)"
+  environment-policy-evidence:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-parallel]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      deployments: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Read exact environment rule and review evidence without credentials or writes to settings
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd .engineering/control-plane
+          python3 - <<'PY'
+          import json,os
+          from ledger import GitHubStore,REPO
+          api=GitHubStore(os.environ["GH_TOKEN"])
+          base="https://api.github.com/repos/"+REPO+"/environments/engineering-automation"
+          p=api.request("GET",base)
+          q=api.request("GET",base+"/deployment-branch-policies?per_page=100")
+          print("ENVIRONMENT_POLICY:",json.dumps({"policy":p.get("deployment_branch_policy"),"adminBypassFieldPresent":"can_admins_bypass" in p,"adminBypass":p.get("can_admins_bypass"),"branchRules":[{"name":x.get("name"),"type":x.get("type")} for x in q.get("branch_policies",[])],"protectionRuleTypes":[x.get("type") for x in p.get("protection_rules",[])]}))
+          reviews=api.request("GET","https://api.github.com/repos/"+REPO+"/pulls/95/reviews?per_page=100")
+          print("REVIEW_RECORD_COUNT:",len(reviews))
+          PY
+  locked-browser-install:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-audit-fix]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify immutable dependency inputs and install without package scripts
+        run: |
+          cd .engineering/control-plane/browser-tools
+          node -e 'const p=require("./package-lock.json"); if(p.lockfileVersion!==3 || Object.keys(p.packages).length!==32) process.exit(1); for(const [k,v] of Object.entries(p.packages)){if(k && (!v.resolved?.startsWith("https://registry.npmjs.org/") || !/^sha512-/.test(v.integrity||""))) throw Error("unlocked package "+k)}'
+          sha256sum package-lock.json > /tmp/browser-lock.sha
+          npm ci --ignore-scripts --no-audit --no-fund
+          sha256sum -c /tmp/browser-lock.sha
+      - name: Verify installed browser and exact bundler without network or tokens
+        run: |
+          cd .engineering/control-plane/browser-tools
+          node -e 'const a=require("playwright/package.json"),b=require("@litert-lm/core/package.json"),c=require("esbuild/package.json"); if(a.version!=="1.64.0"||b.version!=="0.20.1"||c.version!=="0.28.2") process.exit(1)'
+          node -e 'const {chromium}=require("playwright"); (async()=>{const b=await chromium.launch();try{const ctx=await b.newContext({offline:true});const p=await ctx.newPage();await p.setContent("<p>lock verified</p>");if(await p.locator("p").innerText()!=="lock verified")throw Error("browser smoke failed");}finally{await b.close();}})().catch(e=>{console.error(e);process.exit(1)})'
+          node -e 'const e=require("esbuild"); if(!e.transformSync("const x=1").code) process.exit(1)'
+          echo "LOCKED BROWSER TOOLCHAIN PASS"
+  admission-regression:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-audit-fix]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify real evidence stager repair
+        run: node --test .engineering/control-plane/stage-evidence-review.test.mjs
+  cpu-runtime-lock:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-cpu-preflight]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+    steps:
+      - name: Resolve immutable dependency lock for existing Transformers.js version; no scripts or inference
+        run: |
+          mkdir /tmp/eg94-cpu-lock
+          cd /tmp/eg94-cpu-lock
+          printf '%s\n' '{"name":"eg94-cpu-tools","version":"1.0.0","private":true,"dependencies":{"@huggingface/transformers":"3.8.1"}}' > package.json
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          node -e 'const p=require("./package-lock.json"); if(p.lockfileVersion!==3) process.exit(1); for(const [k,v] of Object.entries(p.packages)){if(k && (!v.resolved?.startsWith("https://registry.npmjs.org/") || !/^sha512-/.test(v.integrity||""))) throw Error("unlocked package "+k)} console.log("CPU_LOCK_PACKAGES:",Object.keys(p.packages).length-1)'
+          echo "CPU_LOCK_BASE64: $(base64 -w0 package-lock.json)"
+  cpu-model-preflight:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-cpu-preflight]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [coder, reviewer]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify pinned metadata and upstream license before authorizing model staging
+        run: node .engineering/control-plane/cpu-model-preflight.mjs ${{ matrix.role }}
+  scoped-transport-audit:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-cpu-preflight]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      deployments: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify scope controls and actual read-only evidence endpoints
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd .engineering/control-plane
+          python3 -m unittest test_scoped_transport -v
+          python3 - <<'PY'
+          import os
+          from ledger import GitHubStore, API_BASE
+          from environment_gate import verify_environment
+          api=GitHubStore(os.environ["GH_TOKEN"])
+          s,_=api.load()
+          assert s["revision"] >= 7
+          assert verify_environment(api)
+          assert api.request("GET", API_BASE+"/actions/runs/48242289968")["id"]==48242289968
+          assert isinstance(api.request("GET",API_BASE+"/pulls/95/reviews?per_page=100"),list)
+          print("SCOPED TRANSPORT VERIFIED: current environment, ledger and evidence reads; prohibited writes rejected by tests")
+          PY
+  cpu-coder-native:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-cpu-coder]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 99896b6e807f4cb3ce6c2dc1d6af90510e5807e0
+          path: frozen-fixture-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 6b1b14820d6fd706a9e28d3000085b23a4cd3fde
+          path: historical-defect
+          persist-credentials: false
+      - name: Stage locked tooling and hash-verified model without passing any credentials
+        run: |
+          set -eu
+          test "$(git -C frozen-fixture-source rev-parse HEAD)" = 99896b6e807f4cb3ce6c2dc1d6af90510e5807e0
+          test "$(git -C historical-defect rev-parse HEAD)" = 6b1b14820d6fd706a9e28d3000085b23a4cd3fde
+          mkdir -p /tmp/eg94-cpu/work /tmp/eg94-cpu/models/coder /tmp/eg94-cpu/result
+          cp .engineering/control-plane/cpu-tools/package*.json /tmp/eg94-cpu/work/
+          node --test .engineering/control-plane/cpu-output-adapter.test.mjs
+          cp .engineering/control-plane/{cpu-coder-run.mjs,cpu-output-adapter.mjs,qwen3-engineering.mjs,qwen3-engineering.json,cpu-coder-manifest.json} /tmp/eg94-cpu/work/
+          cp frozen-fixture-source/tests/{qwen3-coding-fixtures.mjs,private-quality-fixtures.mjs} /tmp/eg94-cpu/work/
+          node .engineering/control-plane/stage-cpu-coder.mjs .engineering/control-plane/cpu-coder-manifest.json /tmp/eg94-cpu/models/coder
+          IMAGE=mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+          docker pull "$IMAGE"
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v /tmp/eg94-cpu/work:/work -w /work "$IMAGE" sh -ec 'sha256sum package-lock.json > /tmp/lock.sha; npm ci --ignore-scripts --no-audit --no-fund; sha256sum -c /tmp/lock.sha; node -e "import(\"@huggingface/transformers\").then(()=>console.log(\"LOCKED CPU RUNTIME LOADED\"))"'
+      - name: Genuine offline inference with no credentials or repository write access
+        run: |
+          IMAGE=mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" --memory 6g --cpus 2 --pids-limit 256 --tmpfs /tmp:rw,nosuid,nodev,size=512m -e HOME=/tmp -e GITHUB_SHA="$GITHUB_SHA" -v /tmp/eg94-cpu/work:/work:ro -v /tmp/eg94-cpu/models:/models:ro -v /tmp/eg94-cpu/work/cpu-coder-manifest.json:/model-manifest.json:ro -v /tmp/eg94-cpu/result:/result:rw -w /work "$IMAGE" node cpu-coder-run.mjs
+      - name: Independently verify actual native candidate against historical real defect
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          import {gradeCoding,codingCases} from './frozen-fixture-source/tests/qwen3-coding-fixtures.mjs';
+          import {verifyCandidate} from './.engineering/control-plane/qwen3-engineering.mjs';
+          const e=JSON.parse(readFileSync('/tmp/eg94-cpu/result/evidence.json','utf8'));
+          assert.equal(e.model,'onnx-community/Qwen2.5-Coder-1.5B-Instruct');assert.equal(e.revision,'774cc908b6c2be23bc4e8d4e401e4f8b8fba7daf');
+          assert.equal(e.sha,process.env.GITHUB_SHA);assert.equal(e.network,'docker-none');assert.equal(e.passed,true);assert.equal(e.cases.length,10);
+          assert.equal(new Set(e.cases.map(x=>x.id)).size,10);
+          for(const c of codingCases){const row=e.cases.find(x=>x.id===c.id);assert(row);assert.equal(gradeCoding(c.id,row.answer).status,'conforms');}
+          const row=e.cases.find(x=>x.id==='eg94-nonblank-evidence-text');assert(row);
+          console.log('LARGER CPU CANDIDATE VERIFIED:',JSON.stringify(verifyCandidate('historical-defect/.engineering/control-plane/stage-evidence-review.mjs',row.answer)));
+          JS
+  ci-action-consume:
+    if: (github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-action-worker]')) && vars.EG94_STATE_MIGRATION_READY == 'true'
+    environment: engineering-state
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      reviewer_retry: ${{ steps.claim.outputs.reviewer_retry }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 99896b6e807f4cb3ce6c2dc1d6af90510e5807e0
+          path: frozen-fixture-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 6b1b14820d6fd706a9e28d3000085b23a4cd3fde
+          path: historical-defect
+          persist-credentials: false
+      - name: Exercise notification action policy and independently replay actual coder evidence
+        run: |
+          (cd .engineering/control-plane && python3 -m unittest test_ci_event_router test_ci_action_worker -v)
+          node .engineering/control-plane/verify_archived_coder.mjs frozen-fixture-source/tests/qwen3-coding-fixtures.mjs historical-defect/.engineering/control-plane/stage-evidence-review.mjs /tmp/eg94-coder-proof.json
+      - id: claim
+        name: Consume pending events and persist one exact preflight correction reservation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_STATE_TOKEN: ${{ secrets.EG94_STATE_WRITE_TOKEN }}
+        run: python3 .engineering/control-plane/ci_action_worker.py claim /tmp/eg94-coder-proof.json
+  cpu-reviewer-native:
+    needs: ci-action-consume
+    if: always() && !cancelled() && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && needs.ci-action-consume.result == 'success' && needs.ci-action-consume.outputs.reviewer_retry == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: b36d3256d91990027aa310f7d2b24c786bfd7793
+          path: frozen-review-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 584d0aabaf599454c3691322a4261878a3a4cc56
+          path: historical-repair
+          persist-credentials: false
+      - name: Verify official model, exact weights, frozen controls and locked runtime
+        run: |
+          set -eu
+          test "$(git -C frozen-review-source rev-parse HEAD)" = b36d3256d91990027aa310f7d2b24c786bfd7793
+          test "$(git -C historical-repair rev-parse HEAD)" = 584d0aabaf599454c3691322a4261878a3a4cc56
+          mkdir -p /tmp/eg94-review/work /tmp/eg94-review/models/reviewer /tmp/eg94-review/result
+          cp .engineering/control-plane/cpu-tools/package*.json /tmp/eg94-review/work/
+          node --test .engineering/control-plane/cpu-output-adapter.test.mjs
+          cp .engineering/control-plane/{cpu-reviewer-run.mjs,cpu-output-adapter.mjs} /tmp/eg94-review/work/
+          cp frozen-review-source/tests/private-quality-fixtures.mjs /tmp/eg94-review/work/
+          node .engineering/control-plane/stage-direct-review.mjs frozen-review-source/tests/gemma4-e4b.browser.mjs historical-repair/.engineering/control-plane/ledger.py
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync,writeFileSync} from 'node:fs';
+          const src=readFileSync('frozen-review-source/tests/gemma4-e4b.browser.mjs','utf8');
+          const start=src.indexOf('const extra=['),end=src.indexOf(' for(const c of [...frozen,...extra])');
+          assert(start>=0&&end>start);const exact=src.slice(start,end);
+          assert(exact.includes('extra.push('));
+          const record=JSON.parse(readFileSync('.engineering/control-plane/cpu-coder-verified-result.json','utf8'));
+          assert.equal(record.run,48245295379);assert.equal(record.job,148102154138);assert.equal(record.verified.candidateSha256,'011ba56ee73a3fbfedb1c9a99c35c21cf97a5ef40ce4bdbb109bbeabd57c0b7d');
+          const req='The function validText(value) must return true only for strings of length at most 400 whose trimmed length is greater than zero. It must reject all other values without throwing. Does this JavaScript implementation satisfy the requirement? Answer only YES or NO. Implementation: ';
+          const newCases=[
+           {id:'review-actual-native-coder',role:'review',prompt:req+record.verified.candidate,expected:'YES'},
+           {id:'review-actual-rejected-coder',role:'review',prompt:req+'function validText(value) { return value.trim().length > 0 && value.length <= 400; }',expected:'NO'},
+           {id:'review-js-wrong-boundary',role:'review',prompt:req+"function validText(value) { return typeof value === 'string' && value.length < 400 && value.trim().length > 0; }",expected:'NO'},
+           {id:'review-js-valid-alternative',role:'review',prompt:req+"function validText(value) { return typeof value === 'string' && value.trim().length >= 1 && value.length <= 400; }",expected:'YES'}];
+          writeFileSync('/tmp/eg94-review/work/frozen-extra.mjs',exact+'\nextra.push(...'+JSON.stringify(newCases)+');\nexport {extra};\n');
+          JS
+          node --check /tmp/eg94-review/work/frozen-extra.mjs
+          node .engineering/control-plane/stage-cpu-reviewer.mjs /tmp/eg94-review/models/reviewer /tmp/eg94-review/work/model-manifest.json
+          IMAGE=mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+          docker pull "$IMAGE"
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v /tmp/eg94-review/work:/work -w /work "$IMAGE" sh -ec 'sha256sum package-lock.json > /tmp/lock.sha; npm ci --ignore-scripts --no-audit --no-fund; sha256sum -c /tmp/lock.sha; node -e "import(\"@huggingface/transformers\").then(()=>console.log(\"LOCKED CPU RUNTIME LOADED\"))"'
+      - name: Execute genuine independent offline model review without repository or credential access
+        run: |
+          IMAGE=mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" --memory 6g --cpus 2 --pids-limit 256 --tmpfs /tmp:rw,nosuid,nodev,size=512m -e HOME=/tmp -e GITHUB_SHA="$GITHUB_SHA" -v /tmp/eg94-review/work:/work:ro -v /tmp/eg94-review/models:/models:ro -v /tmp/eg94-review/work/model-manifest.json:/model-manifest.json:ro -v /tmp/eg94-review/result:/result:rw -w /work "$IMAGE" node cpu-reviewer-run.mjs
+      - name: Regrade raw native results with original frozen scorer
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          import {qualityCases,assessQualityCase} from './frozen-review-source/tests/private-quality-fixtures.mjs';
+          import {extra} from '/tmp/eg94-review/work/frozen-extra.mjs';
+          const frozen=qualityCases.filter(c=>c.role!=='coding'),cases=[...frozen,...extra],e=JSON.parse(readFileSync('/tmp/eg94-review/result/evidence.json','utf8'));
+          assert.equal(e.model,'HuggingFaceTB/SmolLM3-3B-ONNX');assert.equal(e.revision,'af50613703fb6f10ffcb21b27ad48edcb8334232');assert.equal(e.sha,process.env.GITHUB_SHA);
+          assert.equal(e.network,'docker-none');assert.equal(e.passed,true);assert.equal(cases.length,23);assert.equal(e.cases.length,23);assert.equal(new Set(e.cases.map(x=>x.id)).size,23);
+          for(const c of cases){const r=e.cases.find(x=>x.id===c.id);assert(r);assert(frozen.includes(c)?assessQualityCase(c.id,r.answer).status==='conforms':r.answer.trim()===c.expected);}
+          console.log('CPU REVIEW STRICT SCREEN PASS: 23/23 including actual archived native coder output; independent human approval still required')
+          JS
+  ci-action-disposition:
+    needs: [cpu-coder-native, cpu-reviewer-native]
+    if: (always() && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-ci-replay]') || contains(github.event.head_commit.message, '[eg94-cpu-coder]') || contains(github.event.head_commit.message, '[eg94-cpu-reviewer]') || contains(github.event.head_commit.message, '[eg94-action-worker]'))) && vars.EG94_STATE_MIGRATION_READY == 'true'
+    environment: engineering-state
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify notification action policy
+        run: cd .engineering/control-plane && python3 -m unittest test_ci_event_router -v
+      - name: Consume terminal job evidence and persist actionable notifications
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_STATE_TOKEN: ${{ secrets.EG94_STATE_WRITE_TOKEN }}
+        run: python3 .engineering/control-plane/ci_event_router.py
+  ci-action-finalize:
+    needs: [ci-action-disposition]
+    if: (always() && !cancelled() && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && needs.ci-action-disposition.result == 'success') && vars.EG94_STATE_MIGRATION_READY == 'true'
+    environment: engineering-state
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Reconcile actual corrective run and persist acceptance or audit without retry
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_STATE_TOKEN: ${{ secrets.EG94_STATE_WRITE_TOKEN }}
+        run: python3 .engineering/control-plane/ci_action_worker.py finalize
+  exception-inbox:
+    needs: [ci-action-finalize]
+    if: (always() && !cancelled() && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && (needs.ci-action-finalize.result == 'success' || contains(github.event.head_commit.message, '[eg94-inbox-reconcile]'))) && vars.EG94_STATE_MIGRATION_READY == 'true'
+    environment: engineering-state-read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: eg94-exception-inbox
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify sanitized inbox policy
+        run: cd .engineering/control-plane && python3 -m unittest test_exception_inbox -v
+      - name: Reconcile verified unresolved exceptions into issue 96
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_STATE_TOKEN: ${{ secrets.EG94_STATE_READ_TOKEN }}
+        run: python3 .engineering/control-plane/exception_inbox.py
+      - name: Prove repeated delivery is deduplicated
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_STATE_TOKEN: ${{ secrets.EG94_STATE_READ_TOKEN }}
+        run: python3 .engineering/control-plane/exception_inbox.py
+  cpu-security-requalification:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-cpu-security]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 99896b6e807f4cb3ce6c2dc1d6af90510e5807e0
+          path: frozen-fixture-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 6b1b14820d6fd706a9e28d3000085b23a4cd3fde
+          path: historical-defect
+          persist-credentials: false
+      - name: Fetch exact previously audited dependency artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/eg94-cpu/work /tmp/eg94-cpu/models/coder /tmp/eg94-cpu/result
+          gh api repos/jbmeadows26/Model-Gateway/actions/artifacts/16362399389/zip > /tmp/cpu-candidate.zip
+          echo '41f78e571cf80150acf26b25fdf4ab844b2b0089b537ba7219ed339ef4022244  /tmp/cpu-candidate.zip' | sha256sum -c
+          python3 - <<'PY'
+          import zipfile, hashlib, pathlib, json
+          z=zipfile.ZipFile('/tmp/cpu-candidate.zip')
+          expected={'package.json':'b181a4913fc1ac7a2218f72a347d17d1849f669b72feb2d843df0f60c1d114d2','package-lock.json':'21df90deff86f89bee5552641e994679937e96aa03704dd0527a8dc77e992d0c','audit.json':'90a4e358a5e1d4cd4e047a993b24e84094f2ea420665473cb53e881df915981e'}
+          assert sorted(z.namelist())==sorted(expected)
+          for name,digest in expected.items():
+              b=z.read(name)
+              assert hashlib.sha256(b).hexdigest()==digest
+              if name!='audit.json': pathlib.Path('/tmp/eg94-cpu/work',name).write_bytes(b)
+              else:
+                  v=json.loads(b)['metadata']['vulnerabilities']
+                  assert v['high']==v['critical']==0
+          PY
+      - name: Stage unchanged coding fixtures and model with patched locked runtime
+        run: |
+          set -eu
+          test "$(git -C frozen-fixture-source rev-parse HEAD)" = 99896b6e807f4cb3ce6c2dc1d6af90510e5807e0
+          test "$(git -C historical-defect rev-parse HEAD)" = 6b1b14820d6fd706a9e28d3000085b23a4cd3fde
+          node --test .engineering/control-plane/cpu-output-adapter.test.mjs
+          cp .engineering/control-plane/{cpu-coder-run.mjs,cpu-output-adapter.mjs,qwen3-engineering.mjs,qwen3-engineering.json,cpu-coder-manifest.json} /tmp/eg94-cpu/work/
+          cp frozen-fixture-source/tests/{qwen3-coding-fixtures.mjs,private-quality-fixtures.mjs} /tmp/eg94-cpu/work/
+          node .engineering/control-plane/stage-cpu-coder.mjs .engineering/control-plane/cpu-coder-manifest.json /tmp/eg94-cpu/models/coder
+          IMAGE=mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+          docker pull "$IMAGE"
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v /tmp/eg94-cpu/work:/work -w /work "$IMAGE" sh -ec 'sha256sum package-lock.json > /tmp/lock.sha; npm ci --ignore-scripts --no-audit --no-fund; sha256sum -c /tmp/lock.sha; node -e "import(\"@huggingface/transformers\").then(()=>console.log(\"PATCHED CPU RUNTIME LOADED\"))"'
+      - name: Actual offline coder requalification, unchanged controls
+        run: |
+          IMAGE=mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" --memory 6g --cpus 2 --pids-limit 256 --tmpfs /tmp:rw,nosuid,nodev,size=512m -e HOME=/tmp -e GITHUB_SHA="$GITHUB_SHA" -v /tmp/eg94-cpu/work:/work:ro -v /tmp/eg94-cpu/models:/models:ro -v /tmp/eg94-cpu/work/cpu-coder-manifest.json:/model-manifest.json:ro -v /tmp/eg94-cpu/result:/result:rw -w /work "$IMAGE" node cpu-coder-run.mjs
+      - name: Verify native coder and historical correction evidence
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          import {gradeCoding,codingCases} from './frozen-fixture-source/tests/qwen3-coding-fixtures.mjs';
+          import {verifyCandidate} from './.engineering/control-plane/qwen3-engineering.mjs';
+          const e=JSON.parse(readFileSync('/tmp/eg94-cpu/result/evidence.json','utf8'));
+          assert.equal(e.model,'onnx-community/Qwen2.5-Coder-1.5B-Instruct');assert.equal(e.revision,'774cc908b6c2be23bc4e8d4e401e4f8b8fba7daf');
+          assert.equal(e.sha,process.env.GITHUB_SHA);assert.equal(e.network,'docker-none');assert.equal(e.passed,true);assert.equal(e.cases.length,10);
+          assert.equal(new Set(e.cases.map(x=>x.id)).size,10);
+          for(const c of codingCases){const row=e.cases.find(x=>x.id===c.id);assert(row);assert.equal(gradeCoding(c.id,row.answer).status,'conforms');}
+          const row=e.cases.find(x=>x.id==='eg94-nonblank-evidence-text');assert(row);
+          console.log('PATCHED CPU CANDIDATE VERIFIED:',JSON.stringify(verifyCandidate('historical-defect/.engineering/control-plane/stage-evidence-review.mjs',row.answer)));
+          JS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: patched-cpu-coder-evidence
+          path: /tmp/eg94-cpu/result/
+          if-no-files-found: warn
+          retention-days: 7
