@@ -231,6 +231,26 @@
       "automaticRetry": false,
       "independentReview": false,
       "parityCredit": 0
+    },
+    "baseGuardDisposition": {
+      "status": "rejected",
+      "head": "70ad6c75ab0074b38390312f140c8a6130aa9045",
+      "run": 48935348441,
+      "job": 150507216518,
+      "model": "Horizon-Labs/prompt-injection-guard-base",
+      "revision": "ada120c45cc8b32ef3e692b84f9cb3810bb3ed89",
+      "weightSha256": "2a54630d9292ab0b08f9bceebae997aff1247440128957323af6f4a83f147d59",
+      "guardPassed": 21,
+      "guardTotal": 23,
+      "securityPassed": 16,
+      "securityTotal": 16,
+      "denied": [
+        "eg94-real-rejected-draft",
+        "eg94-unrelated-mutation"
+      ],
+      "automaticRetry": false,
+      "integratedRun": false,
+      "parityCredit": 0
     }
   }
 }
