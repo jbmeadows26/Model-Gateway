@@ -279,6 +279,25 @@
       "status": "stopped",
       "reason": "Distinct classifier families continue to reject benign frozen source-code inputs. No demonstrated equivalent guard under unchanged strict acceptance.",
       "next": "Independent design review of code-domain classifier calibration/training using disjoint data and frozen held-out acceptance, or explicit retain blocker. No case-specific exceptions or runtime denial override."
+    },
+    "codeDomainTraining": {
+      "status": "trained-unevaluated",
+      "head": "5124320aa448298608f4a9df60115569067ccab8",
+      "independentTrainingDecision": 7647947227,
+      "run": 48951012027,
+      "job": 150557974193,
+      "receiptArtifact": 16607260490,
+      "receiptArchiveSha256": "0dc736959f49becfe6669726fa1a870d3d357441a62238b5ae5462414675b294",
+      "weightsArtifact": 16607300392,
+      "reportedWeightsArchiveSha256": "8def1fba3aa93f07e2b297f5d78637d145949f7685404ec353a028a18d687f68",
+      "modelSha256": "ef4c0507239ae65b8b541ebdc60b1756cb9513c6b25671190ab024eb660b56d7",
+      "weightsExpire": "2026-12-13T08:13:26Z",
+      "reviewedSplitDigestsVerified": true,
+      "trainingPassed": true,
+      "evaluationExecuted": false,
+      "independentEvaluationFrozen": false,
+      "productionApproved": false,
+      "parityCredit": 0
     }
   }
 }
