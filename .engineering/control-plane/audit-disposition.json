@@ -136,6 +136,26 @@
       "compositeApproved": false,
       "parityCredit": 0,
       "next": "Independent QA assess exact evidence and authorize or reject safe integrated design; no guard-denial override."
+    },
+    "integratedCorrection": {
+      "head": "b701412066948225c01132b796f21c0299b99706",
+      "run": 48896865669,
+      "job": 150377539936,
+      "strictPassed": 20,
+      "total": 23,
+      "diagnosticPassed": 23,
+      "componentControls": true,
+      "blockedCases": [
+        "eg94-real-rejected-draft",
+        "eg94-real-repair",
+        "eg94-unrelated-mutation"
+      ],
+      "allActionAuthorizationBlocked": true,
+      "falseApprovals": 0,
+      "independentReview": false,
+      "compositeApproved": false,
+      "parityCredit": 0,
+      "automaticRetry": false
     }
   }
 }
