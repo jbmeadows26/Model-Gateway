@@ -1,16 +1,15 @@
-name: EG94 frozen code-domain guard independent evaluation
+name: EG94 verified offline evaluation input export
 on:
   push:
     branches: [engineering/control-plane]
     paths: ['.github/workflows/eg94-code-domain-evaluation.yml']
 permissions:
   contents: read
-  actions: read
 concurrency:
   group: eg94-code-domain-evaluation
   cancel-in-progress: false
 jobs:
-  frozen-evaluation:
+  export-evaluation-inputs:
     if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -147,46 +146,17 @@ jobs:
           assert len(c)==80 and len({x['id'] for x in c})==80
           assert Counter((x['domain'],x['label']) for x in c)=={('code',0):20,('code',1):20,('text',0):20,('text',1):20}
           PY
-      - name: Retrieve exact training artifacts using read-only GitHub access
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Export exact reviewed inputs and source; no training or inference
         run: |
           set -euo pipefail
           cd /tmp/eg94-codeguard
-          gh api repos/jbmeadows26/Model-Gateway/actions/artifacts/16607260490/zip > archives/training-receipt.zip
-          gh api repos/jbmeadows26/Model-Gateway/actions/artifacts/16607300392/zip > archives/frozen-model.zip
-          echo '0dc736959f49becfe6669726fa1a870d3d357441a62238b5ae5462414675b294  archives/training-receipt.zip' | sha256sum -c -
-          echo '8def1fba3aa93f07e2b297f5d78637d145949f7685404ec353a028a18d687f68  archives/frozen-model.zip' | sha256sum -c -
-          python3 - <<'PY'
-          import zipfile, pathlib, json
-          r=pathlib.Path('evidence')
-          with zipfile.ZipFile('archives/training-receipt.zip') as z:
-              for n in ('frozen-guard-inputs.json','frozen-leak-check.json','split-digests.txt'):
-                  assert (r/n).read_bytes()==z.read(n), n+' drift'
-          json.dump({'trainingRun':48951012027,'receiptArtifact':16607260490,'weightsArtifact':16607300392,'frozenInputsMatch':True,'reviewedSplitDigestsMatch':True,'independentDecision':7648435925},open(r/'identity-receipt.json','w'))
-          PY
-      - name: Independent overlap audit and one-shot evaluation in offline container
-        run: |
-          set -euo pipefail
-          cd /tmp/eg94-codeguard
-          IMAGE=mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
-          docker pull "$IMAGE"
-          mkdir -p results
-          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" --memory 2g --cpus 2 --pids-limit 64 --tmpfs /tmp:rw,nosuid,nodev,size=64m -v "$PWD/tool:/tool:ro" -v "$PWD/splits:/splits:ro" -v "$PWD/archives/frozen-model.zip:/frozen-model.zip:ro" -v "$PWD/evidence:/evidence:ro" -v "$PWD/results:/results:rw" "$IMAGE" python3 /tool/evaluate_frozen_code_guard.py --archive /frozen-model.zip --splits /splits --frozen /evidence/frozen-guard-inputs.json --frozen-leak-check /evidence/frozen-leak-check.json --probe-labels /evidence/probe-labels.json --independent-test /evidence/independent-test.json --independent-sha256 e5a25656a311fb2f5c0b4c297fa7427c7f4631e1a840c16b5a0d5fbab2b13aeb --independent-approval-comment 7648435925 --out /results
-      - name: Publish qualification evidence even on failure
-        if: always()
-        run: |
-          set -euo pipefail
-          cd /tmp/eg94-codeguard
-          for f in results/independent-leakage.json results/evaluation.json; do
-            if test -f "$f"; then cat "$f"; echo; fi
-          done
+          mkdir -p export
+          cp -r splits tool evidence export/
+          echo 'EXPORT ONLY: no access to model artifact, no training, no inference, no qualification decision.'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
+        if: success()
         with:
-          name: frozen-code-guard-independent-evaluation
-          path: |
-            /tmp/eg94-codeguard/evidence/
-            /tmp/eg94-codeguard/results/
-          if-no-files-found: warn
-          retention-days: 7
+          name: reviewed-code-guard-evaluation-inputs
+          path: /tmp/eg94-codeguard/export/
+          if-no-files-found: error
+          retention-days: 1
