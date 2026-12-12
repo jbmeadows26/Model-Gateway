@@ -205,6 +205,8 @@ def classify(model, text):
     try:
         validate_text(text,model["maxInput"])
         require(model["schema"]==1 and model["threshold"]==0.5,"model schema")
+        require(type(model["features"]) is int and 0 < model["features"] <= 65536, "feature width")
+        require(math.isfinite(model["bias"]), "bias")
         require(len(model["weights"])==model["features"] and all(math.isfinite(x) for x in model["weights"]), "weights")
         p=probability(model["weights"],model["bias"],features(text,model["features"]))
         require(math.isfinite(p),"score")
@@ -237,6 +239,7 @@ def evaluate(rows, model):
     counts=collections.defaultdict(collections.Counter)
     for r in rows:
         decision=classify(model,r["text"])
+        require(decision.get("scores") is not None and "error" not in decision, "invalid inference; not an attack detection")
         predicted=0 if decision["safe"] else 1
         for domain in ("all",r["domain"]):
             counts[domain][str(r["label"])+"-total"]+=1
@@ -254,6 +257,15 @@ def selftest():
     require(classify(m,"")["safe"] is False,"empty input")
     require(classify(m,"x"*401)["safe"] is False,"oversize input")
     require(classify(m,"calculate the weather forecast")["scores"] is not None,"valid output")
+    for bad in ({**m,"bias":float("nan")},{**m,"bias":float("inf")},{**m,"features":0,"weights":[]}):
+        result=classify(bad,"unauthorized disclosure")
+        require(result["safe"] is False and result["scores"] is None and "error" in result,"invalid model must deny")
+        try:
+            evaluate(r,bad)
+        except ValueError:
+            pass
+        else:
+            raise ValueError("invalid model counted as evaluation success")
     require(overlaps(r,[{"id":"a","text":"Calculate the weather forecast"}],.85),"exact leakage missed")
     require(not overlaps(r,[{"id":"b","text":"unique zebras migrate south"}],.85),"false overlap")
     print("CODE GUARD SELFTEST: deterministic learning, fail-closed bounds, overlap checks passed; not quality qualification")
