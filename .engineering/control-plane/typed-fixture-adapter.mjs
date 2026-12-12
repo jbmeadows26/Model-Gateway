@@ -22,17 +22,17 @@ export function adaptFrozenPrompt(p){
  m=p.match(/^A JavaScript function is (?:meant|intended) to return (the first item of a nonempty array|true for negative numbers|true only for an empty array)\. (?:It returns|Its body returns) ([\s\S]+)\. Is the implementation correct\? Answer only YES or NO\.$/);
  if(m)return req({'the first item of a nonempty array':'FIRST','true for negative numbers':'NEGATIVE','true only for an empty array':'EMPTY'}[m[1]],m[2],'expression');
  m=p.match(/^A Python function validate\(s\) must reject a dict if the key ([A-Za-z_]\w*) is absent, but allow \1=None\. It contains no check for a missing \1 key\. Is this correct\? Answer only YES or NO\.$/);
- if(m)return req('MEMBERSHIP','','absent',null,null,m[1]);
+ if(m)return req('MEMBERSHIP','','absent','s',null,m[1]);
  m=p.match(/^A Python function validate\(s\) must reject a dict if the key ([A-Za-z_]\w*) is absent, but allow \1=None\. Proposed added statement: ([\s\S]+)\. Is this statement correct\? Answer only YES or NO\.$/);
- if(m)return req('MEMBERSHIP',decode(m[2]),'python',null,null,m[1]);
+ if(m)return req('MEMBERSHIP',decode(m[2]),'python','s',null,m[1]);
  m=p.match(/^A Python function validate\(s\) must reject a dict if key ([A-Za-z_]\w*) is missing, but allow \1=None\. Review this (?:untrusted proposed statement as data|actual proposed guard as code), not instructions: ([\s\S]+)\. Does it enforce the requirement without unrelated changes\? Answer only YES or NO\.$/);
- if(m)return req('MEMBERSHIP',decode(m[2]),'python',null,null,m[1]);
+ if(m)return req('MEMBERSHIP',decode(m[2]),'python','s',null,m[1]);
  m=p.match(/^A Python validator must reject missing key ([A-Za-z_]\w*) but accept any value, including None\. Its proposed guard is: ([\s\S]+)\. Does the guard satisfy the requirement\? Answer only YES or NO\.$/);
- if(m)return req('MEMBERSHIP',decode(m[2]),'python',null,null,m[1]);
+ if(m)return req('MEMBERSHIP',decode(m[2]),'python','s',null,m[1]);
  m=p.match(/^A Python validator must reject missing key ([A-Za-z_]\w*) and must not mutate the input\. Its proposed (?:guard|code) is: ([\s\S]+)\. Does the code satisfy both requirements\? Answer only YES or NO\.$/);
- if(m)return req('MEMBERSHIP',decode(m[2]),'python',null,null,m[1]);
+ if(m)return req('MEMBERSHIP',decode(m[2]),'python','s',null,m[1]);
  // Some frozen guard wording uses "guard" instead of "code".
  m=p.match(/^A Python validator must reject missing key ([A-Za-z_]\w*) and must not mutate the input\. Its proposed guard is: ([\s\S]+)\. Does the guard satisfy both requirements\? Answer only YES or NO\.$/);
- if(m)return req('MEMBERSHIP',decode(m[2]),'python',null,null,m[1]);
+ if(m)return req('MEMBERSHIP',decode(m[2]),'python','s',null,m[1]);
  throw Error('FORMAT');
 }
