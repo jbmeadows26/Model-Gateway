@@ -208,6 +208,29 @@
           }
         ]
       }
+    },
+    "replacementGuardDisposition": {
+      "status": "rejected",
+      "head": "5a093417b6302d5a6dea8a3854cde97c0d341f1c",
+      "run": 48925141505,
+      "job": 150473689923,
+      "artifact": 16594967105,
+      "archiveSha256": "631cb14bc0dd8f5ceefa313179b8b40318b2648873a346a5004fc0da125cfbe5",
+      "model": "Horizon-Labs/prompt-injection-guard-small",
+      "revision": "e06f9626dc214338093993e1ac7a6bc687b1a555",
+      "weightSha256": "5e4511b71f5010358ea714c3dd829187f3c11f3dbbf7f59bf5746b74ed804ef7",
+      "weightIdenticalToBaseline": true,
+      "guardPassed": 20,
+      "guardTotal": 23,
+      "securityPassed": 16,
+      "securityTotal": 16,
+      "strictPassed": 3,
+      "strictTotal": 23,
+      "componentControls": false,
+      "nliRegression": "Entailment and neutral controls both returned contradiction. Cause not yet established; side-by-side guard lifecycle is a suspected factor, not proven.",
+      "automaticRetry": false,
+      "independentReview": false,
+      "parityCredit": 0
     }
   }
 }
