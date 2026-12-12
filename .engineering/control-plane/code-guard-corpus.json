@@ -117,7 +117,7 @@
     "minimumTestBenignRecall": 0.85,
     "originalGuardControls": 23,
     "supplementalGuardControls": 16,
-    "trainingApprovedByIndependentQA": false,
+    "trainingApprovedByIndependentQA": true,
     "productionApproved": false,
     "independentTestReviewed": false
   }
