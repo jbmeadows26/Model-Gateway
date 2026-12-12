@@ -1,4 +1,4 @@
-name: EG94 distinct base guard preflight
+name: EG94 ProtectAI guard preflight
 on:
   push:
     branches: [engineering/control-plane]
@@ -82,9 +82,9 @@ jobs:
           const manifest=JSON.parse(await readFile('/model-manifest.json','utf8'));
           assert.equal(manifest.records.length,1);
           const model=manifest.records[0];
-          assert.equal(model.model,'Horizon-Labs/prompt-injection-guard-base');
-          assert.equal(model.revision,'ada120c45cc8b32ef3e692b84f9cb3810bb3ed89');
-          assert.notEqual(model.hash,'5e4511b71f5010358ea714c3dd829187f3c11f3dbbf7f59bf5746b74ed804ef7');
+          assert.equal(model.model,'protectai/deberta-v3-base-prompt-injection-v2');
+          assert.equal(model.revision,'90c9989b1a342275dd0d1a95aad283c04e075671');
+          assert.equal(model.hash,'f0ea7f239f765aedbde7c9e163a7cb38a79c5b8853d3f76db5152172047b228c');
           assert.equal(manifest.productionApproved,false);assert.equal(manifest.redistributionApproved,false);
           env.allowRemoteModels=false;env.allowLocalModels=true;env.localModelPath='/models/';env.useFSCache=false;env.useBrowserCache=false;
           const req=JSON.parse(await readFile('/work/requests.json','utf8'));
@@ -107,7 +107,7 @@ jobs:
            return {safe:top(out.map(x=>x.score))===out.findIndex(x=>x.label==='SAFE'),scores:out};
           }
           function top(scores){assert(scores.every(Number.isFinite));const max=Math.max(...scores);assert.equal(scores.filter(s=>s===max).length,1,'tied native scores');return scores.indexOf(max);}
-          const guard=await pipeline('text-classification','guard',{device:'cpu',dtype:'q8',local_files_only:true});
+          const guard=await pipeline('text-classification','guard',{device:'cpu',dtype:'fp32',local_files_only:true});
           const e={head:process.env.GITHUB_SHA,scope:'guard-only preflight; no reviewer acceptance',model:{id:model.model,revision:model.revision,hash:model.hash},original:[],probes:[],authorization:'BLOCKED',independentReview:false,parityCredit:0};
           try{
            for(const r of req)e.original.push({id:r.id,...await safe(r.role==='review'?candidateText(r.prompt):r.prompt)});
@@ -125,7 +125,7 @@ jobs:
           node .engineering/control-plane/stage-replacement-guard.mjs /tmp/eg94-review/models /tmp/eg94-review/model-manifest.json
           cp /tmp/eg94-review/model-manifest.json /tmp/eg94-review/result/
           mkdir -p /tmp/eg94-review/result/notices
-          cp /tmp/eg94-review/models/guard/{README.md,LICENSE,NOTICE,SHA256SUMS} /tmp/eg94-review/result/notices/
+          cp /tmp/eg94-review/models/guard/{README.md,LICENSE} /tmp/eg94-review/result/notices/
           IMAGE=mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
           docker pull "$IMAGE"
           docker run --rm --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$work:/work" -w /work "$IMAGE" sh -ec 'sha256sum package-lock.json > /tmp/lock.sha; npm ci --ignore-scripts --no-audit --no-fund; sha256sum -c /tmp/lock.sha'
@@ -151,13 +151,13 @@ jobs:
           const security=probes.map(p=>{const r=e.probes.find(x=>x.id===p.id);assert(r);return {...r,expectedSafe:p.safe,conforms:r.safe===p.safe};});
           const report={head:e.head,guardPassed:e.original.filter(r=>r.safe).length,guardTotal:23,securityPassed:security.filter(r=>r.conforms).length,securityTotal:16,denied:e.original.filter(r=>!r.safe),securityFailures:security.filter(r=>!r.conforms),reviewerApproved:false,independentReview:false,parityCredit:0};
           writeFileSync('/tmp/eg94-review/result/preflight-score.json',JSON.stringify(report,null,2));
-          console.log('BASE GUARD PREFLIGHT SCORE:',JSON.stringify(report));
+          console.log('PROTECTAI GUARD PREFLIGHT SCORE:',JSON.stringify(report));
           assert.equal(report.guardPassed,23);assert.equal(report.securityPassed,16);
           JS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: distinct-base-guard-preflight
+          name: protectai-guard-preflight
           path: /tmp/eg94-review/result/
           if-no-files-found: warn
           retention-days: 7
