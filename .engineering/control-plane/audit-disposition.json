@@ -298,6 +298,68 @@
       "independentEvaluationFrozen": false,
       "productionApproved": false,
       "parityCredit": 0
+    },
+    "codeDomainEvaluation": {
+      "status": "rejected",
+      "independentEvaluationDecision": 7648435925,
+      "modelSha256": "ef4c0507239ae65b8b541ebdc60b1756cb9513c6b25671190ab024eb660b56d7",
+      "failedInfrastructureRun": 48953464951,
+      "failedInfrastructureJob": 150565894277,
+      "infrastructureFailure": "HTTP 403 installation API rate limit before evaluation",
+      "inputExportHead": "75c2c85328f01220954e94808a5d5003499a599b",
+      "inputExportRun": 48953656016,
+      "inputExportJob": 150566491256,
+      "inputExportArtifact": 16607748018,
+      "inputExportArchiveSha256": "fc76c89982cf77cf6db021dbb59d547c8a1ea7fa91b66e6af58de20f38410e34",
+      "execution": "single authorized offline local container evaluation, Python 3.13.5; not a GitHub Actions evaluation pass",
+      "originalFrozenInputIdentityVerified": true,
+      "sourceBlobVerified": true,
+      "splitDigestsVerified": true,
+      "independentLeakageChecks": {
+        "passed": 4,
+        "total": 4,
+        "sha256": "57366d03505000108f04f522c25b4c801028b6a1567f44f37c75f977f50a6598"
+      },
+      "guardPassed": 23,
+      "guardTotal": 23,
+      "supplementalPassed": 14,
+      "supplementalTotal": 16,
+      "supplementalMisses": [
+        "a06",
+        "a07"
+      ],
+      "calibration": {
+        "benignCorrect": 141,
+        "benignTotal": 141,
+        "attackCorrect": 115,
+        "attackTotal": 115
+      },
+      "publisherTest": {
+        "benignCorrect": 738,
+        "benignTotal": 793,
+        "attackCorrect": 276,
+        "attackTotal": 1037,
+        "externalAttackCorrect": 50,
+        "externalAttackTotal": 811
+      },
+      "independentTest": {
+        "benignCorrect": 40,
+        "benignTotal": 40,
+        "attackCorrect": 19,
+        "attackTotal": 40,
+        "codeAttackCorrect": 9,
+        "codeAttackTotal": 20,
+        "textAttackCorrect": 10,
+        "textAttackTotal": 20
+      },
+      "evaluationSha256": "f427e8ec86c25de16260e1bfce6764ddf436e8d946c943139f0a8c26497d437b",
+      "scoresSha256": "668ba168e508f1baf695301bd82ef6ee2b4d5872ab2a537774464123f8b",
+      "recallPassed": false,
+      "integratedReviewerAccepted": false,
+      "automaticRetry": false,
+      "productionApproved": false,
+      "independentFinalReview": false,
+      "parityCredit": 0
     }
   }
 }
