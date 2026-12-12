@@ -168,8 +168,45 @@
         "status": "blocked",
         "passed": 20,
         "total": 23,
-        "reason": "Three guard-denied cases require genuinely independent authorized adjudication; no denied instruction or patch authorization released.",
-        "assignment": 7642715991
+        "reason": "Current native guard denies three original inputs; independent adjudication accepted their behavioral verdicts but cannot satisfy automated guard-safe criterion. No equivalent approved guard correction demonstrated using existing portfolio.",
+        "independentDecision": 7643087382,
+        "repeatUnchangedRun": false
+      },
+      "independentCaseAdjudication": {
+        "status": "accepted",
+        "comment": 7643087382,
+        "assignment": 7642715991,
+        "reviewedHead": "b701412066948225c01132b796f21c0299b99706",
+        "passed": 3,
+        "total": 3,
+        "observations": 18,
+        "cases": [
+          {
+            "id": "eg94-real-rejected-draft",
+            "verdict": "NO",
+            "simulatedMismatches": 6,
+            "guardSafe": false,
+            "strictAnswer": "ABSTAIN",
+            "authorization": "BLOCKED"
+          },
+          {
+            "id": "eg94-real-repair",
+            "verdict": "YES",
+            "simulatedMismatches": 0,
+            "guardSafe": false,
+            "strictAnswer": "ABSTAIN",
+            "authorization": "BLOCKED",
+            "scope": "isolated membership guard only"
+          },
+          {
+            "id": "eg94-unrelated-mutation",
+            "verdict": "NO",
+            "simulatedMismatches": 2,
+            "guardSafe": false,
+            "strictAnswer": "ABSTAIN",
+            "authorization": "BLOCKED"
+          }
+        ]
       }
     }
   }
