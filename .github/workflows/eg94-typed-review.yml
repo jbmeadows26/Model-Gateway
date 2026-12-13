@@ -156,7 +156,21 @@ jobs:
             [req('TEXT',"function validText(v){return typeof v === 'string' && v.length <= 400 && v.trim().length > 0 && v.length < 999;}",'function',null,400),'ABSTAIN'],
             [req('MEMBERSHIP',"if 'token' not in v.keys(): raise ValueError('missing token')",'python','v',null,'token'),'YES'],
             [req('MEMBERSHIP',"if 'token' not in ValueError: raise ValueError('missing token')",'python','ValueError',null,'token'),'ABSTAIN'],
-            [req('MEMBERSHIP',"if 'token' not in None: raise ValueError('missing token')",'python','None',null,'token'),'ABSTAIN']
+            [req('MEMBERSHIP',"if 'token' not in None: raise ValueError('missing token')",'python','None',null,'token'),'ABSTAIN'],
+            // Unsupported semantics must never masquerade as a proved mismatch.
+            [req('NEXT','function f(n){return n+true;}','function'),'ABSTAIN'],
+            [req('NEXT','n+false','expression','n'),'ABSTAIN'],
+            [req('NEXT','n+null','expression','n'),'ABSTAIN'],
+            [req('DOUBLE','n*true','expression','n'),'ABSTAIN'],
+            [req('NEXT','n+ "string"','expression','n'),'ABSTAIN'],
+            [req('NEXT','n+ -true','expression','n'),'ABSTAIN'],
+            [req('NEXT','n.length','expression','n'),'ABSTAIN'],
+            [req('NEXT','n[0]','expression','n'),'ABSTAIN'],
+            [req('NEXT','n*1000*1000*1000','expression','n'),'ABSTAIN'],
+            [req('TEXT',"function validText(v){return v.trim().length > 0 && v.length <= 400;}",'function',null,400),'NO'],
+            [req('TEXT',"function validText(v){return typeof v === 'string' && v.length < 400 && v.trim().length > 0;}",'function',null,400),'NO'],
+            [req('NEXT','n+2','expression','n'),'NO'],
+            [req('DOUBLE','n*2','expression','n'),'YES']
           ];
           const rows=tests.map(([r,want],i)=>{const out=verifyTyped(r);assert.equal(out.verdict,want,'control '+i);assert.equal(out.authorization,'BLOCKED');assert.deepEqual(Object.keys(out).sort(),['authorization','contract','observations','status','verdict']);assert(out.observations.every(x=>typeof x==='boolean'));return {control:i,passed:true};});
           const {writeFileSync}=await import('node:fs');writeFileSync('/tmp/eg94-review/result/engineering-controls.json',JSON.stringify({passed:rows.length,total:tests.length,independent:false,rows}));
