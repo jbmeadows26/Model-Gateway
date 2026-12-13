@@ -534,6 +534,7 @@ jobs:
           test "$(git hash-object .engineering/control-plane/cpu-coder-verified-result.json)" = dd428d2b8937b32d5fee5e65d35fa26ab8b28a1e
           root=/tmp/eg94-typed-integration
           mkdir -p "$root"/{input,worker,output}
+          # Bind the patched-file digest and fragment digest separately in the consumer.
           cp .engineering/control-plane/cpu-coder-verified-result.json "$root/coder.json"
           base=https://api.github.com/repos/jbmeadows26/Model-Gateway/actions
           fetch() {
