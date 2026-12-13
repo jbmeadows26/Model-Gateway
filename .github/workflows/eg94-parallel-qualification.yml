@@ -513,3 +513,81 @@ jobs:
           path: /tmp/eg94-cpu/result/
           if-no-files-found: warn
           retention-days: 7
+  typed-review-integration:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[eg94-typed-integration]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Retrieve only exact historical coder and independently accepted review receipts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git hash-object .engineering/control-plane/typed-contract-verifier.mjs)" = 606a5868b30063de00e4a71dd0cc41f9e5805584
+          test "$(git hash-object .engineering/control-plane/cpu-coder-verified-result.json)" = dd428d2b8937b32d5fee5e65d35fa26ab8b28a1e
+          root=/tmp/eg94-typed-integration
+          mkdir -p "$root"/{input,worker,output}
+          cp .engineering/control-plane/cpu-coder-verified-result.json "$root/coder.json"
+          base=https://api.github.com/repos/jbmeadows26/Model-Gateway/actions
+          fetch() {
+            curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 16000000 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" "$base/$1" -o "$root/$2"
+          }
+          fetch runs/48245295379 coder-run.json
+          fetch 'runs/48245295379/jobs?filter=latest&per_page=100' coder-jobs.json
+          fetch runs/49068755475 review-run.json
+          fetch 'runs/49068755475/jobs?filter=latest&per_page=100' review-jobs.json
+          fetch artifacts/16657635006 artifact.json
+          # curl strips Authorization on cross-origin redirect. Never use
+          # location-trusted; only HTTPS archive retrieval is permitted.
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 90 --max-filesize 16000000 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$base/artifacts/16657635006/zip" -o "$root/accepted.zip"
+          printf '%s  %s\n' e4c0dc6b0117a2327f6bdb1d7db650a0deadd2aa773b49fb865badd676adc026 "$root/accepted.zip" | sha256sum -c -
+      - name: Stage trusted typed contract and exact frozen verifier without credentials
+        run: |
+          set -euo pipefail
+          root=/tmp/eg94-typed-integration
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0,'.engineering/control-plane')
+          from typed_review_integration import bounded_json,request_for,canonical
+          p=Path('/tmp/eg94-typed-integration')
+          (p/'input'/'request.json').write_bytes(canonical(request_for(bounded_json(p/'coder.json'))))
+          PY
+          cp .engineering/control-plane/typed-contract-verifier.mjs "$root/worker/"
+          cat > "$root/worker/one-review.mjs" <<'JS'
+          import {readFileSync,writeFileSync} from 'node:fs';
+          import {createHash} from 'node:crypto';
+          import {verifyTyped} from './typed-contract-verifier.mjs';
+          const data=readFileSync('/input/request.json');
+          if(data.length>4096)throw Error('INVALID_REQUEST');
+          const receipt=verifyTyped(JSON.parse(data));
+          if(receipt.authorization!=='BLOCKED')throw Error('AUTHORITY');
+          writeFileSync('/output/receipt.json',JSON.stringify({requestSha256:createHash('sha256').update(data).digest('hex'),receipt}));
+          JS
+          IMAGE=mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+          docker pull "$IMAGE"
+      - name: Execute accepted verifier anew against actual recorded coder candidate offline
+        run: |
+          set -euo pipefail
+          root=/tmp/eg94-typed-integration
+          IMAGE=mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" --memory 256m --cpus 1 --pids-limit 32 -v "$root/input:/input:ro" -v "$root/worker:/worker:ro" -v "$root/output:/output:rw" "$IMAGE" node /worker/one-review.mjs
+      - name: Execute existing action worker controlled integration and negative gates
+        run: |
+          set -euo pipefail
+          unset GH_TOKEN EG94_STATE_TOKEN EG94_STATE_MIGRATION_READY
+          python3 .engineering/control-plane/ci_action_worker.py typed-integration /tmp/eg94-typed-integration
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: controlled-typed-integration-evidence
+          path: /tmp/eg94-typed-integration/integration.json
+          if-no-files-found: warn
+          retention-days: 7
