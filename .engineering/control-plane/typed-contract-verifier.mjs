@@ -31,7 +31,11 @@ function tokenize(s){
  check(!/(?:\+\+|--)/.test(s));
  const out=[];let pos=0;
  const token=/\s+|(?:===|!==|>=|<=|&&|\*\*)|[A-Za-z_][A-Za-z0-9_]*|[0-9]+|['"]string['"]|[+\-*<>().,\[\]{};]/y;
- while(pos<s.length){token.lastIndex=pos;const m=token.exec(s);check(m);pos=token.lastIndex;if(!/^\s+$/.test(m[0])){check(!/^0[0-9]+$/.test(m[0]));out.push(m[0]);}check(out.length<=96);}
+ while(pos<s.length){token.lastIndex=pos;const m=token.exec(s);check(m);pos=token.lastIndex;if(!/^\s+$/.test(m[0])){check(!/^0[0-9]+$/.test(m[0]));
+  // A digit immediately followed by a dot starts a numeric literal, not
+  // a member operator. Decimal/exponent literals are outside this grammar.
+  check(!/^\d+$/.test(m[0])||s[pos]!=='.');
+  out.push(m[0]);}check(out.length<=96);}
  return out;
 }
 function jsTree(r){
@@ -52,8 +56,6 @@ function jsTree(r){
  function primary(){
   check(++depth<=12);let a;const x=take();
   if(x==='('){a=expr(0);expect(')');}
-  else if(x==='typeof'){a=['TYPE',primary()];}
-  else if(x==='-'){a=['NEG',primary()];}
   else if(/^(?:0|[1-9]\d{0,3})$/.test(x)){check(Number(x)<=1000);a=['CONST',Number(x)];}
   else if(x==='true'||x==='false')a=['CONST',x==='true'];
   else if(x==='null')a=['CONST',null];
@@ -68,9 +70,17 @@ function jsTree(r){
   }
   depth--;return a;
  }
+ // Postfix operators bind before prefix operators. Never attach an extra
+ // postfix to a prefix expression unless the source explicitly groups it.
+ function unary(){
+  check(++depth<=12);let a;
+  if(peek()==='typeof'||peek()==='-'){const op=take();a=[op==='typeof'?'TYPE':'NEG',unary()];}
+  else a=primary();
+  depth--;return a;
+ }
  const precedence={'&&':1,'===':2,'!==':2,'>':3,'<':3,'>=':3,'<=':3,'+':4,'-':4,'*':5};
  function expr(min){
-  check(++depth<=12);let a=primary();
+  check(++depth<=12);let a=unary();
   while(own(precedence,peek())&&precedence[peek()]>=min){const op=take();a=[op,a,expr(precedence[op]+1)];}
   depth--;return a;
  }
