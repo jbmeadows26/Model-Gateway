@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Elephant Gateway — Workflow template preview</title>
+<style>
+:root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;background:#0b1320;color:#e8f1ff}
+*{box-sizing:border-box}body{margin:0}main{max-width:660px;margin:auto;padding:24px 16px}
+h1{font-size:1.6rem;line-height:1.2;margin:8px 0}p{margin:8px 0 18px;color:#b6c8dd}
+.eyebrow{color:#75ddf5;font-size:.8rem;letter-spacing:.08em}
+label{display:block;font-weight:600;margin:12px 0 4px}select,input,button{font:inherit;color:inherit;background:#15263a;border:1px solid #607b96;border-radius:8px;padding:10px;width:100%;min-width:0}button{background:#147b9e;cursor:pointer;font-weight:700;margin-top:16px}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #80e5ff;outline-offset:2px}fieldset{min-width:0;border:1px solid #425b74;border-radius:12px;padding:12px;margin:16px 0}legend{padding:0 6px}small{display:block;color:#b6c8dd}#status{overflow-wrap:anywhere}#status[data-error="true"]{color:#ffb6ac}a{color:#80e5ff}
+</style>
+</head>
+<body>
+<main>
+<span class="eyebrow">ELEPHANT GATEWAY / POST-LAUNCH PREVIEW</span>
+<h1>Workflow templates</h1>
+<p>Prepare an exact-model workflow, then import the configuration into the workspace Stages dialog. This preview does not connect providers, run tasks, grant access or spend money.</p>
+<form id="template-form">
+<label for="template">Choose a template</label>
+<select id="template" required></select>
+<p id="description"></p>
+<fieldset><legend>Stage assignments</legend><div id="stages"></div></fieldset>
+<p>Use exact native model IDs from your authorized workspace inventory. IDs are syntax-checked only; availability and independence of model weights are not verified.</p>
+<button type="submit" id="export">Download workflow configuration</button>
+</form>
+<p id="status" role="status" aria-live="polite"></p>
+</main>
+<script type="module">
+import {compileTemplate,listTemplates} from "./workflow-templates.mjs";
+import {importWorkflowTemplate} from "../../site/fact-check/orchestrator.mjs";
+const catalog=listTemplates();
+const byId=id=>document.getElementById(id);
+const picker=byId("template"),stages=byId("stages"),status=byId("status");
+const titles={"release-review":"Release review","evidence-synthesis":"Evidence synthesis","data-reconciliation":"Data reconciliation","incident-triage":"Incident triage","requirements-test-plan":"Requirements test plan"};
+const fields=[];
+function message(value,error=false){status.textContent=value;status.dataset.error=String(error);}
+for(const item of catalog){const o=document.createElement("option");o.value=item.id;o.textContent=titles[item.id]||item.id;picker.append(o);}
+function render(){
+ const item=catalog.find(x=>x.id===picker.value);fields.length=0;stages.replaceChildren();message("");
+ byId("description").textContent=item.description;
+ for(const stage of item.stages){
+  const label=document.createElement("label");label.htmlFor="model-"+stage.id;label.textContent=stage.id+" · "+stage.role;
+  const help=document.createElement("small");help.id="help-"+stage.id;help.textContent=stage.dependsOn.length?"Uses outputs from "+stage.dependsOn.join(", "):"Independent starting stage";
+  const field=document.createElement("input");field.id=label.htmlFor;field.required=true;field.maxLength=300;field.autocomplete="off";field.autocapitalize="off";field.spellcheck=false;field.placeholder="native::provider::exact-model";field.setAttribute("aria-describedby",help.id);
+  field.addEventListener("input",()=>message(""));
+  fields.push(field);stages.append(label,help,field);
+ }
+}
+picker.addEventListener("change",render);
+byId("template-form").addEventListener("submit",event=>{
+ event.preventDefault();
+ try{
+  const template=compileTemplate(picker.value,fields.map(field=>field.value.trim()));
+  const json=JSON.stringify(template,null,2);
+  importWorkflowTemplate(json);
+  const url=URL.createObjectURL(new Blob([json+"\n"],{type:"application/json"}));
+  const link=document.createElement("a");link.href=url;link.download="elephant-gateway-"+picker.value+".json";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  message("Configuration prepared. Import into Stages, review model permissions and separately authorize execution and sharing.");
+ }catch(error){message(error.message,true);}
+});
+render();
+</script>
+</body>
+</html>
