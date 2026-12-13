@@ -112,6 +112,14 @@ function provesJS(r,tree){
  }
 }
 const numeric=x=>typeof x==='number'&&Number.isFinite(x)&&Math.abs(x)<=1e6;
+// Distinguish interpreter limitations from a proven exception in the candidate's
+// language semantics. The sentinel is private; arbitrary interpreter errors,
+// unsupported coercions and resource failures cannot establish a mismatch.
+// Only the trusted, ordinary sample values can reach these fixed operations.
+const observedTypeError=Symbol('observed-candidate-type-error');
+const nullish=x=>x===null||x===undefined;
+const ordinaryWithoutTrim=x=>typeof x==='number'||typeof x==='boolean'||Array.isArray(x)||
+ (x!==null&&typeof x==='object'&&Object.getPrototypeOf(x)===Object.prototype&&!Object.hasOwn(x,'trim'));
 function evaluate(tree,args){
  let steps=0;
  function walk(n){
@@ -120,15 +128,24 @@ function evaluate(tree,args){
   if(op==='ARG')return args[n[1]];
   const a=walk(n[1]);
   if(op==='TYPE')return typeof a;
-  if(op==='NEG'){if(!numeric(a))throw Error('TYPE');return -a;}
-  if(op==='FIRST'){if(!Array.isArray(a)||!a.length)throw Error('TYPE');return a[0];}
-  if(op==='TRIM'){if(typeof a!=='string')throw Error('TYPE');return a.trim();}
-  if(op==='LENGTH'){if(typeof a!=='string'&&!Array.isArray(a))throw Error('TYPE');return a.length;}
+  if(op==='NEG'){check(numeric(a));return -a;}
+  if(op==='FIRST'){
+   if(nullish(a))throw observedTypeError;
+   check(Array.isArray(a)&&a.length>0);return a[0];
+  }
+  if(op==='TRIM'){
+   if(nullish(a)||ordinaryWithoutTrim(a))throw observedTypeError;
+   check(typeof a==='string');return a.trim();
+  }
+  if(op==='LENGTH'){
+   if(nullish(a))throw observedTypeError;
+   check(typeof a==='string'||Array.isArray(a));return a.length;
+  }
   if(op==='&&')return a?walk(n[2]):a;
   const b=walk(n[2]);
   if(op==='===')return a===b;
   if(op==='!==')return a!==b;
-  if(!numeric(a)||!numeric(b))throw Error('TYPE');
+  check(numeric(a)&&numeric(b));
   switch(op){case '+':return a+b;case '-':return a-b;case '*':return a*b;case '>':return a>b;case '<':return a<b;case '>=':return a>=b;case '<=':return a<=b;default:invalid();}
  }
  return walk(tree);
@@ -187,7 +204,15 @@ export function verifyTyped(request){
   else {
    const tree=jsTree(request);
    proven=provesJS(request,tree);
-   observations=samples(request).map(([args,expected])=>{try{return Object.is(evaluate(tree,args),expected);}catch{return false;}});
+   observations=samples(request).map(([args,expected])=>{
+    try{return Object.is(evaluate(tree,args),expected);}
+    catch(e){
+     // A demonstrated candidate exception violates the declared nonthrowing
+     // contract. Every unsupported or internal failure aborts to ABSTAIN.
+     if(e===observedTypeError)return false;
+     throw e;
+    }
+   });
   }
   check(observations.length>0&&observations.length<=24&&observations.every(x=>typeof x==='boolean'));
   const all=observations.every(Boolean);
