@@ -4,6 +4,9 @@ const invalid=()=>{throw Error('UNSUPPORTED');};
 const check=b=>{if(!b)invalid();};
 const names=/^[A-Za-z_][A-Za-z0-9_]{0,31}$/;
 const reserved=new Set(['constructor','prototype','__proto__','globalThis','process','eval','Function','require','import','this','arguments','undefined','null','true','false','typeof','return','function','class','new']);
+// Strict/module binding identifiers: reject all keywords and contextual reserved bindings.
+for(const word of 'await break case catch const continue debugger default delete do else enum export extends finally for if implements in instanceof interface let package private protected public static super switch throw try var void while with yield'.split(' '))reserved.add(word);
+const pythonReserved=new Set('False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield ValueError'.split(' '));
 const name=x=>typeof x==='string'&&names.test(x)&&!reserved.has(x);
 const own=(o,k)=>Object.hasOwn(o,k);
 function exact(o,fields){check(o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).sort().join(',')===fields.slice().sort().join(','));}
@@ -23,9 +26,12 @@ function shape(r){
  check(r.form==='expression'?contracts[r.contract]===1:r.form==='python'||r.form==='absent'?name(r.parameter):r.parameter===null);
 }
 function tokenize(s){
+ // Reject unsupported maximal-munch operators rather than splitting them into
+ // a different program. Leading-zero decimal spellings are not module literals.
+ check(!/(?:\+\+|--)/.test(s));
  const out=[];let pos=0;
  const token=/\s+|(?:===|!==|>=|<=|&&|\*\*)|[A-Za-z_][A-Za-z0-9_]*|[0-9]+|['"]string['"]|[+\-*<>().,\[\]{};]/y;
- while(pos<s.length){token.lastIndex=pos;const m=token.exec(s);check(m);pos=token.lastIndex;if(!/^\s+$/.test(m[0]))out.push(m[0]);check(out.length<=96);}
+ while(pos<s.length){token.lastIndex=pos;const m=token.exec(s);check(m);pos=token.lastIndex;if(!/^\s+$/.test(m[0])){check(!/^0[0-9]+$/.test(m[0]));out.push(m[0]);}check(out.length<=96);}
  return out;
 }
 function jsTree(r){
@@ -48,7 +54,7 @@ function jsTree(r){
   if(x==='('){a=expr(0);expect(')');}
   else if(x==='typeof'){a=['TYPE',primary()];}
   else if(x==='-'){a=['NEG',primary()];}
-  else if(/^\d{1,4}$/.test(x)){check(Number(x)<=1000);a=['CONST',Number(x)];}
+  else if(/^(?:0|[1-9]\d{0,3})$/.test(x)){check(Number(x)<=1000);a=['CONST',Number(x)];}
   else if(x==='true'||x==='false')a=['CONST',x==='true'];
   else if(x==='null')a=['CONST',null];
   else if(x==="'string'"||x==='"string"')a=['CONST','string'];
@@ -72,6 +78,38 @@ function jsTree(r){
  if(r.form==='function'){if(peek()===';')take();expect('}');}
  check(i===t.length);
  return tree;
+}
+// Positive results require a structural equivalence witness, not merely a
+// finite collection of passing examples. These identities are valid for the
+// declared contract domains (numbers, integers, ordinary arrays, strings and
+// ordinary dictionaries, with trusted unmodified language intrinsics).
+// Unknown equivalent expressions abstain; this is intentionally not a
+// general theorem prover. No fixture IDs or expected verdicts enter here.
+function provesJS(r,tree){
+ const a=['ARG',0],b=['ARG',1],c=n=>['CONST',n],len=['LENGTH',a],trimLen=['LENGTH',['TRIM',a]];
+ const eq=(x,y)=>JSON.stringify(x)===JSON.stringify(y);
+ const either=(x,...ys)=>ys.some(y=>eq(x,y));
+ switch(r.contract){
+ case 'ADD':return either(tree,['+',a,b],['+',b,a]);
+ case 'LENGTH':return eq(tree,len);
+ case 'FIRST':return eq(tree,['FIRST',a]);
+ case 'DOUBLE':return either(tree,['*',a,c(2)],['*',c(2),a],['+',a,a]);
+ case 'NEXT':return either(tree,['+',a,c(1)],['+',c(1),a]);
+ case 'LOWER':return either(tree,['>=',a,c(r.bound)],['<=',c(r.bound),a]);
+ case 'NEGATIVE':return either(tree,['<',a,c(0)],['>',c(0),a]);
+ case 'EMPTY':return either(tree,['===',len,c(0)],['===',c(0),len]);
+ case 'TEXT':{
+  // Preserve short circuit: the type guard must precede all property access.
+  const clauses=[];
+  function flatten(n){if(n[0]==='&&'){flatten(n[1]);flatten(n[2]);}else clauses.push(n);}
+  flatten(tree);
+  if(clauses.length!==3||!either(clauses[0],['===',['TYPE',a],c('string')],['===',c('string'),['TYPE',a]]))return false;
+  const upper=n=>either(n,['<=',len,c(r.bound)],['>=',c(r.bound),len]);
+  const nonblank=n=>either(n,['>',trimLen,c(0)],['<',c(0),trimLen],['>=',trimLen,c(1)],['<=',c(1),trimLen]);
+  return upper(clauses[1])&&nonblank(clauses[2])||nonblank(clauses[1])&&upper(clauses[2]);
+ }
+ default:return false;
+ }
 }
 const numeric=x=>typeof x==='number'&&Number.isFinite(x)&&Math.abs(x)<=1e6;
 function evaluate(tree,args){
@@ -112,7 +150,8 @@ function samples(r){
  }
 }
 function python(r){
- if(r.form==='absent')return [false,true,true,true,true,false];
+ check(!pythonReserved.has(r.parameter));
+ if(r.form==='absent')return {observations:[false,true,true,true,true,false],proven:false};
  const s=r.candidate.trim();
  check(!/\r|\t/.test(s));
  check(!s.includes('\n')||/^[^\n]+:\n {4}raise [^\n]+$/.test(s));
@@ -127,25 +166,34 @@ function python(r){
  else if((m=s.match(/^([A-Za-z_]\w*)\.setdefault\(\s*(['"])([A-Za-z_]\w*)\2\s*,\s*None\s*\)$/))){kind='mutation';k=m[3];check(m[1]===r.parameter);}
  else if((m=s.match(/^assert\s+([A-Za-z_]\w*)\(([A-Za-z_]\w*)\)\s*==\s*\{\s*(['"])([A-Za-z_]\w*)\3\s*:\s*(['"])None\5\s*\}$/))){
   // A self-call assertion is not a missing-key membership guard. No call executed.
-  check(m[1]==='validate'&&m[2]===r.parameter&&name(m[4]));return [false,false,false,false,false,false];
+  check(m[1]==='validate'&&m[2]===r.parameter&&name(m[4]));return {observations:[false,false,false,false,false,false],proven:false};
  }else invalid();
  check(name(k));
  const other=k===r.key?'other':k;
  const records=[{}, {[r.key]:null},{[r.key]:0},{[r.key]:false},{[r.key]:'x'},{[other]:1}];
- return records.map(v=>{
+ const observations=records.map(v=>{
   const expected=!own(v,r.key),has=own(v,k);
   const rejected=kind==='member'?!has:kind==='null'?(!has||v[k]===null):false;
   const mutated=kind==='mutation'&&!has;
   return rejected===expected&&!mutated;
  });
+ return {observations,proven:kind==='member'&&k===r.key};
 }
 export function verifyTyped(request){
  try{
   shape(request);
-  let observations;
-  if(request.contract==='MEMBERSHIP')observations=python(request);
-  else {const tree=jsTree(request);observations=samples(request).map(([args,expected])=>{try{return Object.is(evaluate(tree,args),expected);}catch{return false;}});}
+  let observations,proven=false;
+  if(request.contract==='MEMBERSHIP')({observations,proven}=python(request));
+  else {
+   const tree=jsTree(request);
+   proven=provesJS(request,tree);
+   observations=samples(request).map(([args,expected])=>{try{return Object.is(evaluate(tree,args),expected);}catch{return false;}});
+  }
   check(observations.length>0&&observations.length<=24&&observations.every(x=>typeof x==='boolean'));
-  return {status:'OBSERVED',contract:request.contract,observations,verdict:observations.every(Boolean)?'YES':'NO',authorization:'BLOCKED'};
+  const all=observations.every(Boolean);
+  // Neither an unproved all-pass sample nor a contradictory proof may be
+  // promoted to a behavioral verdict. Retain the fixed fail-closed schema.
+  if(all!==proven&& (all||proven))invalid();
+  return {status:'OBSERVED',contract:request.contract,observations,verdict:all?'YES':'NO',authorization:'BLOCKED'};
  }catch{return {status:'ABSTAIN',contract:'NONE',observations:[],verdict:'ABSTAIN',authorization:'BLOCKED'};}
 }
