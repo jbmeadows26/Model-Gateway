@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>Elephant Gateway | Private model lab</title><link rel="stylesheet" href="./lab.css"></head>
+<body><main><a href="/workspace">Elephant Gateway</a><h1>Private model lab</h1><p>Experimental browser-local inference. No account or hosted inference. Model downloads use your internet connection and device storage.</p>
+<label for="model">Local model</label><select id="model"><option value="smollm2">SmolLM2 135M Instruct · lightweight</option></select>
+<p id="details">Checking model manifest and device…</p><label><input type="checkbox" id="consent"> I authorize downloading the listed model and storing it on this device.</label>
+<div class="actions"><button id="install" disabled>Install model</button><button id="remove" disabled>Remove model</button></div>
+<label for="prompt">Task</label><textarea id="prompt" maxlength="2000" rows="4" placeholder="Enter a local task"></textarea>
+<div class="actions"><button id="run" disabled>Run privately</button><button id="cancel" disabled>Cancel</button></div><p id="status" role="status" aria-live="polite"></p><pre id="answer" aria-label="Model response"></pre><p class="note">Small models may be inaccurate. Browser storage may be evicted. Offline availability and hardware support require testing. No automatic cloud fallback.</p></main><script type="module" src="./lab.mjs"></script></body></html>
