@@ -146,6 +146,17 @@ def main():
     identity=(int(os.environ["GITHUB_RUN_ID"]),os.environ["GITHUB_SHA"],int(os.environ["GITHUB_RUN_ATTEMPT"]))
     if not SHA.fullmatch(identity[1]) or identity[2]!=1:
         raise ValueError("no automatic run-attempt retry")
+    if mode=="typed-integration":
+        # Controlled adoption is a read-only isolated dispatch. This mode
+        # cannot reach the state client, retry reservations or live writes.
+        if len(sys.argv)!=3 or os.environ.get("EG94_STATE_MIGRATION_READY")=="true":
+            raise ValueError("isolated integration scope required")
+        from typed_review_integration import execute_isolated
+        result=execute_isolated(sys.argv[2],{"run":identity[0],"head":identity[1],"attempt":identity[2]})
+        from pathlib import Path
+        Path(sys.argv[2],"integration.json").write_text(json.dumps(result,indent=2)+"\n")
+        print("TYPED INTEGRATION:",json.dumps(result))
+        return
     from state_boundary import state_store_from_env
     api=state_store_from_env(writable=True)
     if mode=="claim":
