@@ -170,10 +170,78 @@ jobs:
             [req('TEXT',"function validText(v){return v.trim().length > 0 && v.length <= 400;}",'function',null,400),'NO'],
             [req('TEXT',"function validText(v){return typeof v === 'string' && v.length < 400 && v.trim().length > 0;}",'function',null,400),'NO'],
             [req('NEXT','n+2','expression','n'),'NO'],
-            [req('DOUBLE','n*2','expression','n'),'YES']
+            [req('DOUBLE','n*2','expression','n'),'YES'],
+            [req('NEXT','0 && 1.length','expression','n'),'ABSTAIN'],
+            [req('NEXT','false && 0.length','expression','n'),'ABSTAIN'],
+            [req('NEXT','n.trim().length + 1.length','expression','n'),'ABSTAIN'],
+            [req('NEXT','typeof n.length.length','expression','n'),'ABSTAIN'],
+            [req('NEXT','n + 1.0','expression','n'),'ABSTAIN'],
+            [req('NEXT','n + 1e0','expression','n'),'ABSTAIN']
           ];
           const rows=tests.map(([r,want],i)=>{const out=verifyTyped(r);assert.equal(out.verdict,want,'control '+i);assert.equal(out.authorization,'BLOCKED');assert.deepEqual(Object.keys(out).sort(),['authorization','contract','observations','status','verdict']);assert(out.observations.every(x=>typeof x==='boolean'));return {control:i,passed:true};});
           const {writeFileSync}=await import('node:fs');writeFileSync('/tmp/eg94-review/result/engineering-controls.json',JSON.stringify({passed:rows.length,total:tests.length,independent:false,rows}));
+          JS
+      - name: Generated lexical and semantic differential controls (no candidate execution)
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {writeFileSync,mkdtempSync,rmSync} from 'node:fs';
+          import {tmpdir} from 'node:os';
+          import {join} from 'node:path';
+          import {spawnSync} from 'node:child_process';
+          import {verifyTyped} from './.engineering/control-plane/typed-contract-verifier.mjs';
+          const req=(contract,candidate,bound=null)=>({contract,candidate,form:'expression',parameter:'n',bound,key:null});
+          const parts=["n","0","1","01","1000","true","false","null","'string'","(n)","(1)","-n","typeof n","n.length","n[0]","1.length","1 .length","0.length","n.trim().length","n[0].length","(1).length","n--1","n++1","1 2","'string\"","n+1","n + -1","typeof(n)","-n.length","(typeof n).length"];
+          const operators=["+","-","*","&&",">=","===","!==","<"];
+          const expressions=[...parts,...parts.flatMap(a=>parts.flatMap(b=>operators.map(op=>a+' '+op+' '+b)))];
+          const contracts=[["NEXT",null],["DOUBLE",null],["LOWER",37],["NEGATIVE",null],["EMPTY",null],["FIRST",null],["LENGTH",null],["TEXT",400]];
+          const accepted=new Set();let lexical=0,lexicalObserved=0;
+          for(const [contract,bound] of contracts)for(const e of expressions){
+            const r=verifyTyped(req(contract,e,bound));lexical++;
+            assert.equal(r.authorization,'BLOCKED');
+            if(r.verdict!=='ABSTAIN'){accepted.add(e);lexicalObserved++;}
+          }
+          // Compile-only syntax check of generated test expressions. The
+          // generated file is never imported, executed, or retained.
+          const dir=mkdtempSync(join(tmpdir(),'eg94-parse-'));
+          try{
+            const file=join(dir,'syntax.mjs');
+            writeFileSync(file,[...accepted].map((e,i)=>'function check'+i+'(n){return ('+e+');}').join('\n'));
+            const check=spawnSync(process.execPath,['--check',file],{stdio:'ignore',timeout:15000});
+            assert.equal(check.status,0,'generated syntax-only check failed');
+          }finally{rmSync(dir,{recursive:true,force:true});}
+          const atoms=[["n",n=>n],["0",()=>0],["1",()=>1],["2",()=>2],["37",()=>37],["400",()=>400],["true",()=>true],["false",()=>false],["null",()=>null],["'string'",()=>"string"],["-n",n=>-n],["typeof n",n=>typeof n],["n.length",n=>n.length],["n[0]",n=>n[0]],["n.trim().length",n=>n.trim().length],["typeof n.length",n=>typeof n.length],["typeof n[0].length",n=>typeof n[0].length],["(typeof n).length",n=>(typeof n).length],["n.length.length",n=>n.length.length],["n+1",n=>n+1],["n+n",n=>n+n],["n*2",n=>n*2],["n-1",n=>n-1],["n>=37",n=>n>=37],["n<0",n=>n<0],["n.length===0",n=>n.length===0]];
+          const ops=[["+",(a,b)=>a+b],["-",(a,b)=>a-b],["*",(a,b)=>a*b],[">=",(a,b)=>a>=b],["<",(a,b)=>a<b],["===",(a,b)=>a===b],["!==",(a,b)=>a!==b]];
+          // The reference functions below are trusted authored oracles, not
+          // evaluated source. Neither generated candidate text nor a model
+          // answer is executed.
+          const forms=[...atoms,...atoms.flatMap(([a,af])=>atoms.flatMap(([b,bf])=>[...ops.map(([op,fn])=>['('+a+') '+op+' ('+b+')',n=>fn(af(n),bf(n))]),['('+a+') && ('+b+')',n=>af(n)&&bf(n)]]))];
+          const nums=[-17,-3,-1,0,1,2,7,19],arr=[[],[0],[false,true],["a"],[null,0],[1,2]],extended=[-100000,-1001,-2,-0,0,0.1,1.5,1000,100000];
+          const domains=[
+            ["NEXT",null,nums,[-100000,-1000,-1,-0,0,1000,100000],n=>n+1],
+            ["DOUBLE",null,nums,extended,n=>n*2],
+            ["LOWER",37,[35,36,37,38,39],[-100000,0,36.99,37,37.01,100000],n=>n>=37],
+            ["NEGATIVE",null,nums,extended,n=>n<0],
+            ["EMPTY",null,arr,[[],[undefined],new Array(10)],n=>n.length===0],
+            ["FIRST",null,arr.filter(a=>a.length),[[undefined],["x","y"],[{},1]],n=>n[0]],
+            ["LENGTH",null,arr,[[],new Array(100),[{}]],n=>n.length],
+            ["TEXT",400,[""," ","x"," x ","\t","x".repeat(399),"x".repeat(400),"x".repeat(401),null,undefined,0,1,true,{},[],["x"]],["\n","\u00a0","\u2000","é","😀"," ".repeat(400),"x".repeat(1000),false,NaN,Infinity,1n,Symbol("x"),{length:1,trim(){return "x"}}],n=>typeof n==="string"&&n.length<=400&&n.trim().length>0]
+          ];
+          let semantic=0,yes=0,no=0,abstain=0;
+          for(const [contract,bound,samples,extra,expected] of domains)for(const [candidate,oracle] of forms){
+            const r=verifyTyped(req(contract,candidate,bound));semantic++;
+            assert.equal(r.authorization,'BLOCKED');
+            if(r.verdict==='ABSTAIN'){abstain++;continue;}
+            const match=x=>{try{return Object.is(oracle(x),expected(x));}catch{return false;}};
+            if(r.verdict==='YES'){yes++;assert([...samples,...extra].every(match),'generated positive contradiction '+semantic);}
+            else{assert.equal(r.verdict,'NO');no++;assert(!samples.every(match),'generated negative contradiction '+semantic);}
+          }
+          assert.equal(lexical,57840);assert.equal(semantic,43472);
+          assert(yes>0&&no>0&&abstain>0&&lexicalObserved>0);
+          const summary={schema:1,author:'engineering',independent:false,lexical,lexicalObserved,invalidSyntaxWithVerdict:0,semantic,yes,no,abstain,oracleContradictions:0,candidateExecuted:false,authorization:'BLOCKED'};
+          writeFileSync('/tmp/eg94-review/result/generated-controls.json',JSON.stringify(summary));
+          console.log('GENERATED CONTROLS: '+JSON.stringify(summary));
           JS
       - name: Execute all typed code cases without model, repository, credentials or network
         run: |
