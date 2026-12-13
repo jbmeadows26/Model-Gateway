@@ -18,7 +18,8 @@ ARCHIVE_SHA = "e4c0dc6b0117a2327f6bdb1d7db650a0deadd2aa773b49fb865badd676adc026"
 CODER_HEAD = "b4c4b3f37fbd4b4789f05b0171df8dfdc154d647"
 CODER_RUN = 48245295379
 CODER_JOB = 148102154138
-CANDIDATE_SHA = "011ba56ee73a3fbfedb1c9a99c35c21cf97a5ef40ce4bdbb109bbeabd57c0b7d"
+PATCHED_FILE_SHA = "011ba56ee73a3fbfedb1c9a99c35c21cf97a5ef40ce4bdbb109bbeabd57c0b7d"
+CANDIDATE_SHA = "1b1973748ba487c8661fd63f9f12ce28419a10ebd94bb3364e871c176ebdca90"
 CASE = "review-actual-native-coder"
 DENIED = {"eg94-real-rejected-draft", "eg94-real-repair", "eg94-unrelated-mutation"}
 FIELDS = {"status", "contract", "observations", "verdict", "authorization"}
@@ -66,7 +67,7 @@ def request_for(record):
     candidate = v["candidate"]
     require(isinstance(candidate, str) and len(candidate) <= 400
             and digest(candidate.encode()) == CANDIDATE_SHA
-            and v["candidateSha256"] == CANDIDATE_SHA and v["tests"] == "9/9"
+            and v["candidateSha256"] == PATCHED_FILE_SHA and v["tests"] == "9/9"
             and v["independentReviewRequired"] is True and v["repositoryWrites"] == 0)
     return {"contract": "TEXT", "candidate": candidate, "form": "function",
             "parameter": None, "bound": 400, "key": None}
@@ -128,7 +129,7 @@ def disposition(record, receipts, fresh, identity):
                 and 0 < len(fresh["observations"]) <= 24
                 and all(type(x) is bool and x for x in fresh["observations"]))
         return {**blocked, "status": "awaiting_independent_approval", "reviewCredit": True,
-                "candidateSha256": CANDIDATE_SHA, "contract": "TEXT",
+                "candidateSha256": CANDIDATE_SHA, "patchedFileSha256": PATCHED_FILE_SHA, "contract": "TEXT",
                 "sourceRun": CODER_RUN, "sourceJob": CODER_JOB, "sourceHead": CODER_HEAD,
                 "qualificationRun": ACCEPTED_RUN, "qualificationJob": ACCEPTED_JOB,
                 "qualificationHead": ACCEPTED_HEAD, "artifact": ARTIFACT,
