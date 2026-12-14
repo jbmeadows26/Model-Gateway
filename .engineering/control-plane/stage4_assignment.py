@@ -50,7 +50,7 @@ def named(x):
     return type(x) is str and NAME.fullmatch(x) is not None
 
 def assignment(a):
-    require(type(a) is dict and set(a)==A_FIELDS and a["role"] in ROLES
+    require(type(a) is dict and set(a)==A_FIELDS and type(a["role"]) is str and a["role"] in ROLES
             and named(a["task"]) and sha40(a["sourceHead"]) and named(a["sourceBranch"])
             and type(a["workflow"]) is str and WORKFLOW.fullmatch(a["workflow"])
             and named(a["jobName"]) and type(a["steps"]) is list
@@ -76,7 +76,7 @@ def source_identity(a, expected, run, jobs):
             and run["path"].split("@")[0]==a["workflow"]
             and run["repository"]["full_name"]==run["head_repository"]["full_name"]==REPO
             and run["repository"]["id"]==run["head_repository"]["id"]==REPO_ID
-            and run["status"] in ("completed","in_progress"))
+            and (run["status"]=="in_progress" or (run["status"]=="completed" and run["conclusion"]=="success")))
     rows=jobs["jobs"]
     require(type(jobs["total_count"]) is int and 0<len(rows)==jobs["total_count"]<=100
             and all(positive(j["id"]) and type(j["run_id"]) is int and j["run_id"]==expected["run"]
@@ -113,7 +113,7 @@ def enroll(a, expected, challenge, contract, run, jobs, artifact, listing, artif
     rows=listing["artifacts"]
     require(type(listing["total_count"]) is int and len(rows)==listing["total_count"]<=100)
     matches=[r for r in rows if r["name"]==artifact_name]
-    require(len(matches)==1 and matches[0]["id"]==artifact_id
+    require(len(matches)==1 and type(matches[0]["id"]) is int and matches[0]["id"]==artifact_id
             and matches[0]["digest"]==artifact["digest"] and matches[0]["expired"] is False)
     with zipfile.ZipFile(io.BytesIO(raw_zip)) as z:
         infos=z.infolist()
@@ -205,7 +205,7 @@ def settle(state,a,expected,challenge,owner,nonce,now,*,contract,run,jobs,artifa
     if r["status"]=="awaiting_independent_approval":
         require(r["receipt"]==receipt)
         return None
-    require(r["status"]=="reserved" and now<r["lease"]["expires"]
+    require(r["status"]=="reserved" and named(owner) and hex64(nonce) and now<r["lease"]["expires"]
             and r["lease"]["owner"]==owner and r["lease"]["nonce"]==nonce)
     out=copy.deepcopy(state)
     out["stage4Assignments"][key].update(lease=None,receipt=receipt,status="awaiting_independent_approval")
