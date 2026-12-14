@@ -11,7 +11,8 @@ class QualificationPolicyTests(unittest.TestCase):
         self.env={"GITHUB_REPOSITORY":"jbmeadows26/Model-Gateway","GITHUB_REF":"refs/heads/qualification/state-credentials",
             "GITHUB_EVENT_NAME":"push","GITHUB_SHA":self.head,"EG94_STATE_QUALIFICATION_APPROVED":"true",
             "EG94_STATE_QUALIFICATION_HEAD":self.head,"GH_TOKEN":"product",
-            "EG94_QUALIFICATION_READER":"reader","EG94_QUALIFICATION_WRITER":"writer"}
+            "EG94_QUALIFICATION_READER":"reader","EG94_QUALIFICATION_WRITER":"writer",
+            "EG94_STATE_MIGRATION_READY":"false","EG94_HOSTED_INFERENCE_APPROVED":"false"}
     def test_separate_exact_head_qualification_without_activation(self):
         self.assertEqual(q.guard(self.env),(self.head,["product","reader","writer"]))
         for key,value in (("EG94_STATE_QUALIFICATION_APPROVED",""),("EG94_STATE_QUALIFICATION_HEAD","b"*40),
@@ -150,3 +151,74 @@ class ConcurrentQuotaTests(unittest.TestCase):
             with self.assertRaises(q.QuotaBlocked):
                 q.expect(q.request,"synthetic","PUT",q.STATE+q.LOCK,{403,404},q.payload(q.DISPOSABLE,q.BAD_SHA,b"fixture"))
             opener.return_value.open.assert_called_once()
+
+class ReadbackTests(unittest.TestCase):
+    def setUp(self):
+        import json
+        self.old={"schema":1,"revision":9,"lease":None,"tasks":[{"id":"EG94-lock-qualification","priority":1,"attempts":1,"state":"audit","dependencies":[]}]}
+        self.new=dict(self.old,revision=10,tasks=[dict(self.old["tasks"][0],state="ready",attempts=0)])
+        self.before=self.pair(self.old);self.after=self.pair(self.new)
+    def pair(self,state):
+        raw=q.state_bytes(state);return q.blob_sha(raw),raw
+    def obj(self,pair):
+        import base64
+        return 200,{"sha":pair[0],"encoding":"base64","content":base64.b64encode(pair[1]).decode()}
+    def test_known_git_blob_hash(self):
+        self.assertEqual(q.blob_sha(b""),"e69de29bb2d1d6434b8b29ae775ad8c2e48c5391")
+    def test_exact_previous_may_lag_then_expected(self):
+        from unittest.mock import Mock
+        api=Mock(side_effect=[self.obj(self.before),self.obj(self.before),self.obj(self.after)])
+        sleep=Mock()
+        self.assertEqual(q.read_back(api,"reader",self.before,self.after,sleep=sleep),self.after)
+        self.assertEqual(api.call_count,3)
+        self.assertTrue(all(c.args[1]=="GET" for c in api.call_args_list))
+        self.assertEqual([c.args for c in sleep.call_args_list],[(1,),(2,)])
+    def test_stale_budget_exhausted_no_writes(self):
+        from unittest.mock import Mock
+        api=Mock(return_value=self.obj(self.before));sleep=Mock()
+        with self.assertRaises(ValueError):q.read_back(api,"reader",self.before,self.after,sleep=sleep)
+        self.assertEqual(api.call_count,4);self.assertEqual(sleep.call_count,3)
+    def test_unexpected_state_and_corrupted_blob_fail_immediately(self):
+        from unittest.mock import Mock
+        wrong=self.pair(dict(self.new,revision=11))
+        malformed=self.obj(self.after);malformed[1]["sha"]=self.before[0]
+        for response in (self.obj(wrong),malformed,(403,None),(429,None)):
+            api=Mock(return_value=response);sleep=Mock()
+            with self.assertRaises(ValueError):q.read_back(api,"reader",self.before,self.after,sleep=sleep)
+            api.assert_called_once();sleep.assert_not_called()
+    def test_quota_abort_never_retried(self):
+        from unittest.mock import Mock
+        api=Mock(side_effect=q.QuotaBlocked("fixture"))
+        sleep=Mock()
+        with self.assertRaises(q.QuotaBlocked):q.read_back(api,"reader",self.before,self.after,sleep=sleep)
+        api.assert_called_once();sleep.assert_not_called()
+    def test_successful_write_requires_exact_response_blob_and_never_retries(self):
+        from unittest.mock import Mock
+        for response in ((200,{"content":{"sha":self.before[0]}}),(200,None)):
+            api=Mock(return_value=response)
+            with self.assertRaises(ValueError):q.write_once(api,"writer",self.before[0],self.new)
+            api.assert_called_once()
+        api=Mock(return_value=(200,{"content":{"sha":self.after[0]}}))
+        self.assertEqual(q.write_once(api,"writer",self.before[0],self.new),(200,self.after))
+        api.assert_called_once()
+    def test_cache_adapter_actual_code_over_disposable_store_fixture(self):
+        import base64,json
+        current=self.after
+        writes=[]
+        def api(token,method,url,body=None):
+            nonlocal current
+            if method=="GET":
+                self.assertIn(token,("reader","writer"))
+                self.assertEqual(url,q.read_url(q.STATE,q.NAMES[-1],q.DISPOSABLE))
+                return self.obj(current)
+            self.assertEqual((token,method,url),("writer","PUT",q.STATE+q.LOCK))
+            self.assertEqual((body["branch"],body["sha"]),(q.DISPOSABLE,current[0]))
+            raw=base64.b64decode(body["content"]);current=(q.blob_sha(raw),raw)
+            writes.append(json.loads(raw))
+            return 200,{"content":{"sha":current[0]}}
+        quota=lambda *_:{"limit":5000,"remaining":5000,"reset":1}
+        final=q.qualify_cache(api,"reader","writer",quota,"a"*40,self.after)
+        self.assertEqual(final,current)
+        self.assertEqual(len(writes),2)
+        self.assertIn("historicalReceiptCacheV1",writes[0])
+        self.assertEqual(writes[1],dict(self.new,revision=12))
