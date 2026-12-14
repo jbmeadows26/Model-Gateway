@@ -152,3 +152,60 @@ class TransportTargetTests(unittest.TestCase):
             a.suspend()
             with self.assertRaises(ValueError):a._execute("w","writer","GET",r.READ,None)
             quota.assert_not_called();opener.assert_not_called()
+
+class RehearsalBase64Tests(unittest.TestCase):
+    def setUp(self):
+        import base64
+        import json
+        import restricted_worker_rehearsal as r
+        import state_qualification as q
+        self.r=r;self.q=q
+        self.state={"schema":1,"revision":15,"lease":None,"tasks":[{"id":"EG94-lock-qualification",
+                    "state":"ready","priority":0,"attempts":1,"dependencies":[]}]}
+        self.raw=q.state_bytes(self.state)
+        self.blob=q.blob_sha(self.raw)
+        self.encoded=base64.b64encode(self.raw).decode("ascii")
+        self.obj={"encoding":"base64","sha":self.blob,"content":self.encoded}
+
+    def test_wrapped_and_unwrapped_responses_preserve_exact_bytes(self):
+        import base64
+        wrapped=base64.encodebytes(self.raw).decode("ascii")
+        for content in (self.encoded,wrapped,wrapped.replace("\n","\r\n")):
+            with self.subTest(content_type=type(content)),patch.object(self.r.RehearsalReader,"_execute",return_value=dict(self.obj,content=content)):
+                self.assertEqual(self.r.decode_object(dict(self.obj,content=content)),(self.blob,self.raw))
+                self.assertEqual(self.r.RehearsalStore("p","r","w").load(),(self.state,self.blob))
+
+    def test_malformed_base64_is_not_silently_normalized(self):
+        for content in (self.encoded[:4]+"!"+self.encoded[4:],self.encoded[:4]+" "+self.encoded[4:],
+                        self.encoded[:4]+"\t"+self.encoded[4:],self.encoded[:4]+"\r"+self.encoded[4:],
+                        self.encoded[:-1],self.encoded+"=",self.encoded[:4]+"\u00a0"+self.encoded[4:],
+                        None,123,"Zh=="):
+            with self.subTest(content=content),self.assertRaises(ValueError):
+                self.r.decode_object(dict(self.obj,content=content))
+
+    def test_corrupt_payload_and_invalid_metadata_are_rejected(self):
+        import base64
+        altered=base64.b64encode(self.raw+b" ").decode("ascii")
+        for obj in (dict(self.obj,content=altered),dict(self.obj,sha="0"*40),
+                    dict(self.obj,sha="not-a-sha"),dict(self.obj,encoding="utf-8"),
+                    dict(self.obj,sha=None),{},None):
+            with self.subTest(obj=obj),self.assertRaises(ValueError):
+                self.r.decode_object(obj)
+
+    def test_write_readback_accepts_wrapped_exact_bytes_and_rejects_corruption(self):
+        import base64
+        from unittest.mock import Mock
+        updated=dict(self.state,revision=16);raw=self.q.state_bytes(updated)
+        sha=self.q.blob_sha(raw)
+        expected={"encoding":"base64","sha":sha,"content":base64.encodebytes(raw).decode("ascii")}
+        prior=dict(self.obj,content=base64.encodebytes(self.raw).decode("ascii"))
+        store=self.r.RehearsalStore("p","r","w")
+        with patch.object(store,"_execute",side_effect=[{"content":{"sha":sha}},prior,expected]) as writer,patch.object(store.reader,"_execute",return_value=expected) as reader,patch("restricted_worker_rehearsal.time.sleep") as sleep:
+            store.save(self.state,self.blob,updated)
+            self.assertEqual([c.args[2] for c in writer.call_args_list],["PUT","GET","GET"])
+            reader.assert_called_once();sleep.assert_called_once_with(1)
+        corrupt=dict(expected,content=base64.b64encode(raw+b" ").decode("ascii"))
+        with patch.object(store,"_execute",side_effect=[{"content":{"sha":sha}},corrupt]) as writer,patch.object(store.reader,"_execute") as reader,patch("restricted_worker_rehearsal.time.sleep") as sleep:
+            with self.assertRaises(ValueError):store.save(self.state,self.blob,updated)
+            self.assertEqual([c.args[2] for c in writer.call_args_list],["PUT","GET"])
+            reader.assert_not_called();sleep.assert_not_called()

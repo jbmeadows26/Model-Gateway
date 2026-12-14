@@ -2,6 +2,7 @@
 No actual model execution, production flag changes, or original fixture writes.
 """
 import base64
+import binascii
 import copy
 import json
 import os
@@ -16,6 +17,24 @@ BRANCH="qualification/worker-rollback-20261214"
 PIN="e4247d1a4cd0ae3a4d8dcfe25dde4d50bc8ee35c"
 URL=b.STATE_BASE+q.LOCK
 READ=URL+"?ref="+quote(BRANCH,safe="")
+
+def decode_object(obj):
+    """Accept only GitHub line wrapping; authenticate exact decoded bytes."""
+    if (type(obj) is not dict or obj.get("encoding")!="base64"
+        or not isinstance(obj.get("sha"),str) or not ledger.SHA.fullmatch(obj["sha"])
+        or not isinstance(obj.get("content"),str)):
+        raise ValueError("invalid fixture object")
+    # GitHub Contents API wraps Base64 with LF (and potentially CRLF).
+    # Do not discard spaces, tabs, other characters or malformed padding.
+    encoded=obj["content"].replace("\r\n","\n").replace("\n","")
+    try:raw=base64.b64decode(encoded,validate=True)
+    except (binascii.Error,ValueError):
+        raise ValueError("malformed fixture Base64") from None
+    if base64.b64encode(raw).decode("ascii")!=encoded:
+        raise ValueError("noncanonical fixture Base64")
+    if q.blob_sha(raw)!=obj["sha"]:
+        raise ValueError("fixture digest mismatch")
+    return obj["sha"],raw
 
 class RehearsalReader(b.SeparatedStateStore):
     def _authorize_transport(self,token,role,method,url,body):
@@ -42,10 +61,8 @@ class RehearsalStore(b.SeparatedStateStore):
     def load(self):
         if self.closed:raise ValueError("worker suspended")
         result=self.reader._execute(self.reader._state_token,"reader","GET",READ,None)
-        raw=base64.b64decode(result["content"],validate=True)
-        if result["encoding"]!="base64" or q.blob_sha(raw)!=result["sha"]:
-            raise ValueError("fixture digest mismatch")
-        state=json.loads(raw);ledger.validate(state);return state,result["sha"]
+        sha,raw=decode_object(result)
+        state=json.loads(raw);ledger.validate(state);return state,sha
     def save(self,previous,sha,updated):
         if self.closed:raise ValueError("worker suspended")
         ledger.validate(previous);raw=q.state_bytes(updated)
@@ -56,10 +73,10 @@ class RehearsalStore(b.SeparatedStateStore):
         for store,role,token in ((self,"writer",self._state_token),(self.reader,"reader",self.reader._state_token)):
             for attempt in range(4):
                 observed=store._execute(token,role,"GET",READ,None)
-                data=base64.b64decode(observed["content"],validate=True)
-                if observed["encoding"]!="base64" or q.blob_sha(data)!=observed["sha"]:raise ValueError("invalid fixture response")
-                if (observed["sha"],data)==(expect,raw):break
-                if observed["sha"]!=sha:raise ValueError("unexpected fixture state; audit")
+                actual_sha,data=decode_object(observed)
+                if (actual_sha,data)==(expect,raw):break
+                if actual_sha!=sha or json.loads(data)!=previous:
+                    raise ValueError("unexpected fixture state; audit")
                 if attempt==3:raise ValueError("fixture read-back incomplete; audit")
                 time.sleep(attempt+1)
     def suspend(self):self.closed=True
