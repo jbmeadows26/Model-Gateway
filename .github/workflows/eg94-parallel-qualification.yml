@@ -3,6 +3,12 @@ on:
   push:
     branches: [engineering/control-plane]
     paths: ['.github/workflows/eg94-parallel-qualification.yml', '.engineering/control-plane/cpu-model-preflight.mjs']
+  workflow_dispatch:
+    inputs:
+      qualification_head:
+        description: 'Exact authorized Stage4 candidate head; isolated qualification only'
+        required: true
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -690,5 +696,373 @@ jobs:
         with:
           name: controlled-typed-integration-evidence-v2
           path: /tmp/eg94-typed-integration/integration.json
+          if-no-files-found: error
+          retention-days: 7
+  stage4-dispatch:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-stage4]')) || (github.event_name == 'workflow_dispatch' && inputs.qualification_head == github.sha))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify accepted baseline and test assignment boundary
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git hash-object .engineering/control-plane/typed-contract-verifier.mjs)" = 606a5868b30063de00e4a71dd0cc41f9e5805584
+          cd .engineering/control-plane
+          python3 -m unittest -v test_stage4_assignment
+          python3 - <<'PY'
+          import json
+          from test_stage4_assignment import Stage4Tests,initial
+          t=Stage4Tests();t.setUp()
+          before=initial();reserved=t.reserve(before);settled=t.settle(reserved)
+          assert t.reserve(settled) is None and t.settle(settled) is None
+          print("STAGE4 DISPOSABLE CAS PROPOSAL:",json.dumps({"before":before,"reserved":reserved,"settled":settled},sort_keys=True))
+          PY
+      - name: Issue five trusted fresh role assignments
+        id: plan
+        run: python3 .engineering/control-plane/stage4_role_flow.py dispatch
+  stage4-release:
+    needs: [stage4-dispatch]
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-stage4]')) || (github.event_name == 'workflow_dispatch' && inputs.qualification_head == github.sha))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
+    env:
+      STAGE4_PLAN: ${{ needs.stage4-dispatch.outputs.plan }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 79d1ef2963fbdf94f53625428e6817840dda19de
+          path: role-source
+          persist-credentials: false
+      - name: Run assigned role checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git hash-object .engineering/control-plane/typed-contract-verifier.mjs)" = 606a5868b30063de00e4a71dd0cc41f9e5805584
+          mkdir role-output
+          test "$(git -C role-source rev-parse HEAD)" = 79d1ef2963fbdf94f53625428e6817840dda19de
+          python3 - <<'PY'
+          import os,sys,json
+          from pathlib import Path
+          # Isolate stdlib queue from the control-plane queue.py module.
+          import concurrent.futures
+          sys.path.insert(0,'.engineering/control-plane')
+          from github_supervisor import API,TRACKS,collect,candidates
+          api=API(os.environ["GH_TOKEN"])
+          rows=[collect(api,t) for t in TRACKS if t[1] in (62,71)]
+          assert len(rows)==2
+          findings=[{"pr":x["pr"],"run":r["id"],"head":x["head"]} for x,r in candidates(rows)]
+          summary={"role":"release","checkoutHead":"79d1ef2963fbdf94f53625428e6817840dda19de",
+                   "authorization":"BLOCKED","parityCredit":0,"freshReconciliation":True,
+                   "releaseApproved":False,"exceptionPublication":False,"tracks":rows,
+                   "triage":findings,"missingRuns":[x["pr"] for x in rows if not x["runs"]]}
+          Path("role-output/candidate.bin").write_text(json.dumps(rows,sort_keys=True))
+          Path("role-output/result.json").write_text(json.dumps(summary,sort_keys=True))
+          print("STAGE4 RELEASE:",json.dumps(summary,sort_keys=True))
+          PY
+          install -d "$RUNNER_TEMP/stage4-release-tests"
+          cp .engineering/control-plane/{github_supervisor,test_github_supervisor}.py "$RUNNER_TEMP/stage4-release-tests/"
+          (cd "$RUNNER_TEMP/stage4-release-tests" && python3 -m unittest -v test_github_supervisor)
+      - name: Issue execution-bound role evidence
+        id: issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/stage4_role_flow.py produce release
+      - name: Upload immutable role receipt
+        id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.issue.outputs.artifact_name }}
+          path: role-receipt/
+          if-no-files-found: error
+          retention-days: 7
+  stage4-device:
+    needs: [stage4-dispatch]
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-stage4]')) || (github.event_name == 'workflow_dispatch' && inputs.qualification_head == github.sha))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+      options: --ipc=host
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
+    env:
+      STAGE4_PLAN: ${{ needs.stage4-dispatch.outputs.plan }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 22a3d4846930e91f44676d60874c91687721de68
+          path: role-source
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Run assigned role checks
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git hash-object .engineering/control-plane/typed-contract-verifier.mjs)" = 606a5868b30063de00e4a71dd0cc41f9e5805584
+          mkdir role-output
+          test "$(git -C role-source rev-parse HEAD)" = 22a3d4846930e91f44676d60874c91687721de68
+          (
+            cd role-source
+            npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+            node --test tests/device-adaptive-admission.test.mjs tests/device-resource-profiles.test.mjs tests/device-resource-lifecycle.test.mjs tests/device-resource-install.test.mjs tests/device-pdf-resource.test.mjs
+            for engine in chromium webkit firefox; do
+              export LOCAL_QA_ENGINE="$engine" HOME=/root
+              node tests/device-resource-lease.browser.mjs
+              node tests/device-resource-install.browser.mjs
+              node tests/device-resource-worker.browser.mjs
+            done
+          ) 2>&1 | tee role-output/candidate.bin
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          r=Path("role-output")
+          r.joinpath("result.json").write_text(json.dumps({"role":"device","checkoutHead":"22a3d4846930e91f44676d60874c91687721de68","authorization":"BLOCKED","parityCredit":0,"nativeRoleChecksCompleted":True,"engines":["chromium","webkit","firefox"],"physicalDevice":False}))
+          PY
+      - name: Issue execution-bound role evidence
+        id: issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/stage4_role_flow.py produce device
+      - name: Upload immutable role receipt
+        id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.issue.outputs.artifact_name }}
+          path: role-receipt/
+          if-no-files-found: error
+          retention-days: 7
+  stage4-multimodal:
+    needs: [stage4-dispatch]
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-stage4]')) || (github.event_name == 'workflow_dispatch' && inputs.qualification_head == github.sha))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+      options: --ipc=host
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
+    env:
+      STAGE4_PLAN: ${{ needs.stage4-dispatch.outputs.plan }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ab66b685268f0fc119c12b7f232d2a1832e032c6
+          path: role-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: c410e593e9e4257d90613b3733286e70fe9b72f3
+          path: qualified-model-source
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Run assigned role checks
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git hash-object .engineering/control-plane/typed-contract-verifier.mjs)" = 606a5868b30063de00e4a71dd0cc41f9e5805584
+          mkdir role-output
+          test "$(git -C role-source rev-parse HEAD)" = ab66b685268f0fc119c12b7f232d2a1832e032c6
+          test "$(git -C qualified-model-source rev-parse HEAD)" = c410e593e9e4257d90613b3733286e70fe9b72f3
+          (
+            cd role-source
+            npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright@1.64.0
+            node --check tests/extended-multimodal/human-speech-decode.mjs
+            python3 tests/extended-multimodal/human-speech-fixtures.py
+            node --test tests/extended-multimodal/metrics.test.mjs
+            cd ../qualified-model-source
+            GATEWAY_LOCAL_CANDIDATE=smollm2 node scripts/build-local-lab.mjs
+            mv .local-lab-build ../role-source/acceptance-smollm2
+            cd ../role-source
+            node scripts/build-moonshine-base-transcription-candidate.mjs
+            for engine in chromium webkit firefox; do
+              HOME=/root LOCAL_QA_ENGINE="$engine" GATEWAY_TEST_SHA=ab66b685268f0fc119c12b7f232d2a1832e032c6 node tests/extended-multimodal/human-speech.browser.mjs
+            done
+          )
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          engines=("chromium","webkit","firefox")
+          records={e:json.loads(Path("role-source/human-speech-accuracy-evidence",e+".json").read_text()) for e in engines}
+          for e,r in records.items():
+              assert r["passed"] is True and r["offline"] is True and r["invalidAudioRejected"] is True and r["outbound"]==[]
+              assert len(r["cases"])==4 and all(c["wer"]<=.2 and c["cer"]<=.15 for c in r["cases"])
+          Path("role-output/candidate.bin").write_text(json.dumps(records,sort_keys=True))
+          Path("role-output/result.json").write_text(json.dumps({"role":"multimodal","checkoutHead":"ab66b685268f0fc119c12b7f232d2a1832e032c6","authorization":"BLOCKED","parityCredit":0,"nativeRoleChecksCompleted":True,"engines":list(engines),"cases":12}))
+          PY
+      - name: Issue execution-bound role evidence
+        id: issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/stage4_role_flow.py produce multimodal
+      - name: Upload immutable role receipt
+        id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.issue.outputs.artifact_name }}
+          path: role-receipt/
+          if-no-files-found: error
+          retention-days: 7
+  stage4-multi-model:
+    needs: [stage4-dispatch]
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-stage4]')) || (github.event_name == 'workflow_dispatch' && inputs.qualification_head == github.sha))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
+    env:
+      STAGE4_PLAN: ${{ needs.stage4-dispatch.outputs.plan }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Run assigned role checks
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git hash-object .engineering/control-plane/typed-contract-verifier.mjs)" = 606a5868b30063de00e4a71dd0cc41f9e5805584
+          mkdir role-output
+          mkdir -p /tmp/eg94-stage4-cpu/work /tmp/eg94-stage4-cpu/models/coder
+          cp .engineering/control-plane/cpu-tools/package*.json /tmp/eg94-stage4-cpu/work/
+          cp .engineering/control-plane/{stage4_fresh_coder.mjs,cpu-output-adapter.mjs,typed-contract-verifier.mjs,cpu-coder-manifest.json} /tmp/eg94-stage4-cpu/work/
+          node .engineering/control-plane/stage-cpu-coder.mjs .engineering/control-plane/cpu-coder-manifest.json /tmp/eg94-stage4-cpu/models/coder
+          IMAGE=mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+          docker pull "$IMAGE"
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v /tmp/eg94-stage4-cpu/work:/work -w /work "$IMAGE" sh -ec 'sha256sum package-lock.json > /tmp/lock.sha; npm ci --ignore-scripts --no-audit --no-fund; sha256sum -c /tmp/lock.sha'
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" --memory 6g --cpus 2 --pids-limit 256 --tmpfs /tmp:rw,nosuid,nodev,size=512m -e HOME=/tmp -e GITHUB_SHA="$GITHUB_SHA" -v /tmp/eg94-stage4-cpu/work:/work:ro -v /tmp/eg94-stage4-cpu/models:/models:ro -v /tmp/eg94-stage4-cpu/work/cpu-coder-manifest.json:/model-manifest.json:ro -v "$PWD/role-output:/result:rw" -w /work "$IMAGE" node stage4_fresh_coder.mjs
+      - name: Issue execution-bound role evidence
+        id: issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/stage4_role_flow.py produce multi-model
+      - name: Upload immutable role receipt
+        id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.issue.outputs.artifact_name }}
+          path: role-receipt/
+          if-no-files-found: error
+          retention-days: 7
+  stage4-qa:
+    needs: [stage4-dispatch]
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-stage4]')) || (github.event_name == 'workflow_dispatch' && inputs.qualification_head == github.sha))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
+    env:
+      STAGE4_PLAN: ${{ needs.stage4-dispatch.outputs.plan }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Run assigned role checks
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git hash-object .engineering/control-plane/typed-contract-verifier.mjs)" = 606a5868b30063de00e4a71dd0cc41f9e5805584
+          mkdir role-output
+          (
+            cd .engineering/control-plane
+            python3 -m unittest -v test_stage4_assignment test_state_boundary test_state_qualification test_ci_event_router test_ci_action_worker test_evidence
+          ) 2>&1 | tee role-output/candidate.bin
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          Path("role-output/result.json").write_text(json.dumps({"role":"qa","checkoutHead":os.environ["GITHUB_SHA"],"authorization":"BLOCKED","parityCredit":0,"nativeRoleChecksCompleted":True,"independentAcceptance":False,"liveCredentialIsolation":False}))
+          PY
+      - name: Issue execution-bound role evidence
+        id: issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/stage4_role_flow.py produce qa
+      - name: Upload immutable role receipt
+        id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.issue.outputs.artifact_name }}
+          path: role-receipt/
+          if-no-files-found: error
+          retention-days: 7
+  stage4-authenticate:
+    needs: [stage4-dispatch, stage4-release, stage4-device, stage4-multimodal, stage4-multi-model, stage4-qa]
+    if: always() && needs.stage4-dispatch.result == 'success' && (github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-stage4]')) || (github.event_name == 'workflow_dispatch' && inputs.qualification_head == github.sha)))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [release, device, multimodal, multi-model, qa]
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Authenticate immutable role artifact from separate trusted runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGE4_PLAN: ${{ needs.stage4-dispatch.outputs.plan }}
+          STAGE4_NEEDS: ${{ toJSON(needs) }}
+          STAGE4_ROLE: ${{ matrix.role }}
+        run: python3 .engineering/control-plane/stage4_role_flow.py consume "$STAGE4_ROLE"
+      - name: Upload authenticated role evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: stage4-consumer-${{ matrix.role }}
+          path: role-consumer.json
           if-no-files-found: error
           retention-days: 7
