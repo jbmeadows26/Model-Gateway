@@ -83,13 +83,19 @@ def api(path):
             return json.loads(raw)
         except HTTPError as exc:
             delay=rate_limit_delay(exc.code,exc.headers,int(time.time()))
+            primary=primary_rate_exhausted(exc.code,exc.headers)
             kind="jobs" if "/jobs?" in path else ("artifacts" if "artifacts" in path else "run")
+            reset=exc.headers.get("X-RateLimit-Reset","") if exc.headers else ""
             print("STAGE4 API DENIAL:",json.dumps({"endpoint":kind,"status":exc.code,
-                "rateLimitSignaled":delay is not None,"boundedRetry":attempt==0 and delay is not None}),flush=True)
+                "primaryRateExhausted":primary,"reset":int(reset) if primary and reset.isdecimal() else None,
+                "rateLimitSignaled":primary or delay is not None,"boundedRetry":attempt==0 and delay is not None}),flush=True)
             if attempt or delay is None:
                 raise
             time.sleep(delay)
     raise AssertionError("unreachable")
+
+def primary_rate_exhausted(code,headers):
+    return code in (403,429) and headers is not None and headers.get("X-RateLimit-Remaining")=="0"
 
 def rate_limit_delay(code,headers,now):
     if code not in (403,429) or headers is None:
@@ -102,6 +108,38 @@ def rate_limit_delay(code,headers,now):
     else:
         return None
     return max(1,delay) if 0<=delay<=20 else None
+
+def quota_gate(wait=False,*,clock=time.time,sleep=time.sleep,read=None):
+    # Authenticated rate-limit endpoint does not spend the primary REST quota.
+    # No other credentials, anonymous fallback, polling loop or quota bypass.
+    if read is None:
+        def read():
+            req=Request("https://api.github.com/rate_limit",headers={
+                "Authorization":"Bearer "+os.environ["GH_TOKEN"],"Accept":"application/vnd.github+json",
+                "X-GitHub-Api-Version":"2022-11-28"},method="GET")
+            with build_opener(NoRedirect()).open(req,timeout=20) as response:
+                raw=response.read(65537)
+            s.require(len(raw)<=65536)
+            return json.loads(raw)["resources"]["core"]
+    def checked():
+        core=read()
+        s.require(type(core) is dict and all(type(core.get(k)) is int for k in ("limit","remaining","reset"))
+                  and 0<=core["remaining"]<=core["limit"] and core["reset"]>0)
+        print("STAGE4 CORE QUOTA:",json.dumps({k:core[k] for k in ("limit","remaining","reset")}),flush=True)
+        return core
+    core=checked()
+    # Reserve a conservative headroom for the bounded producer and consumer
+    # reads. This is an admission check, not an exclusive quota reservation.
+    if core["remaining"]>=256:
+        return
+    delay=core["reset"]-int(clock())+2
+    if wait and 0<delay<=2100:
+        print("STAGE4 QUOTA DEFER:",json.dumps({"seconds":delay,"singleWait":True}),flush=True)
+        sleep(delay)
+        core=checked()
+        if core["remaining"]>=256:
+            return
+    raise RuntimeError("STAGE4 primary API budget insufficient; defer without executing role checks")
 
 def metadata(run):
     return api("runs/"+str(run)),api("runs/"+str(run)+"/jobs?filter=latest&per_page=100")
@@ -201,6 +239,9 @@ def consume(role):
 if __name__=="__main__":
     mode=sys.argv[1]
     if mode=="dispatch" and len(sys.argv)==2:dispatch()
+    elif mode=="quota" and sys.argv[2:] in ([],["wait"]):
+        scope()
+        quota_gate(wait=sys.argv[2:]==["wait"])
     elif mode in ("produce","consume") and len(sys.argv)==3 and sys.argv[2] in SOURCES:
         {"produce":produce,"consume":consume}[mode](sys.argv[2])
     else:raise SystemExit("invalid qualification mode")

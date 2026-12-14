@@ -16,6 +16,31 @@ class FakeAPI:
             row={"id":len(self.comments)+1,"user":{"login":"github-actions[bot]"},"body":body};self.comments.append(row);return row
         raise AssertionError(path)
 class Tests(unittest.TestCase):
+    def test_primary_quota_denial_stops_further_supervisor_requests(self):
+        from github_supervisor import API
+        from urllib.error import HTTPError
+        from unittest.mock import patch
+        from email.message import Message
+        headers=Message();headers["X-RateLimit-Remaining"]="0";headers["X-RateLimit-Reset"]="1797232893"
+        api=API("synthetic-token")
+        with patch("github_supervisor.build_opener") as opener:
+            opener.return_value.open.side_effect=HTTPError("https://api.github.com",403,"Forbidden",headers,None)
+            with self.assertRaises(HTTPError):api.call("GET","/actions/runs/123/attempts/1")
+            with self.assertRaises(RuntimeError):api.call("GET","/actions/runs/124/attempts/1")
+            with self.assertRaises(RuntimeError):api.call("POST","/issues/96/comments",body="fixture")
+            self.assertEqual(opener.return_value.open.call_count,1)
+    def test_nonquota_denial_does_not_become_rate_limit(self):
+        from github_supervisor import API
+        from urllib.error import HTTPError
+        from unittest.mock import patch
+        from email.message import Message
+        headers=Message();headers["X-RateLimit-Remaining"]="200"
+        api=API("synthetic-token")
+        with patch("github_supervisor.build_opener") as opener:
+            opener.return_value.open.side_effect=HTTPError("https://api.github.com",403,"Forbidden",headers,None)
+            for _ in range(2):
+                with self.assertRaises(HTTPError):api.call("GET","/actions/runs/123/attempts/1")
+            self.assertEqual(opener.return_value.open.call_count,2)
     def test_exact_head_and_deduplication(self):
         a=FakeAPI();t=collect(a,a.track)
         self.assertEqual(t["runs"][0]["failed_jobs"],[321])

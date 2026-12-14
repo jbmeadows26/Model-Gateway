@@ -705,7 +705,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   stage4-dispatch:
-    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true' && ((github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-stage4]') || contains(github.event.head_commit.message, '[eg94-stage4-resume]'))) || (github.event_name == 'workflow_dispatch' && inputs.qualification_head == github.sha))
+    needs: [p0-api-recovery]
+    if: always() && !cancelled() && ((needs.p0-api-recovery.result == 'success' && contains(github.event.head_commit.message, '[eg94-p0-rate-recovery]')) || (needs.p0-api-recovery.result == 'skipped' && !contains(github.event.head_commit.message, '[eg94-p0-rate-recovery]'))) && (github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true' && ((github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-stage4]') || contains(github.event.head_commit.message, '[eg94-stage4-resume]') || contains(github.event.head_commit.message, '[eg94-p0-rate-recovery]'))) || (github.event_name == 'workflow_dispatch' && inputs.qualification_head == github.sha)))
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:
@@ -717,6 +718,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Admit only when shared GitHub REST budget has headroom
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/stage4_role_flow.py quota
       - name: Verify accepted baseline and test assignment boundary
         run: |
           set -euo pipefail
@@ -735,9 +740,12 @@ jobs:
       - name: Select bounded role scope without repeating completed inference
         id: scope
         env:
+          P0_RECOVERY: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-p0-rate-recovery]') }}
           RESUME: ${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-stage4-resume]')) || (github.event_name == 'workflow_dispatch' && inputs.qualification_scope == 'failed-three') }}
         run: |
-          if [ "$RESUME" = true ]; then
+          if [ "$P0_RECOVERY" = true ]; then
+            echo 'roles=["qa"]' >> "$GITHUB_OUTPUT"
+          elif [ "$RESUME" = true ]; then
             echo 'roles=["device","multimodal","qa"]' >> "$GITHUB_OUTPUT"
           else
             echo 'roles=["release","device","multimodal","multi-model","qa"]' >> "$GITHUB_OUTPUT"
@@ -1033,7 +1041,7 @@ jobs:
           retention-days: 7
   stage4-qa:
     needs: [stage4-dispatch]
-    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true' && ((github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-stage4]') || contains(github.event.head_commit.message, '[eg94-stage4-resume]'))) || (github.event_name == 'workflow_dispatch' && inputs.qualification_head == github.sha))
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true' && ((github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-stage4]') || contains(github.event.head_commit.message, '[eg94-stage4-resume]') || contains(github.event.head_commit.message, '[eg94-p0-rate-recovery]'))) || (github.event_name == 'workflow_dispatch' && inputs.qualification_head == github.sha))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -1079,7 +1087,7 @@ jobs:
           retention-days: 7
   stage4-authenticate:
     needs: [stage4-dispatch, stage4-release, stage4-device, stage4-multimodal, stage4-multi-model, stage4-qa]
-    if: always() && needs.stage4-dispatch.result == 'success' && (github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true' && ((github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-stage4]') || contains(github.event.head_commit.message, '[eg94-stage4-resume]'))) || (github.event_name == 'workflow_dispatch' && inputs.qualification_head == github.sha)))
+    if: always() && needs.stage4-dispatch.result == 'success' && (github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true' && ((github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-stage4]') || contains(github.event.head_commit.message, '[eg94-stage4-resume]') || contains(github.event.head_commit.message, '[eg94-p0-rate-recovery]'))) || (github.event_name == 'workflow_dispatch' && inputs.qualification_head == github.sha)))
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     strategy:
@@ -1283,4 +1291,67 @@ jobs:
           print("P0 API DIAGNOSTIC SUMMARY:",json.dumps({"mode":mode,"passed":sum(results),"total":len(results),
                 "stateWrites":0,"modelCalls":0,"authorization":"BLOCKED"}))
           raise SystemExit(0 if all(results) else 1)
+          PY
+  p0-api-recovery:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && github.run_attempt == 1 && github.event.forced == false && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true' && contains(github.event.head_commit.message, '[eg94-p0-rate-recovery]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify quota admission policy and existing regressions
+        run: |
+          (cd .engineering/control-plane && python3 -m unittest -v test_stage4_assignment)
+          install -d "$RUNNER_TEMP/p0-supervisor"
+          cp .engineering/control-plane/{github_supervisor,test_github_supervisor}.py "$RUNNER_TEMP/p0-supervisor/"
+          (cd "$RUNNER_TEMP/p0-supervisor" && python3 -m unittest -v test_github_supervisor)
+      - name: Defer until confirmed rate reset without polling or new credentials
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/stage4_role_flow.py quota wait
+      - name: Verify historical functional execution and legacy state via authenticated clients
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd .engineering/control-plane
+          python3 - <<'PY'
+          import json,os
+          from stage4_role_flow import metadata
+          from ledger import GitHubStore
+          run,jobs=metadata(49229924759)
+          assert run["id"]==49229924759 and run["head_sha"]=="dcdf5d273116099846d992e506c92879125da28c"
+          assert run["repository"]["full_name"]==run["head_repository"]["full_name"]=="jbmeadows26/Model-Gateway"
+          assert run["status"]=="completed" and run["run_attempt"]==1
+          assert jobs["total_count"]==len(jobs["jobs"])<=100
+          for role,jid in (("device",151451287124),("multimodal",151451287057),("qa",151451287112)):
+              hits=[j for j in jobs["jobs"] if j["id"]==jid and j["name"]=="stage4-"+role]
+              assert len(hits)==1
+              j=hits[0]
+              assert j["run_id"]==run["id"] and j["head_sha"]==run["head_sha"] and j["run_attempt"]==1
+              assert j["status"]=="completed" and j["conclusion"]=="failure"
+              for name,result in (("Run assigned role checks","success"),("Issue execution-bound role evidence","failure"),("Upload immutable role receipt","skipped")):
+                  assert [x["conclusion"] for x in j["steps"] if x["name"]==name]==[result]
+          state,blob=GitHubStore(os.environ["GH_TOKEN"]).load()
+          print("P0 METADATA AND LEDGER PASS:",json.dumps({"originalRun":run["id"],"functionalChecksVerified":3,
+              "originalReceiptsRecovered":0,"ledgerRevision":state["revision"],"stateWrites":0,"authorization":"BLOCKED"}))
+          PY
+      - name: Verify existing exception intake using original read-only client
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/p0-supervisor"
+          python3 - <<'PY'
+          import json,os
+          from github_supervisor import API,repository_receipt
+          api=API(os.environ["GH_TOKEN"])
+          r=api.call("GET","/actions/runs/48519518914/attempts/1")
+          e=repository_receipt(api,r)
+          assert e["id"]==48519518914 and e["head"]=="6ae3c26476d8ca9d9c7e11631198ca000b3f73c5"
+          assert e["failed_jobs"]==[149058449533] and e["issue"]==96
+          print("P0 INTAKE PASS:",json.dumps({"run":e["id"],"issue":e["issue"],"writes":0,"authorization":"BLOCKED"}))
           PY

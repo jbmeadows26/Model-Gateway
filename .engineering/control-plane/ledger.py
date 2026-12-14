@@ -169,6 +169,10 @@ class GitHubStore:
         except HTTPError as exc:
             if exc.code in (409,422):
                 raise Conflict("ledger write rejected; reload before retry") from None
+            if method=="GET" and exc.code in (403,429) and exc.headers and exc.headers.get("X-RateLimit-Remaining")=="0":
+                reset=exc.headers.get("X-RateLimit-Reset","")
+                print("LEDGER CORE QUOTA EXHAUSTED:",json.dumps({"status":exc.code,
+                    "reset":int(reset) if reset.isdecimal() else None,"stateWrites":0}),flush=True)
             raise RuntimeError("GitHub HTTP "+str(exc.code)) from None
     def load(self):
         r = self.request("GET",URL+"?ref=engineering%2Fcontrol-plane-state")

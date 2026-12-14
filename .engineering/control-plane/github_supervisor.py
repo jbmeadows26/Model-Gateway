@@ -3,6 +3,8 @@ import concurrent.futures as cf
 import json
 import os
 import re
+import threading
+from urllib.error import HTTPError
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.parse import urlencode
 from datetime import datetime, timedelta, timezone
@@ -42,18 +44,31 @@ class API:
     def __init__(self,token):
         if not token: raise ValueError("missing scoped GitHub token")
         self.token=token
+        self._quota_exhausted=threading.Event()
     def call(self,method,path,query=None,body=None):
         if method=="GET":
             allowed=(re.fullmatch(r"/pulls/[0-9]+",path) or path=="/actions/runs" or re.fullmatch(r"/actions/runs/[0-9]+/attempts/[0-9]+(?:/jobs)?",path) or path==INBOX)
             if not allowed or body is not None: raise ValueError("read scope denied")
         elif method!="POST" or path!=INBOX or query is not None or not isinstance(body,str) or len(body)>3000:
             raise ValueError("write scope denied")
+        if self._quota_exhausted.is_set():
+            raise RuntimeError("GitHub primary REST quota exhausted; defer remaining reads")
         q=("?"+urlencode(query)) if query else ""
         req=Request(BASE+path+q,method=method,headers={"Authorization":"Bearer "+self.token,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json"},data=None if body is None else json.dumps({"body":body}).encode())
-        with build_opener(NoRedirect()).open(req,timeout=30) as r:
-            raw=r.read(8_000_001)
-            if len(raw)>8_000_000: raise ValueError("oversize GitHub result")
-            return json.loads(raw)
+        try:
+            with build_opener(NoRedirect()).open(req,timeout=30) as r:
+                if r.headers.get("X-RateLimit-Remaining")=="0":
+                    self._quota_exhausted.set()
+                raw=r.read(8_000_001)
+                if len(raw)>8_000_000: raise ValueError("oversize GitHub result")
+                return json.loads(raw)
+        except HTTPError as exc:
+            if exc.code in (403,429) and exc.headers and exc.headers.get("X-RateLimit-Remaining")=="0":
+                self._quota_exhausted.set()
+                reset=exc.headers.get("X-RateLimit-Reset","")
+                print("SUPERVISOR CORE QUOTA EXHAUSTED:",json.dumps({"status":exc.code,
+                    "reset":int(reset) if reset.isdecimal() else None,"furtherRequests":False}),flush=True)
+            raise
 def validated_jobs(api,run_id,attempt,sha,*,allow_empty_cancelled=False):
     result=api.call("GET",f"/actions/runs/{run_id}/attempts/{attempt}/jobs",{"per_page":100})
     jobs=result.get("jobs",[])

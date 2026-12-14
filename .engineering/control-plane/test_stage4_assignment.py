@@ -175,5 +175,25 @@ class Stage4ReadApiTests(unittest.TestCase):
         self.assertIsNone(rate_limit_delay(403,{"X-RateLimit-Remaining":"1","X-RateLimit-Reset":"103"},100))
         self.assertIsNone(rate_limit_delay(401,{"Retry-After":"1"},100))
         self.assertIsNone(rate_limit_delay(403,{"Retry-After":"invalid"},100))
+        from stage4_role_flow import primary_rate_exhausted
+        self.assertTrue(primary_rate_exhausted(403,{"X-RateLimit-Remaining":"0","X-RateLimit-Reset":"1900"}))
+        self.assertFalse(primary_rate_exhausted(403,{}))
+    def test_quota_gate_defers_once_without_repeated_reads(self):
+        from stage4_role_flow import quota_gate
+        from unittest.mock import Mock
+        low={"limit":5000,"remaining":0,"reset":1600}
+        high={"limit":5000,"remaining":4999,"reset":5200}
+        read=Mock(side_effect=[low,high]);sleep=Mock()
+        quota_gate(True,clock=lambda:100,sleep=sleep,read=read)
+        sleep.assert_called_once_with(1502);self.assertEqual(read.call_count,2)
+        read=Mock(return_value=low);sleep=Mock()
+        with self.assertRaises(RuntimeError):quota_gate(False,clock=lambda:100,sleep=sleep,read=read)
+        sleep.assert_not_called();read.assert_called_once()
+        read=Mock(return_value=low);sleep=Mock()
+        with self.assertRaises(RuntimeError):quota_gate(True,clock=lambda:100,sleep=sleep,read=read)
+        sleep.assert_called_once();self.assertEqual(read.call_count,2)
+        read=Mock(return_value={"limit":5000,"remaining":0,"reset":5000});sleep=Mock()
+        with self.assertRaises(RuntimeError):quota_gate(True,clock=lambda:100,sleep=sleep,read=read)
+        sleep.assert_not_called();read.assert_called_once()
 
 if __name__=="__main__":unittest.main()
