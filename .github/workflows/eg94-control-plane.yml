@@ -299,73 +299,82 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Verify repository-wide exception intake adopted from passing supervisor
+      - name: Verify exact historical receipt, launch coverage and bounded live intake without writes
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          install -d "$RUNNER_TEMP/eg94-intake"
-          cp .engineering/control-plane/github_supervisor.py "$RUNNER_TEMP/eg94-intake/"
-          cd "$RUNNER_TEMP/eg94-intake"
+          set -euo pipefail
+          install -d "$RUNNER_TEMP/eg94-bounded-evidence"
+          cp .engineering/control-plane/github_supervisor.py "$RUNNER_TEMP/eg94-bounded-evidence/"
+          cd "$RUNNER_TEMP/eg94-bounded-evidence"
           python3 - <<'PY'
           import json,os
-          from github_supervisor import API,repository_receipt,existing
-          api=API(os.environ["GH_TOKEN"])
-          r=api.call("GET","/actions/runs/48519518914/attempts/1")
-          e=repository_receipt(api,r)
-          assert e["id"]==48519518914 and e["head"]=="6ae3c26476d8ca9d9c7e11631198ca000b3f73c5"
-          assert e["failed_jobs"]==[149058449533] and e["issue"]==96
-          print("EG94 INTEGRATED REPOSITORY RECEIPT:",json.dumps(e,sort_keys=True))
-          PY
-      - name: Verify live launch-candidate monitoring coverage without writes
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          install -d "$RUNNER_TEMP/eg94-launch-coverage"
-          cp .engineering/control-plane/github_supervisor.py "$RUNNER_TEMP/eg94-launch-coverage/"
-          cd "$RUNNER_TEMP/eg94-launch-coverage"
-          python3 - <<'PY'
-          import json,os
-          from github_supervisor import API,TRACKS,collect,verify_completed_event,REPO
-          api=API(os.environ["GH_TOKEN"])
-          track=next(t for t in TRACKS if t[1]==62)
-          evidence=collect(api,track)
-          assert evidence["state"]=="open" and evidence["runs"]
-          assert all(r["event_trigger"] for r in evidence["runs"]), "Launch workflow outside event allowlist"
-          terminal=[r for r in evidence["runs"] if r["status"]=="completed"]
-          assert terminal, "No live terminal launch evidence"
-          for r in terminal:
-              actual=api.call("GET",f"/actions/runs/{r['id']}/attempts/{r['attempt']}")
-              result=verify_completed_event(api,{"action":"completed","repository":{"full_name":REPO},"workflow_run":actual})
-              assert result["head"]==evidence["head"] and result["pr"]==62 and result["jobs"]==r["jobs"] and result["passed"]==r["passed"]
-          print("LIVE LAUNCH MONITORING REPLAY:",json.dumps({"head":evidence["head"],"workflows":len(evidence["runs"]),"terminalReplayed":len(terminal),"sourceWrites":False,"acceptancePromoted":False},sort_keys=True))
-          PY
-      - name: Verify live repository failure intake without publishing
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          install -d "$RUNNER_TEMP/eg94-intake-window"
-          cp .engineering/control-plane/github_supervisor.py "$RUNNER_TEMP/eg94-intake-window/"
-          cd "$RUNNER_TEMP/eg94-intake-window"
-          python3 - <<'PY'
-          import os,json
-          from datetime import datetime,timedelta,timezone
-          from github_supervisor import API,repository_intake,historical_reconciliation_start
+          from github_supervisor import API,TRACKS,collect,verify_completed_event,REPO,repository_receipt,bounded_repository_intake,historical_reconciliation_start,QuotaDeferred
           class ReadOnly(API):
               def call(self,method,path,query=None,body=None):
                   if method!="GET" or body is not None: raise ValueError("qualification is read-only")
                   return super().call(method,path,query,body)
-          since=historical_reconciliation_start()
-          result=repository_intake(ReadOnly(os.environ["GH_TOKEN"]),since,write=False)
-          assert result["published"]==0 and not result["unverified"],result
-          assert len(result["deferred"])==len(result["new_receipts"]) and not result["publication_enabled"],result
-          assert result["publication_limit"]==5 and not result["window_delivery_guaranteed"],result
-          assert result["reconciliation_since"]=="2026-12-09T07:32:43Z" and not result["automatic_expiry"],result
-          print("LIVE REPOSITORY INTAKE:",json.dumps({"since":since,"inventory":result["inventory"],"newReceipts":len(result["new_receipts"]),"published":0,"deferred":len(result["deferred"]),"publicationLimit":result["publication_limit"]},sort_keys=True))
+          api=ReadOnly(os.environ["GH_TOKEN"],budgeted=True)
+          blocked=False
+          try:
+              # Historical intake gets first access to its existing 90% quota
+              # reserve. All other supervisor evidence uses the same budget.
+              since=historical_reconciliation_start()
+              try:
+                  result=bounded_repository_intake(api,since,write=False)
+              except QuotaDeferred:
+                  print("BOUNDED LIVE INTAKE: quota deferred before complete inventory; no coverage claim",flush=True)
+                  blocked=True
+              else:
+                  assert result["published"]==0 and not result["publication_enabled"]
+                  assert len(result["deferred"])==len(result["new_receipts"])
+                  assert result["publication_limit"]==5 and not result["window_delivery_guaranteed"]
+                  assert result["reconciliation_since"]=="2026-12-09T07:32:43Z" and not result["automatic_expiry"]
+                  assert result["verification_attempts"]<=12
+                  identities=result["deferred"]+result["unexamined"]
+                  keys=[(r["id"],r["attempt"],r["head"]) for r in identities]
+                  assert len(keys)==len(set(keys))
+                  print("BOUNDED LIVE INTAKE:",json.dumps({"since":since,"inventory":result["inventory"],"newReceipts":len(result["new_receipts"]),"verificationAttempts":result["verification_attempts"],"unexamined":len(result["unexamined"]),"unverified":len(result["unverified"]),"published":0,"deferred":len(result["deferred"]),"cacheHits":result["cache_hits"],"completeCoverage":not result["unexamined"] and not result["unverified"]},sort_keys=True),flush=True)
+                  with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
+                      f.write("## Bounded historical evidence; no inferred full coverage\n\n"+json.dumps(result,sort_keys=True)+"\n")
+                  blocked=bool(result["unexamined"] or result["unverified"])
+              api.category="routine"
+              r=api.call("GET","/actions/runs/48519518914/attempts/1")
+              e=repository_receipt(api,r)
+              assert e["id"]==48519518914 and e["head"]=="6ae3c26476d8ca9d9c7e11631198ca000b3f73c5"
+              assert e["failed_jobs"]==[149058449533] and e["issue"]==96
+              print("EG94 INTEGRATED REPOSITORY RECEIPT:",json.dumps(e,sort_keys=True))
+              track=next(t for t in TRACKS if t[1]==62)
+              evidence=collect(api,track)
+              assert evidence["state"]=="open" and evidence["runs"]
+              assert all(r["event_trigger"] for r in evidence["runs"]), "Launch workflow outside event allowlist"
+              terminal=[r for r in evidence["runs"] if r["status"]=="completed"]
+              assert terminal, "No live terminal launch evidence"
+              for r in terminal:
+                  actual=api.call("GET",f"/actions/runs/{r['id']}/attempts/{r['attempt']}")
+                  replay=verify_completed_event(api,{"action":"completed","repository":{"full_name":REPO},"workflow_run":actual})
+                  assert replay["head"]==evidence["head"] and replay["pr"]==62 and replay["jobs"]==r["jobs"] and replay["passed"]==r["passed"]
+              print("LIVE LAUNCH MONITORING REPLAY:",json.dumps({"head":evidence["head"],"workflows":len(evidence["runs"]),"terminalReplayed":len(terminal),"sourceWrites":False,"acceptancePromoted":False},sort_keys=True))
+          finally:
+              print("LIVE API TELEMETRY:",json.dumps(api.telemetry(),sort_keys=True),flush=True)
+          if blocked:
+              raise SystemExit("Historical coverage incomplete; preserved deferred work is not an acceptance PASS")
           PY
       - name: Verify historical GitHub run and exact-head independent review gate
+        if: success() || failure()
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 .engineering/control-plane/evidence.py
+        run: |
+          set -euo pipefail
+          # Separate fixed evidence check is not part of the supervisor
+          # telemetry. Admit once before making its four authenticated reads.
+          cd .engineering/control-plane
+          python3 - <<'PY'
+          import os
+          from state_qualification import quota_snapshot
+          quota_snapshot(os.environ["GH_TOKEN"],"product")
+          PY
+          python3 evidence.py
       - name: Replay a real previously unlisted event through the existing action worker
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-event-recovery]')
         env:

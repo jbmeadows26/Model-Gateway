@@ -57,7 +57,7 @@ class RequestBudget:
         self.lock=threading.Lock()
     def claim(self,category):
         with self.lock:
-            floor=(self.limit*self.FLOOR[category]+99)//100
+            floor=max(256,(self.limit*self.FLOOR[category]+99)//100)
             cap=min(self.CAPS[category],self.limit*(25 if category=="routine" else 10)//100)
             if self.remaining<=floor or self.used[category]>=cap:
                 raise QuotaDeferred("shared API headroom or invocation cap reached")
@@ -79,13 +79,56 @@ class API:
         self._quota_exhausted=threading.Event()
         self.budget=None
         self.category="routine"
+        self.telemetry_lock=threading.Lock()
+        self.transport_counts={}
+        self.response_counts={}
+        self.first_headers=None
+        self.last_headers=None
+        self.admission=None
         if budgeted:
             req=Request("https://api.github.com/rate_limit",headers={"Authorization":"Bearer "+self.token,
                 "Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"},method="GET")
+            self.record_request("quota")
             with build_opener(NoRedirect()).open(req,timeout=20) as response:
+                self.record_response(response.status,response.headers)
                 raw=response.read(65537)
             if len(raw)>65536:raise ValueError("oversize rate limit response")
-            self.budget=RequestBudget(json.loads(raw)["resources"]["core"])
+            core=json.loads(raw)["resources"]["core"]
+            self.budget=RequestBudget(core)
+            self.admission=dict(self.budget.snapshot(),used=core.get("used"))
+            if self.budget.remaining<320:
+                self._quota_exhausted.set()
+                raise QuotaDeferred("authenticated core quota admission below 320")
+    @staticmethod
+    def safe_headers(headers):
+        # Fixed names, numeric values only. No raw error bodies or credentials.
+        result={}
+        for name in ("X-RateLimit-Limit","X-RateLimit-Remaining","X-RateLimit-Used","X-RateLimit-Reset","Retry-After"):
+            v=(headers or {}).get(name)
+            result[name]=int(v) if isinstance(v,str) and v.isdecimal() and len(v)<=16 else None
+        return result
+    def record_request(self,kind):
+        with self.telemetry_lock:self.transport_counts[kind]=self.transport_counts.get(kind,0)+1
+    def record_response(self,status,headers):
+        safe=self.safe_headers(headers)
+        with self.telemetry_lock:
+            key=str(status);self.response_counts[key]=self.response_counts.get(key,0)+1
+            if self.first_headers is None:self.first_headers=safe
+            self.last_headers=safe
+    def telemetry(self):
+        with self.telemetry_lock:
+            data={"credential":"product-workflow","admission":self.admission,
+                  "transportAttempts":dict(self.transport_counts),"responses":dict(self.response_counts),
+                  "totalTransportAttempts":sum(self.transport_counts.values()),
+                  "firstHeaders":self.first_headers,"lastHeaders":self.last_headers,
+                  "exclusiveReservation":False,"retryEnabled":False}
+        data["budget"]=self.budget.snapshot() if self.budget is not None else None
+        return data
+    def enforce_response_buffer(self,headers):
+        remaining=self.safe_headers(headers)["X-RateLimit-Remaining"]
+        if remaining is None or remaining<256:
+            self._quota_exhausted.set()
+            raise QuotaDeferred("missing or depleted REST headroom; further requests blocked")
     def call(self,method,path,query=None,body=None):
         if method=="GET":
             allowed=(re.fullmatch(r"/pulls/[0-9]+",path) or path=="/actions/runs" or re.fullmatch(r"/actions/runs/[0-9]+/attempts/[0-9]+(?:/jobs)?",path) or path==INBOX)
@@ -97,16 +140,31 @@ class API:
         if self.budget is not None:self.budget.claim(self.category)
         q=("?"+urlencode(query)) if query else ""
         req=Request(BASE+path+q,method=method,headers={"Authorization":"Bearer "+self.token,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json"},data=None if body is None else json.dumps({"body":body}).encode())
+        kind=("attemptJobs" if re.fullmatch(r"/actions/runs/[0-9]+/attempts/[0-9]+/jobs",path)
+              else "attempt" if re.fullmatch(r"/actions/runs/[0-9]+/attempts/[0-9]+",path)
+              else "inventory" if path=="/actions/runs" else "inbox" if path==INBOX else "pull")
+        if self.budget is not None:self.record_request(self.category+":"+kind)
         try:
             with build_opener(NoRedirect()).open(req,timeout=30) as r:
-                if self.budget is not None:self.budget.observe(r.headers)
+                if self.budget is not None:
+                    self.record_response(r.status,r.headers)
+                    self.budget.observe(r.headers)
+                    self.enforce_response_buffer(r.headers)
                 if r.headers.get("X-RateLimit-Remaining")=="0":
                     self._quota_exhausted.set()
                 raw=r.read(8_000_001)
                 if len(raw)>8_000_000: raise ValueError("oversize GitHub result")
                 return json.loads(raw)
         except HTTPError as exc:
-            if self.budget is not None and exc.headers:self.budget.observe(exc.headers)
+            if self.budget is not None:
+                self.record_response(exc.code,exc.headers)
+                if exc.headers:self.budget.observe(exc.headers)
+                # Any ambiguous forbidden/secondary-limit response is fail
+                # closed for budgeted evidence; it is not permission proof.
+                if exc.code in (403,429) or (exc.headers and exc.headers.get("Retry-After") is not None):
+                    self._quota_exhausted.set()
+                    raise QuotaDeferred("REST denied or rate limited; no further requests") from None
+                self.enforce_response_buffer(exc.headers)
             if exc.code in (403,429) and exc.headers and exc.headers.get("X-RateLimit-Remaining")=="0":
                 self._quota_exhausted.set()
                 reset=exc.headers.get("X-RateLimit-Reset","")
@@ -417,6 +475,14 @@ def repository_intake(api,since,write=False,*,max_verifications=None,cache=None)
                 publication_limit=MAX_HISTORICAL_PUBLICATIONS,publication_enabled=write,window_delivery_guaranteed=False,
                 reconciliation_since=since,automatic_expiry=False)
 
+def bounded_repository_intake(api,since,*,write=False,cache=None):
+    """Shared bounded entry point for supervisor and read-only evidence."""
+    if getattr(api,"budget",None) is None:
+        raise ValueError("bounded reconciliation requires authenticated request budget")
+    api.category="historical"
+    return repository_intake(api,since,write=write,max_verifications=12,cache=cache)
+
+
 def main():
     if os.environ.get("GITHUB_REPOSITORY")!=REPO or os.environ.get("GITHUB_EVENT_NAME") not in {"push","schedule","workflow_run","workflow_dispatch"}: raise ValueError("wrong execution scope")
     api=API(os.environ["GH_TOKEN"],budgeted=True)
@@ -460,10 +526,9 @@ def main():
         # and only scheduled or manually dispatched default-branch execution.
         historical_write=(os.environ["GITHUB_EVENT_NAME"] in {"schedule","workflow_dispatch"}
                           and os.environ.get("PUBLISH_REPOSITORY_INBOX")=="true")
-        api.category="historical"
         # Keep the fixed reconciliation floor and explicitly enumerate all
         # budget-deferred identities. No silent age-out or inferred coverage.
-        result=repository_intake(api,since,write=historical_write,max_verifications=12)
+        result=bounded_repository_intake(api,since,write=historical_write)
         print("EG96 REPOSITORY INTAKE:",json.dumps(result,sort_keys=True))
         with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
             f.write("\n## EG96 repository terminal intake (fixed reconciliation floor; no automatic expiry)\n\n"+json.dumps(result,sort_keys=True)+"\n")

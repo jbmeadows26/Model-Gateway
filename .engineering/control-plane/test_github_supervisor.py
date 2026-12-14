@@ -453,3 +453,52 @@ class RateEfficiencyTests(unittest.TestCase):
             blocked=repository_intake(a,"2026-12-09T00:00:00Z",write=True,cache=HistoricalReceiptCache(store))
             self.assertEqual(blocked["unverified"],[123]);self.assertEqual(blocked["published"],0)
             self.assertEqual(a.comments,[])
+
+class BoundedEvidenceTests(unittest.TestCase):
+    def test_shared_entrypoint_enforces_existing_limit(self):
+        from github_supervisor import bounded_repository_intake,RequestBudget
+        a,inventory,verify=HistoricalPublicationBudgetTests().make_batch(134)
+        with self.assertRaises(ValueError):
+            bounded_repository_intake(a,"2026-12-09T00:00:00Z")
+        a.budget=RequestBudget({"limit":5000,"remaining":5000,"reset":1})
+        with inventory,verify as call:
+            r=bounded_repository_intake(a,"2026-12-09T00:00:00Z")
+            self.assertEqual(call.call_count,12)
+        self.assertEqual(a.category,"historical")
+        self.assertEqual((len(r["new_receipts"]),len(r["unexamined"]),r["published"]),(12,122,0))
+
+    def test_metered_transport_and_secondary_denial_fail_closed(self):
+        from github_supervisor import API,QuotaDeferred
+        from unittest.mock import patch,MagicMock
+        from urllib.error import HTTPError
+        from email.message import Message
+        import json
+        h=Message()
+        for k,v in {"X-RateLimit-Limit":"5000","X-RateLimit-Remaining":"4999","X-RateLimit-Used":"1","X-RateLimit-Reset":"123456"}.items():h[k]=v
+        def response(raw,headers):
+            a=MagicMock();a.__enter__.return_value=a;a.status=200;a.headers=headers;a.read.return_value=json.dumps(raw).encode();return a
+        admission=response({"resources":{"core":{"limit":5000,"remaining":5000,"reset":123456,"used":0}}},h)
+        success=response({},h)
+        denied=Message();denied["X-RateLimit-Remaining"]="4998";denied["Retry-After"]="60"
+        with patch("github_supervisor.build_opener") as opener:
+            opener.return_value.open.side_effect=[admission,success,HTTPError("https://api.github.com",403,"Forbidden",denied,None)]
+            a=API("fixture",budgeted=True)
+            a.category="historical"
+            a.call("GET","/actions/runs/123/attempts/1")
+            with self.assertRaises(QuotaDeferred):a.call("GET","/actions/runs/123/attempts/1/jobs")
+            with self.assertRaises(RuntimeError):a.call("GET","/actions/runs/124/attempts/1")
+            data=a.telemetry()
+            self.assertEqual(data["totalTransportAttempts"],3)
+            self.assertEqual(data["transportAttempts"],{"quota":1,"historical:attempt":1,"historical:attemptJobs":1})
+            self.assertEqual(data["lastHeaders"]["Retry-After"],60)
+            self.assertEqual(data["firstHeaders"]["X-RateLimit-Used"],1)
+            self.assertEqual(opener.return_value.open.call_count,3)
+
+    def test_quota_floor_and_missing_headers_fail_closed(self):
+        from github_supervisor import API,RequestBudget,QuotaDeferred
+        a=API("fixture")
+        for headers in ({},{"X-RateLimit-Remaining":"255"}):
+            with self.assertRaises(QuotaDeferred):a.enforce_response_buffer(headers)
+        b=RequestBudget({"limit":300,"remaining":256,"reset":1})
+        with self.assertRaises(QuotaDeferred):b.claim("routine")
+        self.assertEqual(API.safe_headers({"Authorization":"secret","Retry-After":"bad","X-RateLimit-Used":"12"}),{"X-RateLimit-Limit":None,"X-RateLimit-Remaining":None,"X-RateLimit-Used":12,"X-RateLimit-Reset":None,"Retry-After":None})
