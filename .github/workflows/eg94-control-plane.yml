@@ -288,7 +288,7 @@ jobs:
         run: python3 .engineering/control-plane/live_lock.py
   evidence:
     needs: unit
-    if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane')
+    if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane') && !contains(github.event.head_commit.message, '[eg94-p2-rehearsal]')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -753,3 +753,75 @@ jobs:
               assert policy.get("can_admins_bypass") is False
               print("ACTUAL ENVIRONMENT POLICY GATE PASS; no inference requested")
           PY
+  p2-combined:
+    needs: unit
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && github.event.forced == false && github.event.deleted == false && github.run_attempt == 1 && contains(github.event.head_commit.message, '[eg94-p2-rehearsal]') && vars.EG94_STATE_MIGRATION_READY == 'false' && vars.EG94_HOSTED_INFERENCE_APPROVED == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Admit one historical batch only with sufficient quota
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Reuse unchanged admission, 90% reserve and request caps; no
+          # repeated polling, routine replay, write or attempt to force entry.
+          cd .engineering/control-plane
+          python3 - <<'PY' > "$RUNNER_TEMP/eg94-p2-admission.txt"
+          import os,json
+          from state_qualification import quota_snapshot,QuotaBlocked
+          try: core=quota_snapshot(os.environ["GH_TOKEN"],"product")
+          except QuotaBlocked:
+              print("P2 HISTORICAL BATCH: blocked at credential admission",flush=True)
+              raise SystemExit(0)
+          floor=(core["limit"]*90+99)//100
+          if core["remaining"]<=floor:
+              print("P2 HISTORICAL BATCH:",json.dumps({"status":"DEFERRED","quota":core,"historicalFloor":floor,"historicalCalls":0,"completeCoverage":False}),flush=True)
+              raise SystemExit(0)
+          print("P2 HISTORICAL ADMITTED",flush=True)
+          PY
+          cat "$RUNNER_TEMP/eg94-p2-admission.txt"
+          if ! grep -qx "P2 HISTORICAL ADMITTED" "$RUNNER_TEMP/eg94-p2-admission.txt"; then exit 0; fi
+          install -d "$RUNNER_TEMP/eg94-p2-history"
+          cp github_supervisor.py "$RUNNER_TEMP/eg94-p2-history/"
+          cd "$RUNNER_TEMP/eg94-p2-history"
+          python3 - <<'PY'
+          import json,os
+          from github_supervisor import API,QuotaDeferred,bounded_repository_intake,historical_reconciliation_start
+          class ReadOnly(API):
+              def call(self,method,path,query=None,body=None):
+                  if method!="GET" or body is not None:raise ValueError("read-only qualification")
+                  return super().call(method,path,query,body)
+          api=ReadOnly(os.environ["GH_TOKEN"],budgeted=True)
+          try:
+              try:result=bounded_repository_intake(api,historical_reconciliation_start(),write=False)
+              except QuotaDeferred:
+                  print("P2 HISTORICAL BATCH: DEFERRED after second admission; no coverage claim",flush=True)
+                  raise SystemExit(0)
+              assert result["verification_attempts"]<=12 and result["published"]==0
+              assert not result["publication_enabled"] and not result["automatic_expiry"]
+              assert len(result["deferred"])==len(result["new_receipts"])
+              report={"status":"PASS" if len(result["new_receipts"])==12 and not result["unverified"] else "PARTIAL",
+                  "inventory":result["inventory"],"verified":len(result["new_receipts"]),
+                  "attempts":result["verification_attempts"],"unexamined":len(result["unexamined"]),
+                  "unverified":len(result["unverified"]),"published":0,
+                  "completeCoverage":not result["unexamined"] and not result["unverified"]}
+              print("P2 HISTORICAL BATCH:",json.dumps(report,sort_keys=True),flush=True)
+              with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:f.write(json.dumps(result,sort_keys=True)+"\n")
+          finally:
+              print("P2 API TELEMETRY:",json.dumps(api.telemetry(),sort_keys=True),flush=True)
+          PY
+      - name: Rehearse migration rollback on authenticated snapshot clones
+        if: success() || failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_HOSTED_INFERENCE_APPROVED: ${{ vars.EG94_HOSTED_INFERENCE_APPROVED }}
+        run: python3 .engineering/control-plane/migration_rollback_rehearsal.py
