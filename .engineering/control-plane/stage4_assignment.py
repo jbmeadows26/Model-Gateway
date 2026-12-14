@@ -22,7 +22,7 @@ SHA = re.compile(r"[0-9a-f]{40}")
 HEX = re.compile(r"[0-9a-f]{64}")
 NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.:/ -]{0,159}")
 WORKFLOW = re.compile(r"\.github/workflows/[a-zA-Z0-9_.-]+\.yml")
-A_FIELDS = {"role","task","sourceHead","sourceBranch","workflow","jobName","steps","contractSha256"}
+A_FIELDS = {"role","task","sourceHead","sourceBranch","checkoutHead","workflow","jobName","steps","contractSha256"}
 I_FIELDS = {"run","job","head","attempt"}
 E_FIELDS = {"schema","assignmentKey","assignmentSha256","identity","challenge","candidateSha256","contractSha256","resultSha256"}
 LIMIT = 64
@@ -51,7 +51,7 @@ def named(x):
 
 def assignment(a):
     require(type(a) is dict and set(a)==A_FIELDS and type(a["role"]) is str and a["role"] in ROLES
-            and named(a["task"]) and sha40(a["sourceHead"]) and named(a["sourceBranch"])
+            and named(a["task"]) and sha40(a["sourceHead"]) and sha40(a["checkoutHead"]) and named(a["sourceBranch"])
             and type(a["workflow"]) is str and WORKFLOW.fullmatch(a["workflow"])
             and named(a["jobName"]) and type(a["steps"]) is list
             and 0<len(a["steps"])<=20 and all(named(s) for s in a["steps"])
