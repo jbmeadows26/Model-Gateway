@@ -76,7 +76,7 @@ def source_identity(a, expected, run, jobs):
             and run["path"].split("@")[0]==a["workflow"]
             and run["repository"]["full_name"]==run["head_repository"]["full_name"]==REPO
             and run["repository"]["id"]==run["head_repository"]["id"]==REPO_ID
-            and (run["status"]=="in_progress" or (run["status"]=="completed" and run["conclusion"]=="success")))
+            and (run["status"]=="in_progress" or (run["status"]=="completed" and run["conclusion"] in ("success","failure"))))
     rows=jobs["jobs"]
     require(type(jobs["total_count"]) is int and 0<len(rows)==jobs["total_count"]<=100
             and all(positive(j["id"]) and type(j["run_id"]) is int and j["run_id"]==expected["run"]
@@ -88,6 +88,23 @@ def source_identity(a, expected, run, jobs):
             and hits[0]["status"]=="completed" and hits[0]["conclusion"]=="success")
     for step in a["steps"]:
         require([s["conclusion"] for s in hits[0]["steps"] if s["name"]==step]==["success"])
+    # A mixed terminal Stage4 run is never globally accepted. Preserve
+    # an independently authenticated successful role only when its own
+    # consumer also completed and an explicitly unrelated role failed.
+    if run["status"]=="completed" and run["conclusion"]=="failure":
+        require(a["workflow"]==".github/workflows/eg94-parallel-qualification.yml"
+                and a["jobName"]=="stage4-"+a["role"])
+        consumer="stage4-authenticate ("+a["role"]+")"
+        checks=[j for j in rows if j["name"]==consumer]
+        require(len(checks)==1 and checks[0]["status"]=="completed"
+                and checks[0]["conclusion"]=="success")
+        for step in ("Authenticate immutable role artifact from separate trusted runner",
+                     "Upload authenticated role evidence"):
+            require([x["conclusion"] for x in checks[0]["steps"] if x["name"]==step]==["success"])
+        others={"stage4-"+role for role in ROLES if role!=a["role"]}|{
+                 "stage4-authenticate ("+role+")" for role in ROLES if role!=a["role"]}
+        require(any(j["name"] in others and j["status"]=="completed"
+                    and j["conclusion"]=="failure" for j in rows))
     return copy.deepcopy(expected)
 
 def enroll(a, expected, challenge, contract, run, jobs, artifact, listing, artifact_id, archive_sha, raw_zip):

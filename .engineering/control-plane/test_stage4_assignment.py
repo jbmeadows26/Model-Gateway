@@ -138,6 +138,20 @@ class Stage4Tests(unittest.TestCase):
                 s.enroll(self.a,self.i,CHALLENGE,**kw)
         kw=copy.deepcopy(self.kw);kw["jobs"]["jobs"][0]["conclusion"]="failure"
         with self.assertRaises(ValueError):s.enroll(self.a,self.i,CHALLENGE,**kw)
+    def test_mixed_run_only_preserves_successful_producer_and_consumer(self):
+        a=copy.deepcopy(self.a);a["jobName"]="stage4-multi-model"
+        run=copy.deepcopy(self.kw["run"]);run.update(status="completed",conclusion="failure")
+        jobs=copy.deepcopy(self.kw["jobs"]);jobs["jobs"][0]["name"]=a["jobName"]
+        consumer=copy.deepcopy(jobs["jobs"][0]);consumer.update(id=457,name="stage4-authenticate (multi-model)",
+            steps=[{"name":n,"conclusion":"success"} for n in ("Authenticate immutable role artifact from separate trusted runner","Upload authenticated role evidence")])
+        unrelated=copy.deepcopy(jobs["jobs"][0]);unrelated.update(id=458,name="stage4-qa",conclusion="failure")
+        jobs["jobs"] += [consumer,unrelated];jobs["total_count"]=3
+        self.assertEqual(s.source_identity(a,self.i,run,jobs),self.i)
+        for bad in ("failure","skipped"):
+            consumer["conclusion"]=bad
+            with self.assertRaises(ValueError):s.source_identity(a,self.i,run,jobs)
+        consumer["conclusion"]="success";unrelated["conclusion"]="success"
+        with self.assertRaises(ValueError):s.source_identity(a,self.i,run,jobs)
     def test_wrong_result_and_candidate_bytes_rejected_even_with_new_archive_hash(self):
         for member in ("candidate.bin","result.json"):
             with zipfile.ZipFile(io.BytesIO(self.kw["raw_zip"])) as z:

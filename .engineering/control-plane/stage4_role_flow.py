@@ -10,6 +10,7 @@ from pathlib import Path
 import secrets
 import subprocess
 import sys
+import time
 from urllib.request import Request, build_opener
 from probe import NoRedirect
 import stage4_assignment as s
@@ -95,8 +96,23 @@ def job_identity(a,run,meta,jobs,completed):
         s.source_identity(a,i,meta,jobs)
     else:
         s.require(j["status"]=="in_progress" and meta["status"]=="in_progress")
-        s.require([x["conclusion"] for x in j["steps"] if x["name"]==STEPS[0]]==["success"])
+        # GitHub step metadata is eventually consistent. Do not issue
+        # a receipt until the preceding role check is authoritatively green.
     return i
+
+def producer_identity(a,run):
+    original=None
+    for _ in range(10):
+        meta,jobs=metadata(run);i=job_identity(a,run,meta,jobs,False)
+        s.require(original is None or i==original)
+        original=i
+        j=next(x for x in jobs["jobs"] if x["id"]==i["job"])
+        checks=[x["conclusion"] for x in j["steps"] if x["name"]==STEPS[0]]
+        if checks==["success"]:
+            return i
+        s.require(checks in ([],[None]))
+        time.sleep(2)
+    raise ValueError("preceding role check not yet verified by GitHub")
 
 def bounded(path,limit=4_000_000):
     with Path(path).open("rb") as f: raw=f.read(limit+1)
@@ -117,7 +133,7 @@ def produce(role):
     if role=="multi-model":
         s.require(parsed["nativeInference"] is True and parsed["historicalReplay"] is False
                   and parsed["rawCandidateSha256"]==s.digest(candidate))
-    meta,jobs=metadata(run);i=job_identity(a,run,meta,jobs,False)
+    i=producer_identity(a,run)
     contract=s.canonical(p["contract"])
     e={"schema":1,"assignmentKey":s.assignment(a),"assignmentSha256":s.digest(s.canonical(a)),
        "identity":i,"challenge":p["challenge"],"candidateSha256":s.digest(candidate),
