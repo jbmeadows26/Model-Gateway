@@ -415,9 +415,9 @@ class RateEfficiencyTests(unittest.TestCase):
     def test_historical_batch_reduces_verification_calls_without_dropping_identities(self):
         from github_supervisor import repository_intake
         a,inventory,verify=HistoricalPublicationBudgetTests().make_batch(134)
-        with inventory,verify:
+        with inventory,verify as verify_mock:
             r=repository_intake(a,"2026-12-09T00:00:00Z",max_verifications=12)
-            self.assertEqual(verify.call_count,12)
+            self.assertEqual(verify_mock.call_count,12)
         self.assertEqual(len(r["new_receipts"]),12)
         self.assertEqual(len(r["unexamined"]),122)
         self.assertEqual([x["id"] for x in r["unexamined"]],list(range(1012,1134)))
