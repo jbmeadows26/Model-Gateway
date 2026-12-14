@@ -18,7 +18,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: eg94-parallel-qualification-${{ contains(github.event.head_commit.message, '[eg94-p0-api-diagnostic]') && 'p0-api-diagnostic' || contains(github.event.head_commit.message, '[eg94-cpu-reviewer]') && 'reviewer' || 'other' }}
+  group: eg94-parallel-qualification-${{ contains(github.event.head_commit.message, '[eg94-p1-corroboration]') && 'p1-corroboration' || contains(github.event.head_commit.message, '[eg94-p0-api-diagnostic]') && 'p0-api-diagnostic' || contains(github.event.head_commit.message, '[eg94-cpu-reviewer]') && 'reviewer' || 'other' }}
   cancel-in-progress: false
 jobs:
   qwen3-real-assignment:
@@ -1387,4 +1387,56 @@ jobs:
           assert e["id"]==48519518914 and e["head"]=="6ae3c26476d8ca9d9c7e11631198ca000b3f73c5"
           assert e["failed_jobs"]==[149058449533] and e["issue"]==96
           print("P0 INTAKE PASS:",json.dumps({"run":e["id"],"issue":e["issue"],"writes":0,"authorization":"BLOCKED"}))
+          PY
+  p1-corroboration:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && github.run_attempt == 1 && github.event.forced == false && github.event.deleted == false && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true' && contains(github.event.head_commit.message, '[eg94-p1-corroboration]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Authenticate preserved Qwen producer and consumer archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git hash-object .engineering/control-plane/typed-contract-verifier.mjs)" = 606a5868b30063de00e4a71dd0cc41f9e5805584
+          python3 .engineering/control-plane/p1_corroboration.py
+      - name: Stage existing specialist pins and locked runtime
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/eg94-p1/{work,models,result}
+          cp .engineering/control-plane/cpu-tools/package*.json /tmp/eg94-p1/work/
+          cp .engineering/control-plane/{p1-corroboration.mjs,typed-contract-verifier.mjs} /tmp/eg94-p1/work/
+          node --check /tmp/eg94-p1/work/p1-corroboration.mjs
+          node .engineering/control-plane/stage-composite-reviewer.mjs /tmp/eg94-p1/models /tmp/eg94-p1/model-manifest.json guard-entailment
+          IMAGE=mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+          docker pull "$IMAGE"
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" -e HOME=/tmp -v /tmp/eg94-p1/work:/work -w /work "$IMAGE" sh -ec 'sha256sum package-lock.json > /tmp/lock.sha; npm ci --ignore-scripts --no-audit --no-fund; sha256sum -c /tmp/lock.sha'
+      - name: Execute original pinned guard and NLI on exact preserved candidate offline
+        run: |
+          set -euo pipefail
+          IMAGE=mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" --memory 6g --cpus 2 --pids-limit 256 --tmpfs /tmp:rw,nosuid,nodev,size=512m -e HOME=/tmp -e GITHUB_SHA="$GITHUB_SHA" -v /tmp/eg94-p1/work:/work:ro -v /tmp/eg94-p1/models:/models:ro -v /tmp/eg94-p1/model-manifest.json:/model-manifest.json:ro -v /tmp/eg94-p1/input:/input:ro -v /tmp/eg94-p1/result:/result:rw -w /work "$IMAGE" node p1-corroboration.mjs
+      - name: Upload immutable candidate-specific corroboration evidence
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: stage4-p1-corroboration
+          path: /tmp/eg94-p1/result/corroboration.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Enforce original guard and corroboration without granting authority
+        run: |
+          python3 - <<'PY'
+          import json
+          with open("/tmp/eg94-p1/result/corroboration.json") as f:r=json.load(f)
+          assert r["authorization"]=="BLOCKED" and r["parityCredit"]==0 and r["independentAcceptance"] is False
+          assert r["guardCorroborationQualified"] is True and r["threeModelQualification"] is True
           PY

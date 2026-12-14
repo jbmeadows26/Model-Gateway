@@ -17,8 +17,10 @@ const specs=[
 ];
 const get=async(path,ms=30000)=>{const r=await fetch('https://huggingface.co/'+path,{signal:AbortSignal.timeout(ms)});assert(r.ok,'Pinned public artifact HTTP '+r.status);return r;};
 const meta=async(id,rev)=>{const m=await(await get('api/models/'+id+'/revision/'+rev)).json();assert.equal(m.id,id);assert.equal(m.sha,rev);assert(!m.private&&!m.gated);return m;};
+const mode=process.argv[4];
+assert(mode===undefined||mode==='guard-entailment','unrecognized staging scope');
 const records=[];
-for(const s of specs){
+for(const s of specs.filter(s=>mode===undefined||['guard','entailment'].includes(s.key))){
  const m=await meta(s.model,s.revision);if(s.license)assert.equal(m.cardData?.license,s.license);
  if(s.upstream){const u=await meta(s.upstream,s.upstreamRevision);assert.equal(u.cardData?.license,s.upstreamLicense);}
  const tree=await(await get('api/models/'+s.model+'/tree/'+s.revision+'?recursive=true&expand=false')).json();assert(Array.isArray(tree)&&tree.length<500);
