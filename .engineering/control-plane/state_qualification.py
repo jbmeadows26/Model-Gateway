@@ -157,7 +157,7 @@ def object_at(api,token,base,name,branch):
     return r["sha"],raw
 
 def blob_sha(raw):
-    return hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\\0"+raw).hexdigest()
+    return hashlib.sha1(b"blob "+str(len(raw)).encode()+bytes([0])+raw).hexdigest()
 
 def state_bytes(state):
     validate(state)
