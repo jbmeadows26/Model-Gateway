@@ -14,7 +14,7 @@ NONCE = "c"*64
 CONTRACT = b'{"fixture":true}'
 NOW = 100
 def fixture(role="multi-model", task="qualification-control"):
-    a = {"role":role,"task":task,"sourceHead":HEAD,"sourceBranch":"engineering/control-plane",
+    a = {"role":role,"task":task,"sourceHead":HEAD,"checkoutHead":HEAD,"sourceBranch":"engineering/control-plane",
          "workflow":".github/workflows/eg94-parallel-qualification.yml","jobName":"stage4-producer",
          "steps":["Run role","Upload role evidence"],"contractSha256":s.digest(CONTRACT)}
     i = {"run":123,"job":456,"head":HEAD,"attempt":1}
