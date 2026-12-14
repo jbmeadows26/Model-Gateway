@@ -1,0 +1,164 @@
+"""Bounded Stage4 role qualification. No state writes, approvals or hosted inference.
+Only the approved fixed role contracts may be dispatched. Each trusted runner
+executes the pinned role checkout, not commands from an artifact or model.
+The separate consumer independently reads GitHub metadata and immutable ZIP.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import sys
+from urllib.request import Request, build_opener
+from probe import NoRedirect
+import stage4_assignment as s
+
+WORKFLOW=".github/workflows/eg94-parallel-qualification.yml"
+BRANCH="engineering/control-plane"
+TASK="PR95-7689590969-stage4-live"
+BASE="https://api.github.com/repos/"+s.REPO+"/actions/"
+SOURCES={
+    "release":("79d1ef2963fbdf94f53625428e6817840dda19de","current exact release PR/run reconciliation and exception disposition; no deployment"),
+    "device":("22a3d4846930e91f44676d60874c91687721de68","24 policy checks, actual three-engine cross-tab lease/cancel/install/worker controls; no physical-device claim"),
+    "multimodal":("ab66b685268f0fc119c12b7f232d2a1832e032c6","four real speech cases per engine, WER <= 0.20 CER <= 0.15, invalid audio rejection and zero private-phase outbound"),
+    "multi-model":(None,"fresh native Qwen coder receipt for nonblank text bound 160; typed verifier proof; three distinct engineering models and independent guard/corroboration still required"),
+    "qa":(None,"fresh deterministic security and logical-replay controls; separate authorized independent acceptance still required"),
+}
+STEPS=["Run assigned role checks","Issue execution-bound role evidence","Upload immutable role receipt"]
+
+def scope():
+    head=os.environ["GITHUB_SHA"]
+    run=int(os.environ["GITHUB_RUN_ID"])
+    s.require(os.environ.get("GITHUB_REPOSITORY")==s.REPO and os.environ.get("GITHUB_REF")=="refs/heads/"+BRANCH
+              and os.environ.get("GITHUB_EVENT_NAME") in ("push","workflow_dispatch")
+              and os.environ.get("GITHUB_RUN_ATTEMPT")=="1" and s.sha40(head) and s.positive(run))
+    s.require(subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()==head)
+    s.require(os.environ.get("EG94_STATE_MIGRATION_READY")!="true"
+              and not os.environ.get("EG94_STATE_TOKEN"))
+    return head,run
+
+def contract_for(role,head):
+    checkout,criteria=SOURCES[role]
+    return {"schema":1,"role":role,"task":TASK,"baseline":s.BASELINE,
+            "qualificationHead":head,"checkoutHead":checkout or head,
+            "criteria":criteria,"authorization":"BLOCKED"}
+
+def planned(role,head,challenge):
+    contract=contract_for(role,head)
+    a={"role":role,"task":TASK,"sourceHead":head,"sourceBranch":BRANCH,
+       "checkoutHead":contract["checkoutHead"],"workflow":WORKFLOW,
+       "jobName":"stage4-"+role,"steps":STEPS,"contractSha256":s.digest(s.canonical(contract))}
+    s.require(s.hex64(challenge));s.assignment(a)
+    return {"assignment":a,"challenge":challenge,"contract":contract}
+
+def dispatch():
+    head,_=scope()
+    plan={role:planned(role,head,secrets.token_hex(32)) for role in sorted(SOURCES)}
+    with open(os.environ["GITHUB_OUTPUT"],"a") as f:
+        f.write("plan="+s.canonical(plan).decode()+"\n")
+    print("STAGE4 DISPATCH:",json.dumps({role:s.assignment(row["assignment"]) for role,row in plan.items()}))
+
+def plan_for(role,head):
+    plan=json.loads(os.environ["STAGE4_PLAN"])
+    s.require(type(plan) is dict and set(plan)==set(SOURCES))
+    p=plan[role]
+    s.require(p==planned(role,head,p["challenge"]))
+    return p
+
+def api(path):
+    token=os.environ["GH_TOKEN"]
+    s.require(bool(token) and (path.startswith("runs/") or path.startswith("artifacts/")))
+    req=Request(BASE+path,headers={"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json",
+                                  "X-GitHub-Api-Version":"2022-11-28"})
+    with build_opener(NoRedirect()).open(req,timeout=45) as response:
+        raw=response.read(8_000_001)
+    s.require(len(raw)<=8_000_000)
+    return json.loads(raw)
+
+def metadata(run):
+    return api("runs/"+str(run)),api("runs/"+str(run)+"/jobs?filter=latest&per_page=100")
+
+def job_identity(a,run,meta,jobs,completed):
+    s.require(meta["id"]==run and meta["head_sha"]==a["sourceHead"]
+              and meta["head_branch"]==BRANCH and meta["path"].split("@")[0]==WORKFLOW
+              and meta["repository"]["id"]==meta["head_repository"]["id"]==s.REPO_ID
+              and type(meta["run_attempt"]) is int and meta["run_attempt"]==1)
+    rows=jobs["jobs"]
+    s.require(len(rows)==jobs["total_count"]<=100)
+    matches=[j for j in rows if j["name"]==a["jobName"]]
+    s.require(len(matches)==1)
+    j=matches[0];i={"run":run,"job":j["id"],"head":a["sourceHead"],"attempt":1}
+    s.require(s.identity(i) and j["run_id"]==run and j["head_sha"]==a["sourceHead"]
+              and type(j["run_attempt"]) is int and j["run_attempt"]==1)
+    if completed:
+        s.source_identity(a,i,meta,jobs)
+    else:
+        s.require(j["status"]=="in_progress" and meta["status"]=="in_progress")
+        s.require([x["conclusion"] for x in j["steps"] if x["name"]==STEPS[0]]==["success"])
+    return i
+
+def bounded(path,limit=4_000_000):
+    with Path(path).open("rb") as f: raw=f.read(limit+1)
+    s.require(0<len(raw)<=limit)
+    return raw
+
+def produce(role):
+    head,run=scope()
+    s.require(os.environ.get("GITHUB_JOB")=="stage4-"+role)
+    p=plan_for(role,head);a=p["assignment"]
+    source=Path("role-source") if SOURCES[role][0] else Path(".")
+    s.require(subprocess.check_output(["git","-C",str(source),"rev-parse","HEAD"],text=True).strip()==a["checkoutHead"])
+    candidate=bounded("role-output/candidate.bin")
+    result=bounded("role-output/result.json")
+    parsed=json.loads(result)
+    s.require(type(parsed) is dict and parsed["role"]==role and parsed["checkoutHead"]==a["checkoutHead"]
+              and parsed["authorization"]=="BLOCKED" and parsed["parityCredit"]==0)
+    if role=="multi-model":
+        s.require(parsed["nativeInference"] is True and parsed["historicalReplay"] is False
+                  and parsed["rawCandidateSha256"]==s.digest(candidate))
+    meta,jobs=metadata(run);i=job_identity(a,run,meta,jobs,False)
+    contract=s.canonical(p["contract"])
+    e={"schema":1,"assignmentKey":s.assignment(a),"assignmentSha256":s.digest(s.canonical(a)),
+       "identity":i,"challenge":p["challenge"],"candidateSha256":s.digest(candidate),
+       "contractSha256":s.digest(contract),"resultSha256":s.digest(result)}
+    root=Path("role-receipt");root.mkdir()
+    for name,raw in (("envelope.json",s.canonical(e)),("candidate.bin",candidate),
+                     ("contract.json",contract),("result.json",result)):
+        (root/name).write_bytes(raw)
+    with open(os.environ["GITHUB_OUTPUT"],"a") as f:f.write("artifact_name=stage4-"+s.assignment(a)+"\n")
+    print("STAGE4 PRODUCER:",json.dumps({"role":role,"identity":i,"assignmentKey":e["assignmentKey"],
+                                          "candidateSha256":e["candidateSha256"],"authorization":"BLOCKED"}))
+
+def consume(role):
+    head,run=scope()
+    p=plan_for(role,head);a=p["assignment"]
+    needs=json.loads(os.environ["STAGE4_NEEDS"])
+    n=needs["stage4-"+role]
+    if n["result"]!="success":
+        print("STAGE4 ROLE BLOCKED:",json.dumps({"role":role,"producerConclusion":n["result"],"parityCredit":0}))
+        raise ValueError("producer did not complete")
+    aid=n["outputs"]["artifact_id"];sha=n["outputs"]["artifact_digest"].removeprefix("sha256:")
+    s.require(aid.isdecimal() and s.positive(int(aid)) and s.hex64(sha));aid=int(aid)
+    meta,jobs=metadata(run);i=job_identity(a,run,meta,jobs,True)
+    artifact=api("artifacts/"+str(aid));listing=api("runs/"+str(run)+"/artifacts?per_page=100")
+    # Trusted read-only runner only. Curl strips Authorization on cross-origin redirect.
+    dest=Path("role-producer.zip")
+    subprocess.run(["curl","--fail","--silent","--show-error","--location","--proto","=https",
+                    "--proto-redir","=https","--max-time","90","--max-filesize","16000000",
+                    "-H","Authorization: Bearer "+os.environ["GH_TOKEN"],"-H","Accept: application/vnd.github+json",
+                    BASE+"artifacts/"+str(aid)+"/zip","-o",str(dest)],check=True)
+    receipt=s.enroll(a,i,p["challenge"],s.canonical(p["contract"]),meta,jobs,artifact,listing,aid,sha,bounded(dest,16_000_000))
+    # No state credentials in this runner. Receipt is not a role approval.
+    out={"role":role,"qualificationHead":head,"assignment":a,"receipt":receipt,
+         "authenticated":True,"independentAcceptance":False,"persistentStateWrites":0,
+         "productionApproved":False,"parityCredit":0}
+    Path("role-consumer.json").write_bytes(s.canonical(out))
+    print("STAGE4 AUTHENTICATED:",json.dumps(out,sort_keys=True))
+
+if __name__=="__main__":
+    mode=sys.argv[1]
+    if mode=="dispatch" and len(sys.argv)==2:dispatch()
+    elif mode in ("produce","consume") and len(sys.argv)==3 and sys.argv[2] in SOURCES:
+        {"produce":produce,"consume":consume}[mode](sys.argv[2])
+    else:raise SystemExit("invalid qualification mode")
