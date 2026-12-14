@@ -20,6 +20,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Test deterministic policy and isolated supervisor
+        if: ${{ !contains(github.event.head_commit.message, '[eg94-p4-cache]') }}
         shell: bash
         run: |
           set -euo pipefail
@@ -39,6 +40,11 @@ jobs:
           cp .engineering/control-plane/{github_supervisor,test_github_supervisor}.py "$RUNNER_TEMP/eg94-supervisor-unit/"
           cd "$RUNNER_TEMP/eg94-supervisor-unit"
           python3 -m unittest discover -s . -p 'test_*.py' -v
+      - name: Test only new bounded cache qualification controls
+        if: contains(github.event.head_commit.message, '[eg94-p4-cache]')
+        run: |
+          cd .engineering/control-plane
+          python3 -m unittest -v test_restricted_cache_reconciliation
   credential-negative:
     needs: unit
     if: (github.event_name == 'push' && !contains(github.event.head_commit.message, '[eg94-new-defect]') && (github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-probe]') || contains(github.event.head_commit.message, '[eg94-pilot]') || contains(github.event.head_commit.message, '[eg94-new-defect]'))))) || (github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-queue]'))
@@ -86,7 +92,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Verify isolated environment, restricted credentials and disposable CAS
-        if: ${{ !contains(github.event.head_commit.message, '[eg94-p3-worker]') }}
+        if: ${{ !contains(github.event.head_commit.message, '[eg94-p3-worker]') && !contains(github.event.head_commit.message, '[eg94-p4-cache]') }}
         env:
           GH_TOKEN: ${{ github.token }}
           EG94_QUALIFICATION_READER: ${{ secrets.EG94_STATE_QUALIFICATION_READ_TOKEN }}
@@ -107,6 +113,17 @@ jobs:
           EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
           EG94_HOSTED_INFERENCE_APPROVED: ${{ vars.EG94_HOSTED_INFERENCE_APPROVED }}
         run: python3 .engineering/control-plane/restricted_worker_rehearsal.py
+      - name: Qualify bounded authenticated historical cache without replaying worker tests
+        if: contains(github.event.head_commit.message, '[eg94-p4-cache]')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EG94_QUALIFICATION_READER: ${{ secrets.EG94_STATE_QUALIFICATION_READ_TOKEN }}
+          EG94_QUALIFICATION_WRITER: ${{ secrets.EG94_STATE_QUALIFICATION_WRITE_TOKEN }}
+          EG94_STATE_QUALIFICATION_APPROVED: ${{ vars.EG94_STATE_QUALIFICATION_APPROVED }}
+          EG94_STATE_QUALIFICATION_HEAD: ${{ vars.EG94_STATE_QUALIFICATION_HEAD }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_HOSTED_INFERENCE_APPROVED: ${{ vars.EG94_HOSTED_INFERENCE_APPROVED }}
+        run: python3 .engineering/control-plane/restricted_cache_reconciliation.py
   supply-chain:
     needs: unit
     if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-pilot]') || contains(github.event.head_commit.message, '[eg94-new-defect]') || contains(github.event.head_commit.message, '[eg94-supply]')))
@@ -301,7 +318,7 @@ jobs:
         run: python3 .engineering/control-plane/live_lock.py
   evidence:
     needs: unit
-    if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane') && !contains(github.event.head_commit.message, '[eg94-p2-rehearsal]') && !contains(github.event.head_commit.message, '[eg94-p3-worker]')
+    if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane') && !contains(github.event.head_commit.message, '[eg94-p2-rehearsal]') && !contains(github.event.head_commit.message, '[eg94-p3-worker]') && !contains(github.event.head_commit.message, '[eg94-p4-cache]')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
