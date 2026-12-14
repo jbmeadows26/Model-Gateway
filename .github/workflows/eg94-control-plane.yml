@@ -20,7 +20,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Test deterministic policy and isolated supervisor
-        if: ${{ !contains(github.event.head_commit.message, '[eg94-p4-cache]') }}
+        if: ${{ !contains(github.event.head_commit.message, '[eg94-p4-cache]') && !contains(github.event.head_commit.message, '[eg94-p0-production]') }}
         shell: bash
         run: |
           set -euo pipefail
@@ -45,6 +45,11 @@ jobs:
         run: |
           cd .engineering/control-plane
           python3 -m unittest -v test_restricted_cache_reconciliation
+      - name: Test only production integrity and shared quota controls
+        if: contains(github.event.head_commit.message, '[eg94-p0-production]')
+        run: |
+          cd .engineering/control-plane
+          python3 -m unittest -v test_production_integrity test_rest_quota
   credential-negative:
     needs: unit
     if: (github.event_name == 'push' && !contains(github.event.head_commit.message, '[eg94-new-defect]') && (github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-probe]') || contains(github.event.head_commit.message, '[eg94-pilot]') || contains(github.event.head_commit.message, '[eg94-new-defect]'))))) || (github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-queue]'))
@@ -318,7 +323,7 @@ jobs:
         run: python3 .engineering/control-plane/live_lock.py
   evidence:
     needs: unit
-    if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane') && !contains(github.event.head_commit.message, '[eg94-p2-rehearsal]') && !contains(github.event.head_commit.message, '[eg94-p3-worker]') && !contains(github.event.head_commit.message, '[eg94-p4-cache]')
+    if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane') && !contains(github.event.head_commit.message, '[eg94-p2-rehearsal]') && !contains(github.event.head_commit.message, '[eg94-p3-worker]') && !contains(github.event.head_commit.message, '[eg94-p4-cache]') && !contains(github.event.head_commit.message, '[eg94-p0-production]')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -783,6 +788,28 @@ jobs:
               assert policy.get("can_admins_bypass") is False
               print("ACTUAL ENVIRONMENT POLICY GATE PASS; no inference requested")
           PY
+  production-policy-audit:
+    needs: unit
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && github.event.forced == false && github.event.deleted == false && contains(github.event.head_commit.message, '[eg94-p0-production]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      deployments: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Read actual environment policies and effective workflow variables without production secrets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_HOSTED_INFERENCE_APPROVED: ${{ vars.EG94_HOSTED_INFERENCE_APPROVED }}
+          EG94_HISTORICAL_CACHE_APPROVED: ${{ vars.EG94_HISTORICAL_CACHE_APPROVED }}
+          EG94_HISTORICAL_PUBLICATION_APPROVED: ${{ vars.EG94_HISTORICAL_PUBLICATION_APPROVED }}
+        run: python3 .engineering/control-plane/production_policy_audit.py
   p2-combined:
     needs: unit
     if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && github.event.forced == false && github.event.deleted == false && github.run_attempt == 1 && contains(github.event.head_commit.message, '[eg94-p2-rehearsal]') && vars.EG94_STATE_MIGRATION_READY == 'false' && vars.EG94_HOSTED_INFERENCE_APPROVED == 'false'

@@ -54,11 +54,17 @@ class RequestBudget:
             raise ValueError("invalid authenticated core quota")
         self.limit=core["limit"];self.remaining=core["remaining"];self.reset=core["reset"]
         self.used={"routine":0,"historical":0}
+        self.shared_caps={}
         self.lock=threading.Lock()
+    def restrict(self,category,grant):
+        with self.lock:
+            if category not in self.CAPS or type(grant) is not int or not 0<grant<=self.CAPS[category] or self.used[category]!=0 or category in self.shared_caps:
+                raise ValueError("invalid shared REST reservation")
+            self.shared_caps[category]=grant
     def claim(self,category):
         with self.lock:
             floor=max(256,(self.limit*self.FLOOR[category]+99)//100)
-            cap=min(self.CAPS[category],self.limit*(25 if category=="routine" else 10)//100)
+            cap=min(self.CAPS[category],self.limit*(25 if category=="routine" else 10)//100,self.shared_caps.get(category,self.CAPS[category]))
             if self.remaining<=floor or self.used[category]>=cap:
                 raise QuotaDeferred("shared API headroom or invocation cap reached")
             self.remaining-=1;self.used[category]+=1
@@ -502,11 +508,30 @@ def cache_job():
     if api.budget.remaining<=max(256,(api.budget.limit*90+99)//100):
         raise QuotaDeferred("historical cache reconciliation deferred before state access")
     store=state_store_from_env(writable=True)
+    from rest_quota import Coordinator
+    # Exact trusted job identity. Do not infer attribution for other jobs or
+    # ChatGPT connector traffic. Admission requires a durable CAS grant.
+    if os.environ.get("GITHUB_JOB")!="historical-cache":
+        raise ValueError("wrong shared quota reservation owner")
+    identity=os.environ["GITHUB_RUN_ID"]+":"+os.environ["GITHUB_RUN_ATTEMPT"]+":historical-cache"
+    head=os.environ["GITHUB_SHA"]
+    coordinator=Coordinator(store)
+    grant=coordinator.reserve(identity,"historical-cache",head,"historical",
+        {"limit":api.budget.limit,"remaining":api.budget.remaining,"reset":api.budget.reset})
+    api.budget.restrict("historical",grant)
     try:
         result=persistent_historical_reconciliation(api,historical_reconciliation_start(),store)
         print("EG96 PERSISTENT HISTORICAL INTAKE:",json.dumps(result,sort_keys=True),flush=True)
         with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
             f.write(json.dumps(result,sort_keys=True)+"\n")
+        # Settle only after normal bounded intake and exact transport accounting.
+        # Exceptions/cancellation leave the grant held for independent audit.
+        telemetry=api.telemetry()
+        attempts=sum(v for k,v in telemetry["transportAttempts"].items() if k.startswith("historical:"))
+        if attempts!=api.budget.snapshot()["requests"]["historical"]:
+            raise ValueError("ambiguous historical consumption; reservation retained")
+        coordinator.settle(identity,"historical-cache",head,attempts)
+        print("SHARED REST RESERVATION:",json.dumps({"actor":"historical-cache","identity":identity,"granted":grant,"consumed":attempts},sort_keys=True),flush=True)
         if result["unexamined"] or result["unverified"]:
             raise QuotaDeferred("historical coverage incomplete; durable verified receipts retained")
     finally:

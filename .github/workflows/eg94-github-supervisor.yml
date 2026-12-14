@@ -88,7 +88,7 @@ jobs:
           EG94_HISTORICAL_CACHE_APPROVED: ${{ vars.EG94_HISTORICAL_CACHE_APPROVED }}
         run: |
           install -d "$RUNNER_TEMP/eg94-cache"
-          cp .engineering/control-plane/{github_supervisor,state_boundary,state_qualification,ledger,probe}.py "$RUNNER_TEMP/eg94-cache/"
+          cp .engineering/control-plane/{github_supervisor,state_boundary,state_qualification,ledger,probe,rest_quota}.py "$RUNNER_TEMP/eg94-cache/"
           cd "$RUNNER_TEMP/eg94-cache"
           python3 -c 'from github_supervisor import cache_job; cache_job()'
 

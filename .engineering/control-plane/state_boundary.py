@@ -4,18 +4,37 @@ The existing product repository and workflow are unchanged. A separately
 restricted state-only credential is REQUIRED; this adapter cannot prove the
 credential's actual server-side scope. Never expose either token to a model.
 """
+import base64
+import binascii
 import json
 import os
 import threading
+import time
 from urllib.request import Request,build_opener
 from urllib.error import HTTPError
-from ledger import GitHubStore,Conflict,STATE_URLS,BRANCH,API_BASE,authorize_request
+from ledger import GitHubStore,Conflict,STATE_URLS,BRANCH,API_BASE,URL,SHA,validate,authorize_request
 from probe import NoRedirect
-from state_qualification import quota_snapshot,response_quota,QuotaBlocked,ADMISSION,MIN_BUFFER
+from state_qualification import quota_snapshot,response_quota,QuotaBlocked,ADMISSION,MIN_BUFFER,blob_sha,state_bytes
 
 STATE_REPO="jbmeadows26/Model-Gateway-State"
 STATE_BASE="https://api.github.com/repos/"+STATE_REPO
 STATE_QUERY="?ref=engineering%2Fcontrol-plane-state"
+
+def decode_state_object(obj):
+    """Normalize only LF/CRLF wrapping and authenticate the exact Git blob."""
+    if (type(obj) is not dict or obj.get("encoding")!="base64"
+        or not isinstance(obj.get("sha"),str) or not SHA.fullmatch(obj["sha"])
+        or not isinstance(obj.get("content"),str)):
+        raise ValueError("invalid state object")
+    encoded=obj["content"].replace("\r\n","\n").replace("\n","")
+    try:raw=base64.b64decode(encoded,validate=True)
+    except (binascii.Error,ValueError):
+        raise ValueError("malformed state Base64") from None
+    if base64.b64encode(raw).decode("ascii")!=encoded:
+        raise ValueError("noncanonical state Base64")
+    if blob_sha(raw)!=obj["sha"]:
+        raise ValueError("state blob digest mismatch")
+    return obj["sha"],raw
 
 class StateConflict(Conflict):
     def __init__(self,status):
@@ -35,6 +54,50 @@ class SeparatedStateStore(GitHubStore):
         self._quota_lock=threading.Lock()
         self._remaining={}
         self._blocked=False
+
+    def _verified_object(self):
+        sha,raw=decode_state_object(self.request("GET",URL+STATE_QUERY))
+        state=json.loads(raw);validate(state)
+        return state,sha,raw
+
+    def load(self):
+        try:
+            state,sha,_=self._verified_object()
+            return state,sha
+        except Exception:
+            self._blocked=True
+            raise
+
+    def save(self,previous,sha,updated):
+        if not self._writable or self._blocked:
+            raise ValueError("state writer unavailable")
+        validate(previous);raw=state_bytes(updated)
+        if not isinstance(sha,str) or not SHA.fullmatch(sha) or updated["revision"]!=previous["revision"]+1:
+            raise ValueError("invalid state revision")
+        expected=blob_sha(raw)
+        body={"branch":BRANCH,"sha":sha,"message":"EG94: assignment ledger revision "+str(updated["revision"]),
+              "content":base64.b64encode(raw).decode("ascii")}
+        # Only a server-confirmed CAS conflict may be retried by the caller.
+        # A success with unverified response/read-back is ambiguous: audit,
+        # never submit a second PUT.
+        try:result=self.request("PUT",URL,body)
+        except StateConflict:raise
+        except Exception:
+            self._blocked=True
+            raise
+        try:
+            if type(result) is not dict or type(result.get("content")) is not dict or result["content"].get("sha")!=expected:
+                raise ValueError("state write digest mismatch; audit")
+            for attempt in range(4):
+                state,actual,data=self._verified_object()
+                if (actual,data)==(expected,raw):return
+                if actual!=sha or state!=previous:
+                    raise ValueError("unexpected state after write; audit")
+                if attempt==3:raise ValueError("state read-back incomplete; audit")
+                time.sleep(attempt+1)
+        except Exception:
+            self._blocked=True
+            raise
 
     def request(self,method,url,body=None):
         # Validate original operation before mapping the exact state endpoints.
