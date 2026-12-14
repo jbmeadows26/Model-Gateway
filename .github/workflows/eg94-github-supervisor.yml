@@ -54,13 +54,43 @@ jobs:
           PUBLISH_INBOX: 'true'
           # Reconcile from a fixed audited floor on scheduled/manual runs only.
           # Advancing the floor requires explicit independent expiry reconciliation.
-          REPOSITORY_INTAKE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
+          REPOSITORY_INTAKE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && !(vars.EG94_STATE_MIGRATION_READY == 'true' && vars.EG94_HISTORICAL_CACHE_APPROVED == 'true' && vars.EG94_HISTORICAL_PUBLICATION_APPROVED != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED == 'false') && 'true' || 'false' }}
           # Historical publication remains disabled until separate owner approval.
           PUBLISH_REPOSITORY_INBOX: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && vars.EG94_HISTORICAL_PUBLICATION_APPROVED == 'true' && 'true' || 'false' }}
         run: |
           install -d "$RUNNER_TEMP/eg94-supervisor"
           cp .engineering/control-plane/github_supervisor.py "$RUNNER_TEMP/eg94-supervisor/"
           python3 -I "$RUNNER_TEMP/eg94-supervisor/github_supervisor.py"
+
+  historical-cache:
+    needs: policy
+    # Separate protected writer; never give state credentials to the normal
+    # supervisor or to model jobs. Publication remains on the existing path.
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.ref == format('refs/heads/{0}',github.event.repository.default_branch) && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && vars.EG94_STATE_MIGRATION_READY == 'true' && vars.EG94_HISTORICAL_CACHE_APPROVED == 'true' && vars.EG94_HISTORICAL_PUBLICATION_APPROVED != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED == 'false'
+    environment: engineering-state
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Persist bounded authenticated historical receipts without publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EG94_STATE_TOKEN: ${{ secrets.EG94_STATE_WRITE_TOKEN }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_HOSTED_INFERENCE_APPROVED: ${{ vars.EG94_HOSTED_INFERENCE_APPROVED }}
+          EG94_HISTORICAL_CACHE_APPROVED: ${{ vars.EG94_HISTORICAL_CACHE_APPROVED }}
+        run: |
+          install -d "$RUNNER_TEMP/eg94-cache"
+          cp .engineering/control-plane/{github_supervisor,state_boundary,state_qualification,ledger,probe}.py "$RUNNER_TEMP/eg94-cache/"
+          cd "$RUNNER_TEMP/eg94-cache"
+          python3 -c 'from github_supervisor import cache_job; cache_job()'
 
   replay-event:
     if: github.event_name == 'push'

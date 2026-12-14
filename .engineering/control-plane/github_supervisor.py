@@ -483,6 +483,35 @@ def bounded_repository_intake(api,since,*,write=False,cache=None):
     return repository_intake(api,since,write=write,max_verifications=12,cache=cache)
 
 
+def persistent_historical_reconciliation(api,since,store):
+    """No publication and no acceptance promotion from the durable cache."""
+    return bounded_repository_intake(api,since,write=False,cache=HistoricalReceiptCache(store))
+
+def cache_job():
+    # Only an explicitly approved protected scheduled/manual job may supply
+    # production state credentials. No cache secret in the ordinary supervisor.
+    if (os.environ.get("GITHUB_REPOSITORY")!=REPO or os.environ.get("GITHUB_EVENT_NAME") not in {"schedule","workflow_dispatch"}
+        or os.environ.get("EG94_HISTORICAL_CACHE_APPROVED")!="true"
+        or os.environ.get("EG94_STATE_MIGRATION_READY")!="true"
+        or os.environ.get("EG94_HOSTED_INFERENCE_APPROVED")!="false"):
+        raise ValueError("persistent historical cache not authorized")
+    from state_boundary import state_store_from_env
+    api=API(os.environ["GH_TOKEN"],budgeted=True)
+    api.category="historical"
+    # Check existing reserve before accessing the private ledger.
+    if api.budget.remaining<=max(256,(api.budget.limit*90+99)//100):
+        raise QuotaDeferred("historical cache reconciliation deferred before state access")
+    store=state_store_from_env(writable=True)
+    try:
+        result=persistent_historical_reconciliation(api,historical_reconciliation_start(),store)
+        print("EG96 PERSISTENT HISTORICAL INTAKE:",json.dumps(result,sort_keys=True),flush=True)
+        with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
+            f.write(json.dumps(result,sort_keys=True)+"\n")
+        if result["unexamined"] or result["unverified"]:
+            raise QuotaDeferred("historical coverage incomplete; durable verified receipts retained")
+    finally:
+        print("SUPERVISOR CACHE API BUDGET:",json.dumps(api.telemetry(),sort_keys=True),flush=True)
+
 def main():
     if os.environ.get("GITHUB_REPOSITORY")!=REPO or os.environ.get("GITHUB_EVENT_NAME") not in {"push","schedule","workflow_run","workflow_dispatch"}: raise ValueError("wrong execution scope")
     api=API(os.environ["GH_TOKEN"],budgeted=True)

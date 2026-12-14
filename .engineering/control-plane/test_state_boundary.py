@@ -7,6 +7,8 @@ from urllib.error import HTTPError
 
 class StateBoundaryTests(unittest.TestCase):
     def setUp(self):
+        self.quota=patch("state_boundary.quota_snapshot",return_value={"limit":5000,"remaining":5000,"reset":1})
+        self.admission=self.quota.start();self.addCleanup(self.quota.stop)
         self.store=SeparatedStateStore("product-read-fixture","state-only-fixture")
         self.body={"branch":BRANCH,"sha":"a"*40,"message":"EG94: fixture","content":"e30="}
     def test_reject_shared_or_empty_credentials(self):
@@ -14,7 +16,7 @@ class StateBoundaryTests(unittest.TestCase):
             with self.subTest(a=a,b=b):
                 with self.assertRaises(ValueError): SeparatedStateStore(a,b)
     def test_all_state_paths_use_only_state_boundary(self):
-        with patch.object(self.store,"_state_request",return_value={}) as state,patch.object(GitHubStore,"request") as product:
+        with patch.object(self.store,"_state_request",return_value={}) as state,patch.object(SeparatedStateStore,"_product_request") as product:
             for url in STATE_URLS:
                 target=STATE_BASE+url[len(API_BASE):]
                 self.store.request("GET",url+STATE_QUERY)
@@ -23,7 +25,7 @@ class StateBoundaryTests(unittest.TestCase):
                 state.assert_called_with("PUT",target,self.body)
             product.assert_not_called()
     def test_product_evidence_is_read_only(self):
-        with patch.object(GitHubStore,"request",return_value={}) as product,patch.object(self.store,"_state_request") as state:
+        with patch.object(SeparatedStateStore,"_product_request",return_value={}) as product,patch.object(self.store,"_state_request") as state:
             self.store.request("GET",API_BASE+"/pulls/95")
             product.assert_called_once_with("GET",API_BASE+"/pulls/95",None)
             state.assert_not_called()
@@ -42,23 +44,23 @@ class StateBoundaryTests(unittest.TestCase):
     def test_state_http_request_never_uses_product_token(self):
         with patch("state_boundary.build_opener") as opener:
             response=opener.return_value.open.return_value.__enter__.return_value
-            response.read.return_value=b"{}"
+            response.read.return_value=b"{}";response.status=200;response.headers={"X-RateLimit-Remaining":"4999"}
             self.store.request("PUT",URL,self.body)
             req=opener.return_value.open.call_args.args[0]
             self.assertEqual(req.full_url,STATE_BASE+URL[len(API_BASE):])
             self.assertEqual(req.get_header("Authorization"),"Bearer state-only-fixture")
             self.assertEqual(req.get_method(),"PUT")
     def test_product_http_request_never_uses_state_token(self):
-        with patch("ledger.build_opener") as opener:
+        with patch("state_boundary.build_opener") as opener:
             response=opener.return_value.open.return_value.__enter__.return_value
-            response.read.return_value=b"{}"
+            response.read.return_value=b"{}";response.status=200;response.headers={"X-RateLimit-Remaining":"4999"}
             self.store.request("GET",API_BASE+"/pulls/95")
             req=opener.return_value.open.call_args.args[0]
             self.assertEqual(req.full_url,API_BASE+"/pulls/95")
             self.assertEqual(req.get_header("Authorization"),"Bearer product-read-fixture")
     def test_state_conflict_remains_fail_closed(self):
         with patch("state_boundary.build_opener") as opener:
-            opener.return_value.open.side_effect=HTTPError("https://api.github.com",409,"conflict",{},None)
+            opener.return_value.open.side_effect=HTTPError("https://api.github.com",409,"conflict",{"X-RateLimit-Remaining":"4999"},None)
             with self.assertRaises(Conflict): self.store.request("PUT",URL,self.body)
 
 
@@ -85,3 +87,39 @@ class ActivationTests(unittest.TestCase):
             store.request('PUT',URL,body)
             state.assert_called_once_with('PUT',STATE_BASE+URL[len(API_BASE):],body)
             product.assert_not_called()
+
+class StateQuotaTests(unittest.TestCase):
+    def setUp(self):
+        self.body={"branch":BRANCH,"sha":"a"*40,"message":"EG94: fixture","content":"e30="}
+    def test_separate_admission_before_network_and_write(self):
+        from state_boundary import QuotaBlocked
+        with patch("state_boundary.quota_snapshot",side_effect=[{"limit":5000,"remaining":319,"reset":1}]) as quota,patch("state_boundary.build_opener") as opener:
+            a=SeparatedStateStore("p","w")
+            with self.assertRaises(QuotaBlocked):a.request("PUT",URL,self.body)
+            with self.assertRaises(QuotaBlocked):a.request("GET",API_BASE+"/pulls/95")
+            quota.assert_called_once_with("w","writer");opener.assert_not_called()
+    def test_product_and_state_read_independent_admission_and_buffer(self):
+        from state_boundary import QuotaBlocked
+        with patch("state_boundary.quota_snapshot",return_value={"limit":5000,"remaining":5000,"reset":1}) as quota,patch("state_boundary.build_opener") as opener:
+            a=SeparatedStateStore("p","r",writable=False)
+            r=opener.return_value.open.return_value.__enter__.return_value
+            r.status=200;r.read.return_value=b"{}";r.headers={"X-RateLimit-Remaining":"4999"}
+            a.request("GET",API_BASE+"/pulls/95")
+            r.headers={"X-RateLimit-Remaining":"256"}
+            a.request("GET",URL+STATE_QUERY)
+            with self.assertRaises(QuotaBlocked):a.request("GET",URL+STATE_QUERY)
+            self.assertEqual([x.args for x in quota.call_args_list],[("p","product"),("r","reader")])
+            self.assertEqual(opener.return_value.open.call_count,2)
+    def test_rate_denial_not_conflict_and_no_retry(self):
+        import io
+        from state_boundary import QuotaBlocked
+        for status,headers,body in ((403,{"X-RateLimit-Remaining":"0"},b'{"message":"API rate limit exceeded"}'),
+            (429,{"X-RateLimit-Remaining":"4999"},b'{}'),
+            (403,{"X-RateLimit-Remaining":"4999","Retry-After":"3"},b'{"message":"Forbidden"}'),
+            (409,{},b'{}')):
+            with patch("state_boundary.quota_snapshot",return_value={"limit":5000,"remaining":5000,"reset":1}),patch("state_boundary.build_opener") as opener:
+                a=SeparatedStateStore("p","w")
+                opener.return_value.open.side_effect=HTTPError(URL,status,"fixture",headers,io.BytesIO(body))
+                with self.assertRaises(QuotaBlocked):a.request("PUT",URL,self.body)
+                with self.assertRaises(QuotaBlocked):a.request("PUT",URL,self.body)
+                opener.return_value.open.assert_called_once()

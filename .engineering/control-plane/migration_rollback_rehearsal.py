@@ -39,7 +39,8 @@ def rehearse(original,head):
     recovery_token="rehearsal-local-recovery-fixture"
     counts={"shadowWrites":0,"legacyFixtureWrites":0,"staleConflicts":0}
     class Response:
-        def __init__(self,result):self.raw=json.dumps(result).encode()
+        def __init__(self,result):
+            self.raw=json.dumps(result).encode();self.status=200;self.headers={"X-RateLimit-Remaining":"4999"}
         def read(self,n):return self.raw[:n]
         def __enter__(self):return self
         def __exit__(self,*args):return False
@@ -65,7 +66,7 @@ def rehearse(original,head):
             require(body["branch"]==ledger.BRANCH,"unexpected fixture branch")
             if body["sha"]!=current:
                 counts["staleConflicts"]+=1
-                raise HTTPError(url,409,"fixture CAS conflict",{},io.BytesIO(b""))
+                raise HTTPError(url,409,"fixture CAS conflict",{"X-RateLimit-Remaining":"4999"},io.BytesIO(b""))
             data=base64.b64decode(body["content"],validate=True)
             old=json.loads(raw);new=json.loads(data)
             ledger.validate(old);ledger.validate(new)
@@ -85,7 +86,7 @@ def rehearse(original,head):
              "message":"EG94: isolated rollback rehearsal","content":base64.b64encode(raw).decode()})
         require(result["content"]["sha"]==q.blob_sha(raw),"isolated write digest mismatch")
         return q.blob_sha(raw),raw
-    with patch("ledger.build_opener",return_value=transport),patch("state_boundary.build_opener",return_value=transport):
+    with patch("ledger.build_opener",return_value=transport),patch("state_boundary.build_opener",return_value=transport),patch("state_boundary.quota_snapshot",return_value={"limit":5000,"remaining":5000,"reset":1}):
         # Never change even the process's migration flags to true. Instantiate
         # the existing adapter directly with synthetic test-only credentials.
         require(os.environ.get("EG94_STATE_MIGRATION_READY")=="false","migration flag not explicitly false")
