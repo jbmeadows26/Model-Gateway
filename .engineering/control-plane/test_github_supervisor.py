@@ -502,3 +502,37 @@ class BoundedEvidenceTests(unittest.TestCase):
         b=RequestBudget({"limit":300,"remaining":256,"reset":1})
         with self.assertRaises(QuotaDeferred):b.claim("routine")
         self.assertEqual(API.safe_headers({"Authorization":"secret","Retry-After":"bad","X-RateLimit-Used":"12"}),{"X-RateLimit-Limit":None,"X-RateLimit-Remaining":None,"X-RateLimit-Used":12,"X-RateLimit-Reset":None,"Retry-After":None})
+
+class PersistentReconciliationTests(unittest.TestCase):
+    def test_successive_batches_use_same_durable_cache_without_reverification(self):
+        import copy,sys
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from github_supervisor import persistent_historical_reconciliation,RequestBudget
+        class Conflict(RuntimeError):pass
+        class Store:
+            def __init__(self):self.state={"revision":7};self.blob="7";self.writes=0
+            def load(self):return copy.deepcopy(self.state),self.blob
+            def save(self,old,blob,new):
+                if blob!=self.blob:raise Conflict()
+                self.state=copy.deepcopy(new);self.blob=str(new["revision"]);self.writes+=1
+        api,inventory,verify=HistoricalPublicationBudgetTests().make_batch(25)
+        api.budget=RequestBudget({"limit":5000,"remaining":5000,"reset":1})
+        store=Store();since="2026-12-09T00:00:00Z"
+        with patch.dict(sys.modules,{"ledger":SimpleNamespace(Conflict=Conflict)}),inventory,verify as check:
+            results=[persistent_historical_reconciliation(api,since,store) for _ in range(3)]
+            self.assertEqual(check.call_count,25)
+        self.assertEqual([x["verification_attempts"] for x in results],[12,12,1])
+        self.assertEqual([x["cache_hits"] for x in results],[0,12,24])
+        self.assertEqual([len(x["unexamined"]) for x in results],[13,1,0])
+        self.assertEqual(store.writes,3)
+        self.assertEqual(len(store.state["historicalReceiptCacheV1"]),25)
+        self.assertEqual(api.comments,[])
+    def test_cache_job_gate_blocks_before_credential_access(self):
+        from github_supervisor import cache_job
+        from unittest.mock import patch
+        env={"GITHUB_REPOSITORY":"jbmeadows26/Model-Gateway","GITHUB_EVENT_NAME":"schedule","EG94_STATE_MIGRATION_READY":"false",
+             "EG94_HISTORICAL_CACHE_APPROVED":"true","EG94_HOSTED_INFERENCE_APPROVED":"false"}
+        with patch.dict("os.environ",env,clear=True),patch("github_supervisor.API") as api:
+            with self.assertRaises(ValueError):cache_job()
+            api.assert_not_called()

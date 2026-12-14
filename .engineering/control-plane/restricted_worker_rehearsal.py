@@ -17,15 +17,30 @@ PIN="e4247d1a4cd0ae3a4d8dcfe25dde4d50bc8ee35c"
 URL=b.STATE_BASE+q.LOCK
 READ=URL+"?ref="+quote(BRANCH,safe="")
 
+class RehearsalReader(b.SeparatedStateStore):
+    def _authorize_transport(self,token,role,method,url,body):
+        if token!=self._state_token or role!="reader" or self._writable or method!="GET" or url!=READ or body is not None:
+            raise ValueError("rehearsal reader target denied")
+
 class RehearsalStore(b.SeparatedStateStore):
     """Use the actual metered production HTTP transport, only on this fixture."""
     def __init__(self,product,reader,writer):
         super().__init__(product,writer,writable=True)
-        self.reader=b.SeparatedStateStore(product,reader,writable=False)
+        self.reader=RehearsalReader(product,reader,writable=False)
         self.closed=False
+    def _authorize_transport(self,token,role,method,url,body):
+        if self.closed or token!=self._state_token or role!="writer" or not self._writable:
+            raise ValueError("rehearsal writer suspended or identity mismatch")
+        if method=="GET" and url==READ and body is None:return
+        if (method!="PUT" or url!=URL or type(body) is not dict or set(body)!={"branch","sha","message","content"}
+            or body["branch"]!=BRANCH or body["message"]!="EG94 qualification: disposable credential test"
+            or not isinstance(body["sha"],str) or not ledger.SHA.fullmatch(body["sha"])
+            or not isinstance(body["content"],str) or len(body["content"])>100000):
+            raise ValueError("rehearsal writer target denied")
     def request(self,*args,**kwargs):
         raise ValueError("canonical production paths disabled in rehearsal")
     def load(self):
+        if self.closed:raise ValueError("worker suspended")
         result=self.reader._execute(self.reader._state_token,"reader","GET",READ,None)
         raw=base64.b64decode(result["content"],validate=True)
         if result["encoding"]!="base64" or q.blob_sha(raw)!=result["sha"]:
@@ -65,6 +80,17 @@ def main():
     make=lambda:RehearsalStore(product,reader,writer)
     worker=make();initial,sha=worker.load()
     require(sha==PIN and initial["lease"] is None and "historicalReceiptCacheV1" not in initial,"new fixture not exact clean baseline")
+    # Authenticate the optional cache input before the first fixture write.
+    # A low quota or denied historical budget never strands a reserved lease.
+    from github_supervisor import API,QuotaDeferred,HistoricalReceiptCache,repository_receipt
+    cache_status="DEFERRED";run=None;receipt=None;api=None
+    try:
+        api=API(product,budgeted=True);api.category="historical"
+        run=api.call("GET","/actions/runs/48519518914/attempts/1")
+        receipt=repository_receipt(api,run)
+        require(receipt["head"]=="6ae3c26476d8ca9d9c7e11631198ca000b3f73c5" and receipt["failed_jobs"]==[149058449533],"historical receipt identity mismatch")
+    except QuotaDeferred:run=None;receipt=None
+    if api is not None:print("REHEARSAL CACHE API:",json.dumps(api.telemetry(),sort_keys=True),flush=True)
     now=int(time.time())
     assignment={"role":"qa","task":"isolated-restart-fixture-"+head[:12],"sourceHead":head,"checkoutHead":head,
         "sourceBranch":q.QUALIFICATION_BRANCH,"workflow":".github/workflows/eg94-control-plane.yml","jobName":"restricted-worker-rehearsal",
@@ -92,21 +118,13 @@ def main():
     require(state==recovered and reserve(state) is None and a.entries(state)[key]["lease"] is None,"recovered assignment reopened")
     # Actual cache adapter uses a fresh reader/worker transport; only a real
     # authenticated historical receipt is admitted, and only above 90% quota.
-    from github_supervisor import API,QuotaDeferred,HistoricalReceiptCache,repository_receipt
-    cache_status="DEFERRED";api=API(product,budgeted=True);api.category="historical"
-    try:
-        run=api.call("GET","/actions/runs/48519518914/attempts/1")
-        receipt=repository_receipt(api,run)
-        require(receipt["head"]=="6ae3c26476d8ca9d9c7e11631198ca000b3f73c5" and receipt["failed_jobs"]==[149058449533],"historical receipt identity mismatch")
-    except QuotaDeferred:pass
-    else:
+    if run is not None and receipt is not None:
         cache=HistoricalReceiptCache(again);require(cache.lookup(run) is None,"fixture cache not empty")
         cache.remember(run,receipt);require(cache.flush(),"authenticated cache write missing")
         again.suspend();again=make();cache=HistoricalReceiptCache(again)
         require(cache.lookup(run)==receipt,"authenticated cache not recovered after restart")
         cache.remember(run,receipt);require(not cache.flush(),"duplicate cache write")
         cache_status="PASS"
-    print("REHEARSAL CACHE API:",json.dumps(api.telemetry(),sort_keys=True),flush=True)
     state,blob=again.load()
     clean=copy.deepcopy(state)
     del clean["stage4Assignments"][key]

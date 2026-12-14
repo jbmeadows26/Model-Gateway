@@ -86,7 +86,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Verify isolated environment, restricted credentials and disposable CAS
-        if: '!contains(github.event.head_commit.message, ''[eg94-p3-worker]'')'
+        if: ${{ !contains(github.event.head_commit.message, '[eg94-p3-worker]') }}
         env:
           GH_TOKEN: ${{ github.token }}
           EG94_QUALIFICATION_READER: ${{ secrets.EG94_STATE_QUALIFICATION_READ_TOKEN }}

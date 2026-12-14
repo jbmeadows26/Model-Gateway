@@ -123,3 +123,32 @@ class StateQuotaTests(unittest.TestCase):
                 with self.assertRaises(QuotaBlocked):a.request("PUT",URL,self.body)
                 with self.assertRaises(QuotaBlocked):a.request("PUT",URL,self.body)
                 opener.return_value.open.assert_called_once()
+
+class TransportTargetTests(unittest.TestCase):
+    def test_direct_metered_transport_cannot_bypass_scope(self):
+        from state_boundary import SeparatedStateStore
+        a=SeparatedStateStore("p","w")
+        with patch("state_boundary.quota_snapshot") as quota,patch("state_boundary.build_opener") as opener:
+            for token,role,method,url,body in (
+                ("p","product","GET",URL+STATE_QUERY,None),
+                ("w","writer","GET",STATE_BASE+"/contents/README.md?ref=main",None),
+                ("p","writer","GET",STATE_BASE+URL[len(API_BASE):]+STATE_QUERY,None),
+                ("w","writer","GET",URL+STATE_QUERY,None)):
+                with self.subTest(url=url,role=role),self.assertRaises(ValueError):
+                    a._execute(token,role,method,url,body)
+            quota.assert_not_called();opener.assert_not_called()
+    def test_rehearsal_scope_cannot_touch_original_or_production(self):
+        import restricted_worker_rehearsal as r
+        import state_qualification as q
+        a=r.RehearsalStore("p","r","w")
+        with patch("state_boundary.quota_snapshot") as quota,patch("state_boundary.build_opener") as opener:
+            for branch in (q.DISPOSABLE,q.LEGACY,"main"):
+                with self.assertRaises(ValueError):
+                    a._execute("w","writer","PUT",r.URL,q.payload(branch,"a"*40,b"{}"))
+            with self.assertRaises(ValueError):
+                a.reader._execute("r","reader","GET",q.read_url(q.STATE,q.NAMES[-1],q.DISPOSABLE),None)
+            with self.assertRaises(ValueError):
+                a.request("GET",URL+STATE_QUERY)
+            a.suspend()
+            with self.assertRaises(ValueError):a._execute("w","writer","GET",r.READ,None)
+            quota.assert_not_called();opener.assert_not_called()

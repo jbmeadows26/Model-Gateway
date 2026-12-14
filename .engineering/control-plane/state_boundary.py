@@ -65,7 +65,25 @@ class SeparatedStateStore(GitHubStore):
             raise ValueError("state repository operation denied")
         return self._execute(self._state_token,"writer" if self._writable else "reader",method,url,body)
 
+    def _authorize_transport(self,token,role,method,url,body):
+        # Revalidate the final network target, including direct calls to the
+        # transport helper. No caller-provided URL or role overrides.
+        if role=="product" and token==self.token and method=="GET":
+            authorize_request(method,url,body)
+            if url in {u+STATE_QUERY for u in STATE_URLS}:
+                raise ValueError("product state reads denied by separated transport")
+            return
+        if token!=self._state_token or role!=("writer" if self._writable else "reader"):
+            raise ValueError("state transport identity mismatch")
+        allowed={STATE_BASE+u[len(API_BASE):] for u in STATE_URLS}
+        if method=="PUT" and self._writable and url in allowed:
+            authorize_request(method,API_BASE+url[len(STATE_BASE):],body)
+        elif method=="GET" and url in {u+STATE_QUERY for u in allowed}:
+            authorize_request(method,API_BASE+url[len(STATE_BASE):],body)
+        else:raise ValueError("state transport target denied")
+
     def _execute(self,token,role,method,url,body):
+        self._authorize_transport(token,role,method,url,body)
         # Serialize this invocation's admission and request, not other
         # workflows sharing GitHub's quota. No automatic retries or reset wait.
         with self._quota_lock:
@@ -100,7 +118,8 @@ class SeparatedStateStore(GitHubStore):
                 self._remaining[role]=min(self._remaining[role],remaining)
                 return json.loads(raw)
         except HTTPError as exc:
-            raw=exc.read(8193) if exc.fp is not None else b""
+            try:raw=exc.read(8193) if exc.fp is not None else b""
+            finally:exc.close()
             if len(raw)>8192:raise ValueError("oversized state error; no authorization evidence") from None
             remaining=response_quota(exc.code,exc.headers,raw)
             self._remaining[role]=min(self._remaining[role],remaining)
