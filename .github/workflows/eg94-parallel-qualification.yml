@@ -18,7 +18,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: eg94-parallel-qualification-${{ contains(github.event.head_commit.message, '[eg94-cpu-reviewer]') && 'reviewer' || 'other' }}
+  group: eg94-parallel-qualification-${{ contains(github.event.head_commit.message, '[eg94-p0-api-diagnostic]') && 'p0-api-diagnostic' || contains(github.event.head_commit.message, '[eg94-cpu-reviewer]') && 'reviewer' || 'other' }}
   cancel-in-progress: false
 jobs:
   qwen3-real-assignment:
@@ -1107,3 +1107,180 @@ jobs:
           path: role-consumer.json
           if-no-files-found: error
           retention-days: 7
+  p0-api-metadata-diagnostic:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && github.run_attempt == 1 && github.event.forced == false && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true' && contains(github.event.head_commit.message, '[eg94-p0-api-diagnostic]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - name: Read-only exact endpoint diagnostics (no production access or inference)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          P0_MODE: metadata
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          from urllib.request import Request, build_opener, HTTPRedirectHandler
+          from urllib.error import HTTPError, URLError
+          
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):
+                  return None
+          
+          base="https://api.github.com/repos/jbmeadows26/Model-Gateway/"
+          token=os.environ["GH_TOKEN"]
+          assert token and os.environ["GITHUB_REPOSITORY"]=="jbmeadows26/Model-Gateway"
+          assert os.environ["GITHUB_REF"]=="refs/heads/engineering/control-plane"
+          assert os.environ["GITHUB_RUN_ATTEMPT"]=="1"
+          run=os.environ["GITHUB_RUN_ID"]
+          assert run.isdecimal()
+          mode=os.environ["P0_MODE"]
+          assert mode in ("metadata","ledger")
+          targets=({"current-run":"actions/runs/"+run,
+                    "original-run":"actions/runs/49229924759",
+                    "intake-attempt":"actions/runs/48519518914/attempts/1"}
+                   if mode=="metadata" else
+                   {"legacy-ledger":"contents/.engineering/control-plane-state.json?ref=engineering%2Fcontrol-plane-state"})
+          names=("X-GitHub-Request-Id","X-Accepted-GitHub-Permissions","X-Accepted-OAuth-Scopes",
+                 "X-OAuth-Scopes","X-RateLimit-Limit","X-RateLimit-Remaining","X-RateLimit-Reset",
+                 "X-RateLimit-Used","X-RateLimit-Resource","Retry-After","Date")
+          def safe_header(value):
+              if value is None:
+                  return None
+              if len(value)>240 or token in value or not re.fullmatch(r"[A-Za-z0-9_:=,; .+/-]*",value):
+                  return "[redacted]"
+              return value
+          def body_category(raw):
+              try:
+                  d=json.loads(raw)
+                  m=d.get("message","")
+              except (ValueError,AttributeError):
+                  return "non-JSON or unreadable response"
+              if not isinstance(m,str):
+                  return "unknown"
+              low=m.lower()
+              for phrase in ("resource not accessible by integration","resource not accessible by personal access token",
+                             "api rate limit exceeded","secondary rate limit","bad credentials","forbidden",
+                             "not found","access denied","suspended","ip allow list","ip allowlist",
+                             "user agent","requires authentication","abuse detection","temporarily blocked"):
+                  if phrase in low:
+                      return phrase
+              return "unrecognized message; raw body withheld"
+          def request(label,path):
+              req=Request(base+path,headers={"Authorization":"Bearer "+token,
+                  "Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"},method="GET")
+              try:
+                  with build_opener(NoRedirect()).open(req,timeout=20) as res:
+                      status=res.status
+                      headers=res.headers
+                      raw=res.read(1000001)
+              except HTTPError as exc:
+                  status=exc.code
+                  headers=exc.headers
+                  raw=exc.read(8193)
+              except URLError:
+                  print("P0 API DIAGNOSTIC:",json.dumps({"label":label,"endpoint":path,"transport":"URLError"}),flush=True)
+                  return False
+              info={"label":label,"endpoint":path,"status":status,
+                    "headers":{name:safe_header(headers.get(name)) for name in names},
+                    "bodyCategory":None if status==200 else body_category(raw)}
+              # Success bodies contain state/evidence: never emit them.
+              print("P0 API DIAGNOSTIC:",json.dumps(info,sort_keys=True),flush=True)
+              return status==200 and len(raw)<=1000000
+          results=[request(label,path) for label,path in targets.items()]
+          print("P0 API DIAGNOSTIC SUMMARY:",json.dumps({"mode":mode,"passed":sum(results),"total":len(results),
+                "stateWrites":0,"modelCalls":0,"authorization":"BLOCKED"}))
+          raise SystemExit(0 if all(results) else 1)
+          PY
+
+  p0-api-ledger-diagnostic:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && github.run_attempt == 1 && github.event.forced == false && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true' && contains(github.event.head_commit.message, '[eg94-p0-api-diagnostic]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: read
+    steps:
+      - name: Read-only exact endpoint diagnostics (no production access or inference)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          P0_MODE: ledger
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          from urllib.request import Request, build_opener, HTTPRedirectHandler
+          from urllib.error import HTTPError, URLError
+          
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):
+                  return None
+          
+          base="https://api.github.com/repos/jbmeadows26/Model-Gateway/"
+          token=os.environ["GH_TOKEN"]
+          assert token and os.environ["GITHUB_REPOSITORY"]=="jbmeadows26/Model-Gateway"
+          assert os.environ["GITHUB_REF"]=="refs/heads/engineering/control-plane"
+          assert os.environ["GITHUB_RUN_ATTEMPT"]=="1"
+          run=os.environ["GITHUB_RUN_ID"]
+          assert run.isdecimal()
+          mode=os.environ["P0_MODE"]
+          assert mode in ("metadata","ledger")
+          targets=({"current-run":"actions/runs/"+run,
+                    "original-run":"actions/runs/49229924759",
+                    "intake-attempt":"actions/runs/48519518914/attempts/1"}
+                   if mode=="metadata" else
+                   {"legacy-ledger":"contents/.engineering/control-plane-state.json?ref=engineering%2Fcontrol-plane-state"})
+          names=("X-GitHub-Request-Id","X-Accepted-GitHub-Permissions","X-Accepted-OAuth-Scopes",
+                 "X-OAuth-Scopes","X-RateLimit-Limit","X-RateLimit-Remaining","X-RateLimit-Reset",
+                 "X-RateLimit-Used","X-RateLimit-Resource","Retry-After","Date")
+          def safe_header(value):
+              if value is None:
+                  return None
+              if len(value)>240 or token in value or not re.fullmatch(r"[A-Za-z0-9_:=,; .+/-]*",value):
+                  return "[redacted]"
+              return value
+          def body_category(raw):
+              try:
+                  d=json.loads(raw)
+                  m=d.get("message","")
+              except (ValueError,AttributeError):
+                  return "non-JSON or unreadable response"
+              if not isinstance(m,str):
+                  return "unknown"
+              low=m.lower()
+              for phrase in ("resource not accessible by integration","resource not accessible by personal access token",
+                             "api rate limit exceeded","secondary rate limit","bad credentials","forbidden",
+                             "not found","access denied","suspended","ip allow list","ip allowlist",
+                             "user agent","requires authentication","abuse detection","temporarily blocked"):
+                  if phrase in low:
+                      return phrase
+              return "unrecognized message; raw body withheld"
+          def request(label,path):
+              req=Request(base+path,headers={"Authorization":"Bearer "+token,
+                  "Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"},method="GET")
+              try:
+                  with build_opener(NoRedirect()).open(req,timeout=20) as res:
+                      status=res.status
+                      headers=res.headers
+                      raw=res.read(1000001)
+              except HTTPError as exc:
+                  status=exc.code
+                  headers=exc.headers
+                  raw=exc.read(8193)
+              except URLError:
+                  print("P0 API DIAGNOSTIC:",json.dumps({"label":label,"endpoint":path,"transport":"URLError"}),flush=True)
+                  return False
+              info={"label":label,"endpoint":path,"status":status,
+                    "headers":{name:safe_header(headers.get(name)) for name in names},
+                    "bodyCategory":None if status==200 else body_category(raw)}
+              # Success bodies contain state/evidence: never emit them.
+              print("P0 API DIAGNOSTIC:",json.dumps(info,sort_keys=True),flush=True)
+              return status==200 and len(raw)<=1000000
+          results=[request(label,path) for label,path in targets.items()]
+          print("P0 API DIAGNOSTIC SUMMARY:",json.dumps({"mode":mode,"passed":sum(results),"total":len(results),
+                "stateWrites":0,"modelCalls":0,"authorization":"BLOCKED"}))
+          raise SystemExit(0 if all(results) else 1)
+          PY
