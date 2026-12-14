@@ -20,7 +20,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Test deterministic policy and isolated supervisor
-        if: ${{ !contains(github.event.head_commit.message, '[eg94-p4-cache]') && !contains(github.event.head_commit.message, '[eg94-p0-production]') }}
+        if: ${{ !contains(github.event.head_commit.message, '[eg94-p4-cache]') && !contains(github.event.head_commit.message, '[eg94-p0-production]') && !contains(github.event.head_commit.message, '[eg94-p0-quota]') }}
         shell: bash
         run: |
           set -euo pipefail
@@ -50,6 +50,11 @@ jobs:
         run: |
           cd .engineering/control-plane
           python3 -m unittest -v test_production_integrity test_rest_quota
+      - name: Test shared REST quota regressions and stale snapshot adversarial controls
+        if: contains(github.event.head_commit.message, '[eg94-p0-quota]')
+        run: |
+          cd .engineering/control-plane
+          python3 -m unittest -v test_rest_quota
   credential-negative:
     needs: unit
     if: (github.event_name == 'push' && !contains(github.event.head_commit.message, '[eg94-new-defect]') && (github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-probe]') || contains(github.event.head_commit.message, '[eg94-pilot]') || contains(github.event.head_commit.message, '[eg94-new-defect]'))))) || (github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-queue]'))
@@ -323,7 +328,7 @@ jobs:
         run: python3 .engineering/control-plane/live_lock.py
   evidence:
     needs: unit
-    if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane') && !contains(github.event.head_commit.message, '[eg94-p2-rehearsal]') && !contains(github.event.head_commit.message, '[eg94-p3-worker]') && !contains(github.event.head_commit.message, '[eg94-p4-cache]') && !contains(github.event.head_commit.message, '[eg94-p0-production]')
+    if: github.event.repository.private == false && (github.ref == 'refs/heads/engineering/control-plane') && !contains(github.event.head_commit.message, '[eg94-p2-rehearsal]') && !contains(github.event.head_commit.message, '[eg94-p3-worker]') && !contains(github.event.head_commit.message, '[eg94-p4-cache]') && !contains(github.event.head_commit.message, '[eg94-p0-production]') && !contains(github.event.head_commit.message, '[eg94-p0-quota]')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

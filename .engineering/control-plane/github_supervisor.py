@@ -516,8 +516,18 @@ def cache_job():
     identity=os.environ["GITHUB_RUN_ID"]+":"+os.environ["GITHUB_RUN_ATTEMPT"]+":historical-cache"
     head=os.environ["GITHUB_SHA"]
     coordinator=Coordinator(store)
-    grant=coordinator.reserve(identity,"historical-cache",head,"historical",
-        {"limit":api.budget.limit,"remaining":api.budget.remaining,"reset":api.budget.reset})
+    # The first admission remains before private state access. Capture a
+    # ledger watermark, then take a second authenticated reading once, not
+    # polling. Intervening settlements on CAS retries must remain chargeable.
+    print("SUPERVISOR CACHE INITIAL ADMISSION:",json.dumps(api.telemetry(),sort_keys=True),flush=True)
+    def measure():
+        nonlocal api
+        api=API(os.environ["GH_TOKEN"],budgeted=True)
+        api.category="historical"
+        print("SUPERVISOR CACHE BOUND ADMISSION:",json.dumps(api.admission,sort_keys=True),flush=True)
+        return {"limit":api.budget.limit,"remaining":api.budget.remaining,"reset":api.budget.reset}
+    snapshot=coordinator.capture(measure)
+    grant=coordinator.reserve(identity,"historical-cache",head,"historical",snapshot)
     api.budget.restrict("historical",grant)
     try:
         result=persistent_historical_reconciliation(api,historical_reconciliation_start(),store)

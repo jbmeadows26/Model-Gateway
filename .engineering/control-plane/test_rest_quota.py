@@ -63,3 +63,102 @@ class SharedQuotaTests(unittest.TestCase):
         c.reserve("1:1:worker","qa",HEAD,"routine",core())
         store.state[FIELD]["1:1:worker"]["granted"]=97
         with self.assertRaises(ValueError):c.reserve("2:1:worker","device",HEAD,"routine",core())
+
+
+class StaleSnapshotTests(unittest.TestCase):
+    def test_intervening_full_settlement_exhausts_stale_reading(self):
+        store=Store();a=Coordinator(store);b=Coordinator(store)
+        old=a.capture(lambda:core(4532))
+        b.reserve("1:1:worker","release",HEAD,"historical",core(4532))
+        b.settle("1:1:worker","release",HEAD,32)
+        with self.assertRaises(ReservationDeferred):
+            a.reserve("2:1:cache","historical-cache",HEAD,"historical",old)
+        self.assertEqual(len(store.state[FIELD]),1)
+
+    def test_partial_settlement_charged_with_outstanding_grant(self):
+        store=Store();a=Coordinator(store);b=Coordinator(store)
+        old=a.capture(lambda:core(4550))
+        b.reserve("1:1:worker","release",HEAD,"historical",core(4550))
+        b.settle("1:1:worker","release",HEAD,19)
+        self.assertEqual(b.reserve("2:1:worker","device",HEAD,"historical",core(4550)),31)
+        with self.assertRaises(ReservationDeferred):
+            a.reserve("3:1:cache","historical-cache",HEAD,"historical",old)
+        b.settle("2:1:worker","device",HEAD,7)
+        self.assertEqual(a.reserve("3:1:cache","historical-cache",HEAD,"historical",old),24)
+
+    def test_settlement_during_capture_is_not_exempt(self):
+        store=Store();a=Coordinator(store);b=Coordinator(store)
+        b.reserve("1:1:worker","qa",HEAD,"historical",core(4532))
+        def measure():
+            b.settle("1:1:worker","qa",HEAD,32)
+            return core(4532)
+        old=a.capture(measure)
+        with self.assertRaises(ReservationDeferred):
+            a.reserve("2:1:cache","historical-cache",HEAD,"historical",old)
+
+    def test_fresh_measurement_does_not_double_charge_already_settled(self):
+        store=Store();c=Coordinator(store)
+        c.reserve("1:1:worker","qa",HEAD,"historical",core(4564))
+        c.settle("1:1:worker","qa",HEAD,32)
+        fresh=c.capture(lambda:core(4532))
+        self.assertEqual(c.reserve("2:1:cache","historical-cache",HEAD,"historical",fresh),32)
+        # A raw reading has no watermark and cannot claim that exemption.
+        other=Store();other.state=copy.deepcopy(store.state)
+        Coordinator(other).settle("2:1:cache","historical-cache",HEAD,0)
+        with self.assertRaises(ReservationDeferred):
+            Coordinator(other).reserve("3:1:cache","historical-cache",HEAD,"historical",core(4532))
+
+    def test_cas_retry_keeps_original_watermark_when_peer_settles(self):
+        class SettlingStore(Store):
+            def save(self,prior,sha,updated):
+                if self.contend:
+                    self.contend=False
+                    self.state,_=reserve(self.state,"99:1:peer","device",HEAD,"historical",core(4532))
+                    self.state=settle(self.state,"99:1:peer","device",HEAD,32)
+                    raise Conflict("concurrent reservation and settlement")
+                super().save(prior,sha,updated)
+        store=SettlingStore();c=Coordinator(store)
+        calls=[]
+        old=c.capture(lambda:(calls.append("measure"),core(4532))[1])
+        store.contend=True
+        with self.assertRaises(ReservationDeferred):
+            c.reserve("1:1:cache","historical-cache",HEAD,"historical",old)
+        self.assertEqual(calls,["measure"])
+        self.assertEqual(list(store.state[FIELD]),["99:1:peer"])
+
+    def test_admission_and_buffer_boundaries_after_settlement(self):
+        store=Store();c=Coordinator(store)
+        old=c.capture(lambda:{"limit":400,"remaining":320,"reset":123})
+        self.assertEqual(c.reserve("1:1:worker","qa",HEAD,"routine",{"limit":400,"remaining":321,"reset":123}),61)
+        c.settle("1:1:worker","qa",HEAD,1)
+        with self.assertRaises(ReservationDeferred):
+            c.reserve("2:1:worker","device",HEAD,"routine",old)
+        fresh=c.capture(lambda:{"limit":320,"remaining":320,"reset":123})
+        self.assertEqual(c.reserve("2:1:worker","device",HEAD,"routine",fresh),64)
+        budget=RequestBudget({"limit":320,"remaining":320,"reset":123})
+        budget.restrict("routine",64)
+        for _ in range(64):budget.claim("routine")
+        self.assertEqual(budget.remaining,256)
+        with self.assertRaises(QuotaDeferred):budget.claim("routine")
+
+    def test_old_window_grant_and_rewritten_history_fail_closed(self):
+        store=Store();c=Coordinator(store)
+        c.reserve("1:1:worker","release",HEAD,"historical",core(4532,123))
+        fresh=c.capture(lambda:core(4532,456))
+        with self.assertRaises(ReservationDeferred):
+            c.reserve("2:1:cache","historical-cache",HEAD,"historical",fresh)
+        c.settle("1:1:worker","release",HEAD,32)
+        with self.assertRaises(ReservationDeferred):
+            c.reserve("2:1:cache","historical-cache",HEAD,"historical",fresh)
+        current=c.capture(lambda:core(4532,456))
+        store.state[FIELD]["1:1:worker"]["consumed"]=0
+        store.state["revision"]+=1
+        with self.assertRaises(ValueError):
+            c.reserve("2:1:cache","historical-cache",HEAD,"historical",current)
+
+    def test_zero_settlement_releases_only_unused_capacity(self):
+        store=Store();c=Coordinator(store)
+        old=c.capture(lambda:core(4532))
+        c.reserve("1:1:worker","qa",HEAD,"historical",core(4532))
+        c.settle("1:1:worker","qa",HEAD,0)
+        self.assertEqual(c.reserve("2:1:cache","historical-cache",HEAD,"historical",old),32)

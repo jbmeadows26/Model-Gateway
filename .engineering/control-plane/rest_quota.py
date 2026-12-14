@@ -6,7 +6,9 @@ reservation is never automatically released or refunded at reset. Only the
 trusted caller's exact completion accounting can settle it. No tokens stored.
 """
 import copy
+import json
 import re
+from typing import NamedTuple
 from ledger import Conflict, SHA
 from state_qualification import ADMISSION, MIN_BUFFER
 
@@ -18,6 +20,22 @@ FLOORS={"routine":65,"historical":90}
 IDENTITY=re.compile(r"[1-9][0-9]*:[1-9][0-9]*:[A-Za-z0-9_-]{1,64}")
 
 class ReservationDeferred(ValueError):pass
+
+class QuotaSnapshot(NamedTuple):
+    """Trusted client's ledger watermark captured BEFORE its quota reading.
+
+    Frozen primitive fields and serialized records avoid accidental mutation.
+    This is an internal accounting contract, not a new credential boundary.
+    """
+    limit: int
+    remaining: int
+    reset: int
+    revision: int
+    baseline: str
+
+def valid_core(core):
+    return (type(core) is dict and all(type(core.get(k)) is int for k in ("limit","remaining","reset"))
+            and core["limit"]>0 and 0<=core["remaining"]<=core["limit"] and core["reset"]>0)
 
 def rows(state):
     value=state.get(FIELD,{})
@@ -36,22 +54,49 @@ def rows(state):
             raise ValueError("invalid REST reservation record")
     return copy.deepcopy(value)
 
+def snapshot_baseline(state,existing,snapshot):
+    """Reject missing/rewritten history; exempt only already-settled records.
+
+    Capture before reading quota means a settlement in the read-to-measure
+    gap may be counted twice, but cannot disappear from a stale reservation.
+    """
+    if (type(snapshot.revision) is not int or type(state.get("revision")) is not int
+        or not 0<=snapshot.revision<=state["revision"] or not isinstance(snapshot.baseline,str)):
+        raise ValueError("invalid REST quota watermark")
+    prior=rows({FIELD:json.loads(snapshot.baseline)})
+    if snapshot.revision==state["revision"] and prior!=existing:
+        raise ValueError("REST reservation history changed without revision")
+    for key,record in prior.items():
+        current=existing.get(key)
+        if current==record:continue
+        if (record["status"]!="open" or current is None or current["status"]!="settled"
+            or dict(current,status="open",consumed=None)!=record):
+            raise ValueError("REST reservation history rewritten; audit")
+    return {key for key,record in prior.items() if record["status"]=="settled"}
+
 def reserve(state,identity,actor,head,category,core):
+    snapshot=core if isinstance(core,QuotaSnapshot) else None
+    if snapshot is not None:
+        core={"limit":snapshot.limit,"remaining":snapshot.remaining,"reset":snapshot.reset}
     if (not isinstance(identity,str) or not IDENTITY.fullmatch(identity) or actor not in ACTORS
         or not isinstance(head,str) or not SHA.fullmatch(head) or category not in CAPS
-        or type(core) is not dict or any(type(core.get(k)) is not int for k in ("limit","remaining","reset"))
-        or core["limit"]<=0 or not 0<=core["remaining"]<=core["limit"] or core["reset"]<=0):
+        or not valid_core(core)):
         raise ValueError("invalid REST reservation request")
     existing=rows(state)
     if identity in existing:raise ReservationDeferred("REST reservation identity already used")
     if len(existing)>=LIMIT:raise ReservationDeferred("REST reservation capacity requires independent audit")
-    # Unknown quota-pool equivalence is treated conservatively. Count every
-    # outstanding grant, including old windows, until it is explicitly settled.
-    held=sum(r["granted"] for r in existing.values() if r["status"]=="open")
+    accounted=snapshot_baseline(state,existing,snapshot) if snapshot is not None else set()
+    # Count all outstanding grants (including old windows). A grant that
+    # settled after the pre-measurement watermark is replaced by its actual
+    # consumption, not zero. Unbound legacy readings conservatively count
+    # every settled receipt; a reset timestamp alone cannot refund a grant.
+    held=sum(r["granted"] if r["status"]=="open" else r["consumed"]
+             for key,r in existing.items() if r["status"]=="open" or key not in accounted)
     floor=max(MIN_BUFFER,(core["limit"]*FLOORS[category]+99)//100)
     cap=min(CAPS[category],core["limit"]*(25 if category=="routine" else 10)//100)
-    grant=min(cap,core["remaining"]-floor-held)
-    if core["remaining"]<ADMISSION or grant<=0:
+    available=core["remaining"]-held
+    grant=min(cap,available-floor)
+    if available<ADMISSION or grant<=0:
         raise ReservationDeferred("shared REST quota reserve insufficient")
     out=copy.deepcopy(state)
     existing[identity]={"actor":actor,"head":head,"category":category,"limit":core["limit"],
@@ -87,6 +132,16 @@ class Coordinator:
             except Conflict:continue
             return value
         raise ReservationDeferred("REST reservation CAS contention; defer")
+    def capture(self,measure):
+        # Keep this exact baseline over every CAS retry. Never rebind an old
+        # reading to a newer ledger or infer that reset implies replenishment.
+        state,_=self.store.load()
+        revision=state.get("revision")
+        if type(revision) is not int or revision<0:raise ValueError("invalid ledger revision")
+        baseline=json.dumps(rows(state),sort_keys=True,separators=(",",":"))
+        core=measure()
+        if not valid_core(core):raise ValueError("invalid authenticated quota reading")
+        return QuotaSnapshot(core["limit"],core["remaining"],core["reset"],revision,baseline)
     def reserve(self,identity,actor,head,category,core):
         return self._apply(lambda s:reserve(s,identity,actor,head,category,core))
     def settle(self,identity,actor,head,consumed):
