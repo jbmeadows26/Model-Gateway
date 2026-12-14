@@ -152,7 +152,12 @@ def main():
         if len(sys.argv)!=3 or os.environ.get("EG94_STATE_MIGRATION_READY")=="true":
             raise ValueError("isolated integration scope required")
         from typed_review_integration import execute_isolated
-        result=execute_isolated(sys.argv[2],{"run":identity[0],"head":identity[1],"attempt":identity[2]})
+        if os.environ.get("GITHUB_JOB")!="typed-review-integration-authenticate" or os.environ.get("GH_TOKEN") or os.environ.get("EG94_STATE_TOKEN"):
+            raise ValueError("isolated authenticated consumer required")
+        result=execute_isolated(sys.argv[2],identity[0],identity[1],
+                                int(os.environ["PRODUCER_ARTIFACT_ID"]),
+                                os.environ["PRODUCER_ARTIFACT_DIGEST"],
+                                os.environ["PRODUCER_CHALLENGE"])
         from pathlib import Path
         Path(sys.argv[2],"integration.json").write_text(json.dumps(result,indent=2)+"\n")
         print("TYPED INTEGRATION:",json.dumps(result))
