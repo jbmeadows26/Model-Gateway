@@ -392,3 +392,64 @@ class HistoricalExpiryReconciliationTests(unittest.TestCase):
         self.assertFalse(third["automatic_expiry"])
         self.assertEqual(third["reconciliation_since"],"2026-12-09T07:32:43Z")
         self.assertFalse(third["window_delivery_guaranteed"])
+
+class RateEfficiencyTests(unittest.TestCase):
+    def test_budget_reserves_priority_headroom_and_caps(self):
+        from github_supervisor import RequestBudget,QuotaDeferred
+        from concurrent.futures import ThreadPoolExecutor
+        b=RequestBudget({"limit":5000,"remaining":5000,"reset":1797232893})
+        def one(_):
+            try:b.claim("routine");return True
+            except QuotaDeferred:return False
+        with ThreadPoolExecutor(max_workers=12) as pool:
+            self.assertEqual(sum(pool.map(one,range(180))),96)
+        self.assertEqual(b.snapshot()["requests"]["routine"],96)
+        b.observe({"X-RateLimit-Remaining":"4500"})
+        b.observe({"X-RateLimit-Remaining":"4999"})
+        with self.assertRaises(QuotaDeferred):b.claim("historical")
+        c=RequestBudget({"limit":1000,"remaining":650,"reset":1797232893})
+        with self.assertRaises(QuotaDeferred):c.claim("routine")
+        d=RequestBudget({"limit":5000,"remaining":5000,"reset":1797232893})
+        for _ in range(32):d.claim("historical")
+        with self.assertRaises(QuotaDeferred):d.claim("historical")
+    def test_historical_batch_reduces_verification_calls_without_dropping_identities(self):
+        from github_supervisor import repository_intake
+        a,inventory,verify=HistoricalPublicationBudgetTests().make_batch(134)
+        with inventory,verify:
+            r=repository_intake(a,"2026-12-09T00:00:00Z",max_verifications=12)
+            self.assertEqual(verify.call_count,12)
+        self.assertEqual(len(r["new_receipts"]),12)
+        self.assertEqual(len(r["unexamined"]),122)
+        self.assertEqual([x["id"] for x in r["unexamined"]],list(range(1012,1134)))
+        self.assertEqual(r["published"],0)
+        self.assertFalse(r["automatic_expiry"])
+    def test_persisted_cache_reuses_only_exact_historical_identity(self):
+        # Test the existing CAS protocol with a local fixture; this is not
+        # live credential/persistence qualification.
+        import copy,sys
+        from github_supervisor import HistoricalReceiptCache,repository_intake
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        class Conflict(RuntimeError):pass
+        class Store:
+            def __init__(self):self.state={"revision":7};self.blob="one"
+            def load(self):return copy.deepcopy(self.state),self.blob
+            def save(self,old,blob,new):
+                if blob!=self.blob:raise Conflict()
+                self.state=copy.deepcopy(new);self.blob="two"
+        a=RepositoryIntakeTests().make_api();store=Store()
+        with patch.dict(sys.modules,{"ledger":SimpleNamespace(Conflict=Conflict)}):
+            first=repository_intake(a,"2026-12-09T00:00:00Z",cache=HistoricalReceiptCache(store))
+            self.assertEqual(first["verification_attempts"],1)
+            self.assertEqual(store.state["revision"],8)
+            again=repository_intake(a,"2026-12-09T00:00:00Z",cache=HistoricalReceiptCache(store))
+            self.assertEqual((again["verification_attempts"],again["cache_hits"]),(0,1))
+            changed=dict(a.run,run_attempt=2)
+            self.assertIsNone(HistoricalReceiptCache(store).lookup(changed))
+            changed=dict(a.run,workflow_id=99)
+            self.assertIsNone(HistoricalReceiptCache(store).lookup(changed))
+            # Cache must not authorize publication after live evidence fails.
+            a.jobs=[]
+            blocked=repository_intake(a,"2026-12-09T00:00:00Z",write=True,cache=HistoricalReceiptCache(store))
+            self.assertEqual(blocked["unverified"],[123]);self.assertEqual(blocked["published"],0)
+            self.assertEqual(a.comments,[])

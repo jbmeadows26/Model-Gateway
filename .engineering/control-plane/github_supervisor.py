@@ -1,5 +1,6 @@
 """GitHub-only deterministic supervisor. No inference, source writes or releases."""
 import concurrent.futures as cf
+import copy
 import json
 import os
 import re
@@ -40,11 +41,51 @@ def historical_reconciliation_start():
     return HISTORICAL_RECONCILIATION_SINCE
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs): raise ValueError("redirect denied")
+class QuotaDeferred(RuntimeError):
+    """No work or acceptance inferred from an exhausted local/shared budget."""
+
+class RequestBudget:
+    """Conservative per-invocation budget, not an exclusive hourly reservation."""
+    CAPS={"routine":96,"historical":32}
+    FLOOR={"routine":65,"historical":90}
+    def __init__(self,core):
+        if (type(core) is not dict or any(type(core.get(k)) is not int for k in ("limit","remaining","reset"))
+            or not 0<=core["remaining"]<=core["limit"] or core["limit"]<=0 or core["reset"]<=0):
+            raise ValueError("invalid authenticated core quota")
+        self.limit=core["limit"];self.remaining=core["remaining"];self.reset=core["reset"]
+        self.used={"routine":0,"historical":0}
+        self.lock=threading.Lock()
+    def claim(self,category):
+        with self.lock:
+            floor=(self.limit*self.FLOOR[category]+99)//100
+            cap=min(self.CAPS[category],self.limit*(25 if category=="routine" else 10)//100)
+            if self.remaining<=floor or self.used[category]>=cap:
+                raise QuotaDeferred("shared API headroom or invocation cap reached")
+            self.remaining-=1;self.used[category]+=1
+    def observe(self,headers):
+        # Concurrent responses can arrive out of order; never increase the
+        # locally available budget mid-invocation.
+        value=headers.get("X-RateLimit-Remaining","")
+        if isinstance(value,str) and value.isdecimal():
+            with self.lock:self.remaining=min(self.remaining,int(value))
+    def snapshot(self):
+        with self.lock:return {"limit":self.limit,"remainingConservative":self.remaining,
+                               "reset":self.reset,"requests":dict(self.used)}
+
 class API:
-    def __init__(self,token):
+    def __init__(self,token,*,budgeted=False):
         if not token: raise ValueError("missing scoped GitHub token")
         self.token=token
         self._quota_exhausted=threading.Event()
+        self.budget=None
+        self.category="routine"
+        if budgeted:
+            req=Request("https://api.github.com/rate_limit",headers={"Authorization":"Bearer "+self.token,
+                "Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"},method="GET")
+            with build_opener(NoRedirect()).open(req,timeout=20) as response:
+                raw=response.read(65537)
+            if len(raw)>65536:raise ValueError("oversize rate limit response")
+            self.budget=RequestBudget(json.loads(raw)["resources"]["core"])
     def call(self,method,path,query=None,body=None):
         if method=="GET":
             allowed=(re.fullmatch(r"/pulls/[0-9]+",path) or path=="/actions/runs" or re.fullmatch(r"/actions/runs/[0-9]+/attempts/[0-9]+(?:/jobs)?",path) or path==INBOX)
@@ -53,16 +94,19 @@ class API:
             raise ValueError("write scope denied")
         if self._quota_exhausted.is_set():
             raise RuntimeError("GitHub primary REST quota exhausted; defer remaining reads")
+        if self.budget is not None:self.budget.claim(self.category)
         q=("?"+urlencode(query)) if query else ""
         req=Request(BASE+path+q,method=method,headers={"Authorization":"Bearer "+self.token,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","Content-Type":"application/json"},data=None if body is None else json.dumps({"body":body}).encode())
         try:
             with build_opener(NoRedirect()).open(req,timeout=30) as r:
+                if self.budget is not None:self.budget.observe(r.headers)
                 if r.headers.get("X-RateLimit-Remaining")=="0":
                     self._quota_exhausted.set()
                 raw=r.read(8_000_001)
                 if len(raw)>8_000_000: raise ValueError("oversize GitHub result")
                 return json.loads(raw)
         except HTTPError as exc:
+            if self.budget is not None and exc.headers:self.budget.observe(exc.headers)
             if exc.code in (403,429) and exc.headers and exc.headers.get("X-RateLimit-Remaining")=="0":
                 self._quota_exhausted.set()
                 reset=exc.headers.get("X-RateLimit-Reset","")
@@ -264,55 +308,145 @@ def publish_repository_receipt(api,e,known):
         raise ValueError("unverified repository publication")
     known.add(marker);return 1
 
-def repository_intake(api,since,write=False):
+def historical_identity(r):
+    fields=("id","run_attempt","head_sha","workflow_id","head_branch","status","conclusion","event","name")
+    if (any(type(r.get(k)) is not int or r[k]<=0 for k in ("id","run_attempt","workflow_id"))
+        or not isinstance(r.get("head_sha"),str) or not SHA.fullmatch(r["head_sha"])
+        or r.get("status")!="completed" or r.get("conclusion") not in FAILURES
+        or any(r.get(k,{}).get("full_name")!=REPO for k in ("repository","head_repository"))
+        or any(not isinstance(r.get(k),str) or not r[k] or len(r[k])>300 for k in ("head_branch","event","name"))):
+        raise ValueError("invalid cached historical identity")
+    return {k:r[k] for k in fields}
+
+def valid_cached_receipt(identity,e):
+    fields={"issue","id","attempt","head","conclusion","job_count","classification","failed_jobs"}
+    return (type(e) is dict and set(e)==fields and type(e["issue"]) is int and e["issue"]>0
+        and type(e["id"]) is int and e["id"]==identity["id"] and type(e["attempt"]) is int
+        and e["attempt"]==identity["run_attempt"] and e["head"]==identity["head_sha"]
+        and e["conclusion"]==identity["conclusion"] and type(e["job_count"]) is int and 0<=e["job_count"]<=100
+        and type(e["failed_jobs"]) is list and len(e["failed_jobs"])<=e["job_count"]
+        and all(type(j) is int and j>0 for j in e["failed_jobs"]) and len(set(e["failed_jobs"]))==len(e["failed_jobs"])
+        and ((e["job_count"]>0 and e["classification"]=="terminal-jobs-verified")
+             or (e["job_count"]==0 and e["conclusion"]=="cancelled" and e["classification"]=="cancelled-with-no-jobs")))
+
+class HistoricalReceiptCache:
+    """Candidate private-ledger adapter. Historical triage only, never acceptance.
+    Caller must supply the independently qualified restricted CAS store. No
+    credentials, environment activation, or public Actions cache fallback here.
+    """
+    FIELD="historicalReceiptCacheV1"
+    LIMIT=512
+    def __init__(self,store):
+        self.store=store;self.pending={}
+        state,_=store.load();self.rows=self._rows(state)
+    @classmethod
+    def _rows(cls,state):
+        rows=state.get(cls.FIELD,{})
+        if type(rows) is not dict or len(rows)>cls.LIMIT:
+            raise ValueError("invalid historical cache capacity")
+        for key,entry in rows.items():
+            if (type(entry) is not dict or set(entry)!={"identity","receipt"}
+                or type(entry["identity"]) is not dict
+                or historical_identity(dict(entry["identity"],repository={"full_name":REPO},head_repository={"full_name":REPO}))!=entry["identity"]
+                or key!=cls._key(entry["identity"]) or not valid_cached_receipt(entry["identity"],entry["receipt"])):
+                raise ValueError("invalid historical cache record")
+        return copy.deepcopy(rows)
+    @staticmethod
+    def _key(i):
+        return f"{i['id']}:{i['run_attempt']}:{i['head_sha']}"
+    def lookup(self,r):
+        i=historical_identity(r);entry=self.pending.get(self._key(i),self.rows.get(self._key(i)))
+        if entry is None or entry["identity"]!=i:return None
+        return copy.deepcopy(entry["receipt"])
+    def remember(self,r,e):
+        i=historical_identity(r)
+        if not valid_cached_receipt(i,e):raise ValueError("invalid historical receipt")
+        key=self._key(i);entry={"identity":i,"receipt":copy.deepcopy(e)}
+        prior=self.pending.get(key,self.rows.get(key))
+        if prior is not None and prior!=entry:raise ValueError("historical receipt conflict")
+        if prior is None:self.pending[key]=entry
+    def flush(self):
+        if not self.pending:return False
+        # Lazy import keeps the supervisor standalone until restricted private
+        # state integration is independently accepted.
+        from ledger import Conflict
+        for _ in range(3):
+            state,blob=self.store.load();rows=self._rows(state)
+            for k,v in self.pending.items():
+                if k in rows and rows[k]!=v:raise ValueError("historical cache CAS conflict")
+                rows[k]=v
+            if len(rows)>self.LIMIT:raise QuotaDeferred("historical cache capacity requires audit; no automatic eviction")
+            updated=copy.deepcopy(state);updated[self.FIELD]=rows;updated["revision"]+=1
+            try:self.store.save(state,blob,updated)
+            except Conflict:continue
+            self.rows=rows;self.pending.clear();return True
+        raise Conflict("historical cache CAS retry exhausted")
+
+def repository_intake(api,since,write=False,*,max_verifications=None,cache=None):
     rows=repository_failures(api,since)
     known=existing(api)
-    receipts=[];published=0;unverified=[];deferred=[]
+    receipts=[];published=0;unverified=[];deferred=[];unexamined=[]
+    attempts=0;cache_hits=0
     pending=[r for r in rows if f"<!-- eg-supervisor:{r['id']}:{r['run_attempt']}:{r['head_sha']} -->" not in known]
-    # Oldest run IDs first, then exact attempt and SHA, independent of API ordering.
-    # The fixed created-time floor prevents automatic age-out, but the API
-    # lists current attempts only; coverage failures require explicit audit.
     pending.sort(key=lambda r:(r["id"],r["run_attempt"],r["head_sha"]))
     print("EG96 INVENTORY:",len(rows),"NEW EXACT ATTEMPTS:",len(pending),flush=True)
-    def verify_one(r):
-        try:
-            return r,repository_receipt(api,r)
-        except Exception:
-            return r,None
-    # Only independent GETs are concurrent. Publication stays serialized.
-    with cf.ThreadPoolExecutor(max_workers=4) as pool:
-        verified=list(pool.map(verify_one,pending))
-    for r,e in verified:
-        marker=f"<!-- eg-supervisor:{r['id']}:{r['run_attempt']}:{r['head_sha']} -->"
-        if e is None:
-            unverified.append(r["id"]);continue
+    for r in pending:
+        identity=dict(id=r["id"],attempt=r["run_attempt"],head=r["head_sha"])
+        e=cache.lookup(r) if cache is not None else None
+        # Cache hits may preserve historical triage evidence, but never grant
+        # publication or current acceptance without fresh authenticated reads.
+        if e is not None and (not write or published>=MAX_HISTORICAL_PUBLICATIONS):
+            cache_hits+=1
+        else:
+            if max_verifications is not None and attempts>=max_verifications:
+                unexamined.append(identity);continue
+            attempts+=1
+            try:e=repository_receipt(api,r)
+            except QuotaDeferred:
+                unexamined.append(identity);continue
+            except Exception:
+                unverified.append(r["id"]);continue
+            if cache is not None:cache.remember(r,e)
         receipts.append(e)
         if write and published<MAX_HISTORICAL_PUBLICATIONS:
             published+=publish_repository_receipt(api,e,known)
-        else:
-            deferred.append(dict(id=e["id"],attempt=e["attempt"],head=e["head"]))
+        else:deferred.append(identity)
+    if cache is not None:cache.flush()
     return dict(inventory=len(rows),new_receipts=receipts,published=published,unverified=unverified,
-                deferred=deferred,publication_limit=MAX_HISTORICAL_PUBLICATIONS,
-                publication_enabled=write,window_delivery_guaranteed=False,
+                deferred=deferred,unexamined=unexamined,verification_attempts=attempts,cache_hits=cache_hits,
+                publication_limit=MAX_HISTORICAL_PUBLICATIONS,publication_enabled=write,window_delivery_guaranteed=False,
                 reconciliation_since=since,automatic_expiry=False)
 
 def main():
     if os.environ.get("GITHUB_REPOSITORY")!=REPO or os.environ.get("GITHUB_EVENT_NAME") not in {"push","schedule","workflow_run","workflow_dispatch"}: raise ValueError("wrong execution scope")
-    api=API(os.environ["GH_TOKEN"])
+    api=API(os.environ["GH_TOKEN"],budgeted=True)
     event_error=False
+    event_track=None
+    event_workflow=None
     if os.environ.get("GITHUB_EVENT_NAME")=="workflow_run":
         try:
             with open(os.environ["GITHUB_EVENT_PATH"],"rb") as f:
                 raw=f.read(8_000_001)
             if len(raw)>8_000_000: raise ValueError("oversize event")
-            evidence=verify_completed_event(api,json.loads(raw))
+            event=json.loads(raw)
+            evidence=verify_completed_event(api,event)
+            event_track=next(t for t in TRACKS if t[1]==evidence["pr"])
+            event_workflow=event["workflow_run"]["workflow_id"]
             print("SUPERVISOR EVENT:",json.dumps(evidence,sort_keys=True))
             with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
                 f.write("## Verified triggering event\n\n`"+json.dumps(evidence,sort_keys=True)+"`\n\nNo automatic acceptance or source mutation.\n\n")
         except Exception:
             event_error=True
-            print("SUPERVISOR EVENT NOT VERIFIED; independent collection continues")
-    tracks,unverified=collect_all(api)
+            print("SUPERVISOR EVENT NOT VERIFIED; full reconciliation deferred to existing schedule")
+    if os.environ["GITHUB_EVENT_NAME"]=="workflow_run":
+        # Do not multiply every completion by all 12 track reconciliations.
+        # Existing scheduled/manual invocation retains full inventory coverage.
+        tracks=[];unverified=[]
+        if event_track is not None:
+            try:tracks=[collect(api,event_track,only_workflow=event_workflow)]
+            except Exception:unverified=[event_track[1]]
+        print("SUPERVISOR EVENT SCOPE: triggering track only; other tracks retain scheduled reconciliation",flush=True)
+    else:tracks,unverified=collect_all(api)
     print(summary(tracks,unverified),flush=True)
     with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f: f.write(summary(tracks,unverified))
     print("SUPERVISOR TRACKS:",len(tracks),"TERMINAL TRIAGE:",len(candidates(tracks)),flush=True)
@@ -326,12 +460,16 @@ def main():
         # and only scheduled or manually dispatched default-branch execution.
         historical_write=(os.environ["GITHUB_EVENT_NAME"] in {"schedule","workflow_dispatch"}
                           and os.environ.get("PUBLISH_REPOSITORY_INBOX")=="true")
-        result=repository_intake(api,since,write=historical_write)
+        api.category="historical"
+        # Keep the fixed reconciliation floor and explicitly enumerate all
+        # budget-deferred identities. No silent age-out or inferred coverage.
+        result=repository_intake(api,since,write=historical_write,max_verifications=12)
         print("EG96 REPOSITORY INTAKE:",json.dumps(result,sort_keys=True))
         with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
             f.write("\n## EG96 repository terminal intake (fixed reconciliation floor; no automatic expiry)\n\n"+json.dumps(result,sort_keys=True)+"\n")
         print("EG96 DEFERRED:",len(result["deferred"]),"PUBLICATION CAP:",result["publication_limit"],flush=True)
-        if result["unverified"]: event_error=True
+        if result["unverified"] or result["unexamined"]:event_error=True
+    print("SUPERVISOR API BUDGET:",json.dumps(api.budget.snapshot(),sort_keys=True),flush=True)
     if unverified or event_error:
         raise RuntimeError("One or more tracks or triggering event could not be verified; successful independent work preserved")
 if __name__=="__main__": main()
