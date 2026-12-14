@@ -64,7 +64,7 @@ class QualificationPolicyTests(unittest.TestCase):
                         dict(p,head=dict(p["head"],repo={"full_name":"foreign/repo"}))):
             api=Mock(return_value=(200,changed))
             with self.assertRaises(ValueError):
-                q.qualify(self.head,"product","reader","writer",api=api)
+                q.qualify(self.head,"product","reader","writer",api=api,quota=lambda *_:{"limit":5000,"remaining":5000,"reset":1})
             api.assert_called_once_with("product","GET",q.PR,None)
 
     def test_trigger_is_exact_nonforced_qualification_ref_update(self):
@@ -75,3 +75,78 @@ class QualificationPolicyTests(unittest.TestCase):
                           ("forced",True),("deleted",True),("repository",{"full_name":"foreign/repo"})):
             with self.assertRaises(ValueError):
                 q.verify_trigger(dict(event,**{key:value}),self.head)
+
+class ConcurrentQuotaTests(unittest.TestCase):
+    def test_simultaneous_threads_and_real_conflict_shape(self):
+        import threading
+        gate=threading.Barrier(2,timeout=2)
+        seen=[]
+        lock=threading.Lock()
+        def write(proposal):
+            # Neither write can finish unless both worker calls overlap.
+            gate.wait()
+            with lock:
+                seen.append((proposal,threading.get_ident()))
+                return 200 if len(seen)==1 else 409
+        self.assertEqual(sorted(q.compete(write,("a","b"))),[200,409])
+        self.assertEqual(len({tid for _,tid in seen}),2)
+        self.assertEqual({p for p,_ in seen},{"a","b"})
+
+    def test_competing_write_failures_never_accepted(self):
+        for statuses in ((200,200),(409,409),(200,422),(200,403),(200,429)):
+            with self.subTest(statuses=statuses),self.assertRaises(ValueError):
+                q.compete(lambda index:statuses[index],(0,1))
+
+    def test_rate_limit_and_ambiguous_denial_never_count(self):
+        import json
+        h={"X-RateLimit-Remaining":"4000"}
+        cases=[
+            (403,{"X-RateLimit-Remaining":"0"},"API rate limit exceeded"),
+            (403,h,"You have exceeded a secondary rate limit."),
+            (403,dict(h,**{"Retry-After":"60"}),"Forbidden"),
+            (429,h,"Too many requests"),
+            (403,{},"Resource not accessible by integration"),
+            (403,{"X-RateLimit-Remaining":"255"},"Forbidden"),
+            (404,{},"Not Found"),
+            (403,h,"unrecognized denial"),
+            (404,h,"unknown"),
+        ]
+        for status,headers,message in cases:
+            with self.subTest(status=status,message=message),self.assertRaises(ValueError):
+                q.response_quota(status,headers,json.dumps({"message":message}).encode())
+        self.assertEqual(q.response_quota(403,h,b'{"message":"Resource not accessible by integration"}'),4000)
+        self.assertEqual(q.response_quota(404,h,b'{"message":"Not Found"}'),4000)
+        self.assertEqual(q.response_quota(409,h,b'{"message":"Conflict"}'),4000)
+        self.assertEqual(q.response_quota(200,h),4000)
+
+    def test_per_credential_admission_stops_before_writes(self):
+        from unittest.mock import Mock
+        head="a"*40
+        product={"number":95,"state":"open","head":{"sha":head,"ref":"engineering/control-plane","repo":{"full_name":"jbmeadows26/Model-Gateway"}}}
+        env={"name":"engineering-state-qualification","can_admins_bypass":False,"deployment_branch_policy":{"custom_branch_policies":True,"protected_branches":False}}
+        policies={"total_count":1,"branch_policies":[{"name":q.QUALIFICATION_BRANCH,"type":"branch"}]}
+        for blocked in ("product","reader","writer"):
+            api=Mock(side_effect=[(200,product),(200,env),(200,policies)])
+            seen=[]
+            def quota(token,role):
+                seen.append(role)
+                return {"limit":5000,"remaining":319 if role==blocked else 5000,"reset":1}
+            with self.subTest(blocked=blocked),self.assertRaises(q.QuotaBlocked):
+                q.qualify(head,"p","r","w",api=api,quota=quota)
+            self.assertEqual(seen,["product","reader","writer"][:["product","reader","writer"].index(blocked)+1])
+            self.assertTrue(all(x.args[1]=="GET" for x in api.call_args_list))
+            self.assertEqual(api.call_count,0 if blocked=="product" else 3)
+
+    def test_http_rate_denial_rejected_at_real_transport_boundary(self):
+        import io
+        from urllib.error import HTTPError
+        from unittest.mock import patch
+        from email.message import Message
+        headers=Message()
+        headers["X-RateLimit-Remaining"]="0"
+        error=HTTPError(q.STATE+q.LOCK,403,"Forbidden",headers,io.BytesIO(b'{"message":"API rate limit exceeded"}'))
+        with patch("state_qualification.build_opener") as opener:
+            opener.return_value.open.side_effect=error
+            with self.assertRaises(q.QuotaBlocked):
+                q.expect(q.request,"synthetic","PUT",q.STATE+q.LOCK,{403,404},q.payload(q.DISPOSABLE,q.BAD_SHA,b"fixture"))
+            opener.return_value.open.assert_called_once()
