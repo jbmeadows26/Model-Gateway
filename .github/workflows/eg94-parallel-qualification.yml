@@ -838,6 +838,16 @@ jobs:
           ref: 22a3d4846930e91f44676d60874c91687721de68
           path: role-source
           persist-credentials: false
+      - name: Trust only exact checked-out workspace paths inside pinned container
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(pwd -P)"
+          test "$root" = "$(realpath "$GITHUB_WORKSPACE")"
+          test -d "$root/.git" && test -d "$root/role-source/.git"
+          test "$(realpath "$root/role-source")" = "$root/role-source"
+          test -z "${GIT_CONFIG_COUNT:-}"
+          printf '%s\n' 'GIT_CONFIG_COUNT=2' 'GIT_CONFIG_KEY_0=safe.directory' "GIT_CONFIG_VALUE_0=$root" 'GIT_CONFIG_KEY_1=safe.directory' "GIT_CONFIG_VALUE_1=$root/role-source" >> "$GITHUB_ENV"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'
@@ -910,6 +920,18 @@ jobs:
           ref: c410e593e9e4257d90613b3733286e70fe9b72f3
           path: qualified-model-source
           persist-credentials: false
+      - name: Trust only exact checked-out workspace paths inside pinned container
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(pwd -P)"
+          test "$root" = "$(realpath "$GITHUB_WORKSPACE")"
+          test -d "$root/.git" && test -d "$root/role-source/.git"
+          test "$(realpath "$root/role-source")" = "$root/role-source"
+          test -z "${GIT_CONFIG_COUNT:-}"
+          printf '%s\n' 'GIT_CONFIG_COUNT=3' 'GIT_CONFIG_KEY_0=safe.directory' "GIT_CONFIG_VALUE_0=$root" 'GIT_CONFIG_KEY_1=safe.directory' "GIT_CONFIG_VALUE_1=$root/role-source" >> "$GITHUB_ENV"
+          test -d "$root/qualified-model-source/.git" && test "$(realpath "$root/qualified-model-source")" = "$root/qualified-model-source"
+          printf '%s\n' 'GIT_CONFIG_KEY_2=safe.directory' "GIT_CONFIG_VALUE_2=$root/qualified-model-source" >> "$GITHUB_ENV"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'

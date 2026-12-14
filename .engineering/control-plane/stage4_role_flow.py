@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 from urllib.request import Request, build_opener
+from urllib.error import HTTPError
 from probe import NoRedirect
 import stage4_assignment as s
 
@@ -72,10 +73,35 @@ def api(path):
     s.require(bool(token) and (path.startswith("runs/") or path.startswith("artifacts/")))
     req=Request(BASE+path,headers={"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json",
                                   "X-GitHub-Api-Version":"2022-11-28"})
-    with build_opener(NoRedirect()).open(req,timeout=45) as response:
-        raw=response.read(8_000_001)
-    s.require(len(raw)<=8_000_000)
-    return json.loads(raw)
+    # Only a server-signaled, short rate-limit delay is retryable. An
+    # unexplained 403 remains a hard failure, not a permission bypass.
+    for attempt in range(2):
+        try:
+            with build_opener(NoRedirect()).open(req,timeout=45) as response:
+                raw=response.read(8_000_001)
+            s.require(len(raw)<=8_000_000)
+            return json.loads(raw)
+        except HTTPError as exc:
+            delay=rate_limit_delay(exc.code,exc.headers,int(time.time()))
+            kind="jobs" if "/jobs?" in path else ("artifacts" if "artifacts" in path else "run")
+            print("STAGE4 API DENIAL:",json.dumps({"endpoint":kind,"status":exc.code,
+                "rateLimitSignaled":delay is not None,"boundedRetry":attempt==0 and delay is not None}),flush=True)
+            if attempt or delay is None:
+                raise
+            time.sleep(delay)
+    raise AssertionError("unreachable")
+
+def rate_limit_delay(code,headers,now):
+    if code not in (403,429) or headers is None:
+        return None
+    retry=headers.get("Retry-After","")
+    if retry.isdecimal():
+        delay=int(retry)
+    elif headers.get("X-RateLimit-Remaining")=="0" and headers.get("X-RateLimit-Reset","").isdecimal():
+        delay=int(headers["X-RateLimit-Reset"])-now+1
+    else:
+        return None
+    return max(1,delay) if 0<=delay<=20 else None
 
 def metadata(run):
     return api("runs/"+str(run)),api("runs/"+str(run)+"/jobs?filter=latest&per_page=100")

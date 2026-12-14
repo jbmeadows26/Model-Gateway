@@ -165,4 +165,15 @@ class Stage4Tests(unittest.TestCase):
             kw["listing"]["artifacts"][0]["digest"]=kw["artifact"]["digest"]
             with self.subTest(member=member),self.assertRaises(ValueError):
                 s.enroll(self.a,self.i,CHALLENGE,**kw)
+class Stage4ReadApiTests(unittest.TestCase):
+    def test_bounded_rate_limit_only(self):
+        from stage4_role_flow import rate_limit_delay
+        self.assertEqual(rate_limit_delay(403,{"Retry-After":"3"},100),3)
+        self.assertEqual(rate_limit_delay(429,{"X-RateLimit-Remaining":"0","X-RateLimit-Reset":"103"},100),4)
+        self.assertIsNone(rate_limit_delay(403,{},100))
+        self.assertIsNone(rate_limit_delay(403,{"Retry-After":"60"},100))
+        self.assertIsNone(rate_limit_delay(403,{"X-RateLimit-Remaining":"1","X-RateLimit-Reset":"103"},100))
+        self.assertIsNone(rate_limit_delay(401,{"Retry-After":"1"},100))
+        self.assertIsNone(rate_limit_delay(403,{"Retry-After":"invalid"},100))
+
 if __name__=="__main__":unittest.main()
