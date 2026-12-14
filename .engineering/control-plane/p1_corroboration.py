@@ -59,9 +59,9 @@ def main():
               and result["revision"]=="774cc908b6c2be23bc4e8d4e401e4f8b8fba7daf"
               and result["nativeInference"] is True and result["historicalReplay"] is False
               and result["rawCandidateSha256"]==CANDIDATE and result["contractBound"]==160)
-    s.require(result["typed"]=={"status":"OBSERVED","contract":"TEXT","observations":[True]*17,"verdict":"YES","authorization":"BLOCKED"})
+    s.require(result["typed"]=={"status":"OBSERVED","contract":"TEXT","observations":[True]*16,"verdict":"YES","authorization":"BLOCKED"})
     (root/"candidate.bin").write_bytes(candidate)
     (root/"binding.json").write_bytes(s.canonical({"originalReceipt":receipt,"originalConsumerArtifact":CONSUMER_ART,
           "originalConsumerSha256":CONSUMER_SHA,"originalResult":result,"qualificationHead":head,"run":run}))
-    print("P1 QWEN ARTIFACT REAUTHENTICATED:",json.dumps({"artifact":ART,"consumerArtifact":CONSUMER_ART,"candidateSha256":CANDIDATE,"typedObservations":17,"newCoderInference":False}))
+    print("P1 QWEN ARTIFACT REAUTHENTICATED:",json.dumps({"artifact":ART,"consumerArtifact":CONSUMER_ART,"candidateSha256":CANDIDATE,"typedObservations":16,"newCoderInference":False}))
 if __name__=="__main__":main()

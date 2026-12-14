@@ -825,7 +825,7 @@ jobs:
           retention-days: 7
   stage4-device:
     needs: [stage4-dispatch]
-    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true' && ((github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-stage4]') || contains(github.event.head_commit.message, '[eg94-stage4-resume]') || (contains(github.event.head_commit.message, '[eg94-p1-receipts]') && github.event.forced == false && github.event.deleted == false))) || (github.event_name == 'workflow_dispatch' && inputs.qualification_head == github.sha))
+    if: always() && !cancelled() && needs.stage4-dispatch.result == 'success' && github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true' && ((github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-stage4]') || contains(github.event.head_commit.message, '[eg94-stage4-resume]') || (contains(github.event.head_commit.message, '[eg94-p1-receipts]') && github.event.forced == false && github.event.deleted == false))) || (github.event_name == 'workflow_dispatch' && inputs.qualification_head == github.sha))
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
@@ -914,7 +914,7 @@ jobs:
           retention-days: 7
   stage4-multimodal:
     needs: [stage4-dispatch]
-    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true' && ((github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-stage4]') || contains(github.event.head_commit.message, '[eg94-stage4-resume]') || (contains(github.event.head_commit.message, '[eg94-p1-receipts]') && github.event.forced == false && github.event.deleted == false))) || (github.event_name == 'workflow_dispatch' && inputs.qualification_head == github.sha))
+    if: always() && !cancelled() && needs.stage4-dispatch.result == 'success' && github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true' && ((github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-stage4]') || contains(github.event.head_commit.message, '[eg94-stage4-resume]') || (contains(github.event.head_commit.message, '[eg94-p1-receipts]') && github.event.forced == false && github.event.deleted == false))) || (github.event_name == 'workflow_dispatch' && inputs.qualification_head == github.sha))
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     permissions:
