@@ -706,7 +706,7 @@ jobs:
           retention-days: 7
   stage4-dispatch:
     needs: [p0-api-recovery]
-    if: always() && !cancelled() && ((needs.p0-api-recovery.result == 'success' && contains(github.event.head_commit.message, '[eg94-p0-rate-recovery]')) || (needs.p0-api-recovery.result == 'skipped' && !contains(github.event.head_commit.message, '[eg94-p0-rate-recovery]'))) && (github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true' && ((github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-stage4]') || contains(github.event.head_commit.message, '[eg94-stage4-resume]') || contains(github.event.head_commit.message, '[eg94-p0-rate-recovery]'))) || (github.event_name == 'workflow_dispatch' && inputs.qualification_head == github.sha)))
+    if: always() && !cancelled() && ((needs.p0-api-recovery.result == 'success' && contains(github.event.head_commit.message, '[eg94-p0-rate-recovery]')) || (needs.p0-api-recovery.result == 'skipped' && !contains(github.event.head_commit.message, '[eg94-p0-rate-recovery]'))) && (github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true' && ((github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-stage4]') || contains(github.event.head_commit.message, '[eg94-stage4-resume]') || (contains(github.event.head_commit.message, '[eg94-p1-receipts]') && github.event.forced == false && github.event.deleted == false) || contains(github.event.head_commit.message, '[eg94-p0-rate-recovery]'))) || (github.event_name == 'workflow_dispatch' && inputs.qualification_head == github.sha)))
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:
@@ -740,10 +740,13 @@ jobs:
       - name: Select bounded role scope without repeating completed inference
         id: scope
         env:
+          P1_RECEIPTS: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-p1-receipts]') }}
           P0_RECOVERY: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-p0-rate-recovery]') }}
           RESUME: ${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-stage4-resume]')) || (github.event_name == 'workflow_dispatch' && inputs.qualification_scope == 'failed-three') }}
         run: |
-          if [ "$P0_RECOVERY" = true ]; then
+          if [ "$P1_RECEIPTS" = true ]; then
+            echo 'roles=["device","multimodal"]' >> "$GITHUB_OUTPUT"
+          elif [ "$P0_RECOVERY" = true ]; then
             echo 'roles=["qa"]' >> "$GITHUB_OUTPUT"
           elif [ "$RESUME" = true ]; then
             echo 'roles=["device","multimodal","qa"]' >> "$GITHUB_OUTPUT"
@@ -822,7 +825,7 @@ jobs:
           retention-days: 7
   stage4-device:
     needs: [stage4-dispatch]
-    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true' && ((github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-stage4]') || contains(github.event.head_commit.message, '[eg94-stage4-resume]'))) || (github.event_name == 'workflow_dispatch' && inputs.qualification_head == github.sha))
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true' && ((github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-stage4]') || contains(github.event.head_commit.message, '[eg94-stage4-resume]') || (contains(github.event.head_commit.message, '[eg94-p1-receipts]') && github.event.forced == false && github.event.deleted == false))) || (github.event_name == 'workflow_dispatch' && inputs.qualification_head == github.sha))
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
@@ -859,6 +862,12 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'
+      - name: Preserve REST headroom before role checks
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-p1-receipts]')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/stage4_role_flow.py quota
       - name: Run assigned role checks
         shell: bash
         run: |
@@ -884,6 +893,12 @@ jobs:
           r=Path("role-output")
           r.joinpath("result.json").write_text(json.dumps({"role":"device","checkoutHead":"22a3d4846930e91f44676d60874c91687721de68","authorization":"BLOCKED","parityCredit":0,"nativeRoleChecksCompleted":True,"engines":["chromium","webkit","firefox"],"physicalDevice":False}))
           PY
+      - name: Preserve REST headroom before role receipt
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-p1-receipts]')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/stage4_role_flow.py quota
       - name: Issue execution-bound role evidence
         id: issue
         env:
@@ -899,7 +914,7 @@ jobs:
           retention-days: 7
   stage4-multimodal:
     needs: [stage4-dispatch]
-    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true' && ((github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-stage4]') || contains(github.event.head_commit.message, '[eg94-stage4-resume]'))) || (github.event_name == 'workflow_dispatch' && inputs.qualification_head == github.sha))
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true' && ((github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-stage4]') || contains(github.event.head_commit.message, '[eg94-stage4-resume]') || (contains(github.event.head_commit.message, '[eg94-p1-receipts]') && github.event.forced == false && github.event.deleted == false))) || (github.event_name == 'workflow_dispatch' && inputs.qualification_head == github.sha))
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     permissions:
@@ -943,6 +958,12 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'
+      - name: Preserve REST headroom before role checks
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-p1-receipts]')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/stage4_role_flow.py quota
       - name: Run assigned role checks
         shell: bash
         run: |
@@ -978,6 +999,12 @@ jobs:
           Path("role-output/candidate.bin").write_text(json.dumps(records,sort_keys=True))
           Path("role-output/result.json").write_text(json.dumps({"role":"multimodal","checkoutHead":"ab66b685268f0fc119c12b7f232d2a1832e032c6","authorization":"BLOCKED","parityCredit":0,"nativeRoleChecksCompleted":True,"engines":list(engines),"cases":12}))
           PY
+      - name: Preserve REST headroom before role receipt
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-p1-receipts]')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/stage4_role_flow.py quota
       - name: Issue execution-bound role evidence
         id: issue
         env:
@@ -1087,7 +1114,7 @@ jobs:
           retention-days: 7
   stage4-authenticate:
     needs: [stage4-dispatch, stage4-release, stage4-device, stage4-multimodal, stage4-multi-model, stage4-qa]
-    if: always() && needs.stage4-dispatch.result == 'success' && (github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true' && ((github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-stage4]') || contains(github.event.head_commit.message, '[eg94-stage4-resume]') || contains(github.event.head_commit.message, '[eg94-p0-rate-recovery]'))) || (github.event_name == 'workflow_dispatch' && inputs.qualification_head == github.sha)))
+    if: always() && needs.stage4-dispatch.result == 'success' && (github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && vars.EG94_STATE_MIGRATION_READY != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED != 'true' && ((github.event_name == 'push' && (contains(github.event.head_commit.message, '[eg94-stage4]') || contains(github.event.head_commit.message, '[eg94-stage4-resume]') || (contains(github.event.head_commit.message, '[eg94-p1-receipts]') && github.event.forced == false && github.event.deleted == false) || contains(github.event.head_commit.message, '[eg94-p0-rate-recovery]'))) || (github.event_name == 'workflow_dispatch' && inputs.qualification_head == github.sha)))
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     strategy:
@@ -1101,6 +1128,12 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Preserve REST headroom before artifact verification
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[eg94-p1-receipts]')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .engineering/control-plane/stage4_role_flow.py quota
       - name: Authenticate immutable role artifact from separate trusted runner
         env:
           GH_TOKEN: ${{ github.token }}

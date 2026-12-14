@@ -109,7 +109,8 @@ def rate_limit_delay(code,headers,now):
         return None
     return max(1,delay) if 0<=delay<=20 else None
 
-def quota_gate(wait=False,*,clock=time.time,sleep=time.sleep,read=None):
+def quota_gate(wait=False,*,clock=time.time,sleep=time.sleep,read=None,minimum=256):
+    s.require(type(minimum) is int and 256<=minimum<=1000)
     # Authenticated rate-limit endpoint does not spend the primary REST quota.
     # No other credentials, anonymous fallback, polling loop or quota bypass.
     if read is None:
@@ -130,14 +131,14 @@ def quota_gate(wait=False,*,clock=time.time,sleep=time.sleep,read=None):
     core=checked()
     # Reserve a conservative headroom for the bounded producer and consumer
     # reads. This is an admission check, not an exclusive quota reservation.
-    if core["remaining"]>=256:
+    if core["remaining"]>=minimum:
         return
     delay=core["reset"]-int(clock())+2
     if wait and 0<delay<=2100:
         print("STAGE4 QUOTA DEFER:",json.dumps({"seconds":delay,"singleWait":True}),flush=True)
         sleep(delay)
         core=checked()
-        if core["remaining"]>=256:
+        if core["remaining"]>=minimum:
             return
     raise RuntimeError("STAGE4 primary API budget insufficient; defer without executing role checks")
 
@@ -241,7 +242,7 @@ if __name__=="__main__":
     if mode=="dispatch" and len(sys.argv)==2:dispatch()
     elif mode=="quota" and sys.argv[2:] in ([],["wait"]):
         scope()
-        quota_gate(wait=sys.argv[2:]==["wait"])
+        quota_gate(wait=sys.argv[2:]==["wait"],minimum=320)
     elif mode in ("produce","consume") and len(sys.argv)==3 and sys.argv[2] in SOURCES:
         {"produce":produce,"consume":consume}[mode](sys.argv[2])
     else:raise SystemExit("invalid qualification mode")
