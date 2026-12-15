@@ -2,7 +2,7 @@ name: Engineering GitHub supervisor
 on:
   push:
     branches: [engineering/supervisor-activation, engineering/control-plane]
-    paths: ['.github/workflows/eg94-github-supervisor.yml', '.engineering/control-plane/github_supervisor.py', '.engineering/control-plane/test_github_supervisor.py']
+    paths: ['.github/workflows/eg94-github-supervisor.yml', '.engineering/control-plane/github_supervisor.py', '.engineering/control-plane/test_github_supervisor.py', '.engineering/control-plane/executor_custody.py', '.engineering/control-plane/test_executor_custody.py', '.engineering/control-plane/executor_provenance_probe.py']
   schedule:
     - cron: '17,47 * * * *'
   workflow_dispatch:

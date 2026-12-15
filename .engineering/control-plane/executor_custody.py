@@ -210,7 +210,7 @@ def require_receipt(api, kind, head, run, branch, actor, name, step, body):
     job = exact_job(api,run,head,branch,actor,name,step)
     expected = receipt_payload(kind,head,run,job,body)
     rows = parse_receipts(api.job_log(job))
-    need(sum(row == expected for row in rows) == 1,
+    need(sum(canonical(row) == canonical(expected) for row in rows) == 1,
          "missing, forged or duplicated authenticated producer receipt")
     return job
 
@@ -311,7 +311,7 @@ def verify_review_records(api, a):
          and body["candidate"] == a["head"] and body["ci_run"] == a["ci_run"]
          and body["source"] == source and body["decision"] == "PASS"
          and body["scope"] == "app-identity-only" and hex64(body["evidence_digest"])
-         and q == receipt_payload("qa",qa_head,a["qa_run"],job,body)
+         and canonical(q) == canonical(receipt_payload("qa",qa_head,a["qa_run"],job,body))
          and q["digest"] == a["qa_digest"], "independent QA provenance mismatch")
     qa_run = api.get("/actions/runs/" + str(a["qa_run"]))
     verify_run(qa_run,qa_head,INDEPENDENT_REVIEWER_BRANCH,"workflow_dispatch",WORKFLOW,OWNER,True)
