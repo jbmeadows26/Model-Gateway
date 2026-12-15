@@ -40,6 +40,8 @@ jobs:
           mkdir -p node_modules/@playwright
           test ! -e node_modules/@playwright/test
           ln -s "$RUNNER_TEMP/eg-marketing-test/node_modules/@playwright/test" node_modules/@playwright/test
+          test ! -e node_modules/playwright
+          ln -s "$RUNNER_TEMP/eg-marketing-test/node_modules/playwright" node_modules/playwright
           node --input-type=module -e 'import assert from "node:assert/strict";import fs from "node:fs";const lock=JSON.parse(fs.readFileSync("package-lock.json"));const installed=JSON.parse(fs.readFileSync("node_modules/next/package.json"));assert.equal(installed.version,lock.packages["node_modules/next"].version);assert.equal(installed.version,"16.5.1");'
           # Container checkout may have no usable Git worktree in marketing.
           # Compare the lockfiles to exact committed blobs without git diff's
