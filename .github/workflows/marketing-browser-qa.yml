@@ -41,7 +41,10 @@ jobs:
           test ! -e node_modules/@playwright/test
           ln -s "$RUNNER_TEMP/eg-marketing-test/node_modules/@playwright/test" node_modules/@playwright/test
           node --input-type=module -e 'import assert from "node:assert/strict";import fs from "node:fs";const lock=JSON.parse(fs.readFileSync("package-lock.json"));const installed=JSON.parse(fs.readFileSync("node_modules/next/package.json"));assert.equal(installed.version,lock.packages["node_modules/next"].version);assert.equal(installed.version,"16.5.1");'
-          git diff --exit-code -- package-lock.json package.json
+          # Container checkout may have no usable Git worktree in marketing.
+          # Compare the lockfiles to exact committed blobs without git diff's
+          # two-path fallback. No package-version or notice assertion removed.
+          node --input-type=module -e 'import assert from "node:assert/strict";import fs from "node:fs";import {createHash} from "node:crypto";const want={"package-lock.json":"05cb58f8d242f0de7da95bdf1e09c9e0c67643f2","package.json":"0b470751c5c27287ad23229c4b851070eb20e513"};for(const [p,sha] of Object.entries(want)){const b=fs.readFileSync(p);assert.equal(createHash("sha1").update("blob "+b.length+"\0").update(b).digest("hex"),sha,p);}'
       - name: Verify preinstalled Chromium and WebKit
         run: |
           node --input-type=module -e 'import { chromium, webkit } from "@playwright/test"; for (const engine of [chromium, webkit]) { const browser = await engine.launch(); await browser.close(); }'
