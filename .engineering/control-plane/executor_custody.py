@@ -294,8 +294,7 @@ def verify_review_records(api, a):
     # historical reviewer is not qualified for this new security decision.
     need(sha40(INDEPENDENT_REVIEWER_HEAD), "independent #002 reviewer not enrolled")
     qa_head = INDEPENDENT_REVIEWER_HEAD
-    ref = api.get("/git/ref/heads/" + INDEPENDENT_REVIEWER_BRANCH)
-    need(ref["object"]["sha"] == qa_head, "frozen reviewer ref changed")
+    frozen(api, qa_head, INDEPENDENT_REVIEWER_BRANCH)
     source = source_blobs(api, qa_head, (WORKFLOW, INDEPENDENT_REVIEWER_PATH))
     job = exact_job(api, a["qa_run"], qa_head, INDEPENDENT_REVIEWER_BRANCH,
                     OWNER, "executor-independent-qa", "Derive independent candidate security disposition")
@@ -311,6 +310,8 @@ def verify_review_records(api, a):
          and body["scope"] == "app-identity-only" and hex64(body["evidence_digest"])
          and q == receipt_payload("qa",qa_head,a["qa_run"],job,body)
          and q["digest"] == a["qa_digest"], "independent QA provenance mismatch")
+    qa_run = api.get("/actions/runs/" + str(a["qa_run"]))
+    verify_run(qa_run,qa_head,INDEPENDENT_REVIEWER_BRANCH,"workflow_dispatch",WORKFLOW,OWNER,True)
     rec = api.get("/issues/comments/" + str(a["owner_comment"]))
     expected = ("EG94 executor custody owner authorization\nHead: " + a["head"]
                 + "\nQA run: " + str(a["qa_run"]) + "\nQA job: " + str(job)
@@ -319,7 +320,9 @@ def verify_review_records(api, a):
          and rec.get("issue_url") == "https://api.github.com" + PREFIX + "/issues/95"
          and rec.get("user",{}).get("id") == OWNER_ID
          and digest(rec.get("body","")) == a["owner_sha256"]
-         and rec["body"].startswith(expected), "exact owner authorization missing")
+         and rec["body"].startswith(expected)
+         and timestamp(rec["created_at"]) >= timestamp(qa_run["updated_at"]),
+         "exact post-review owner authorization missing")
 
 def verify_environment_data(e, policies):
     rules = [x for x in e.get("protection_rules", []) if x.get("type") == "required_reviewers"]
@@ -346,10 +349,11 @@ def verify_approval(reviews, eid):
          and relevant[0].get("user", {}).get("id") == OWNER_ID,
          "exact owner approval not recorded")
 
-def frozen(api, head):
-    ref = api.get("/git/ref/heads/" + BRANCH)
+def frozen(api, head, branch=BRANCH):
+    need(branch in {BRANCH, INDEPENDENT_REVIEWER_BRANCH}, "unapproved frozen ref")
+    ref = api.get("/git/ref/heads/" + branch)
     need(ref.get("object", {}).get("sha") == head, "broker branch changed")
-    rules = api.get("/rules/branches/" + urllib.parse.quote(BRANCH, safe=""))
+    rules = api.get("/rules/branches/" + urllib.parse.quote(branch, safe=""))
     ids = [{x.get("ruleset_id") for x in rules if x.get("type") == t}
            for t in ("update", "deletion")]
     need(len(ids[0] & ids[1]) == 1, "immutable broker rules missing")
@@ -377,9 +381,17 @@ def record(a, stage, source, run, child=0):
 
 def claim_name(a, stage):
     need(stage in STAGES and sha40(a["head"])
-         and a["mode"] in {"sentinel", "app-identity-only"}, "invalid claim namespace")
+         and a["mode"] in {"sentinel", "app-identity-only", "provenance-test"}, "invalid claim namespace")
     return ("qualification/executor-claim-" + a["head"] + "-" +
-            ("probe" if a["mode"] == "sentinel" else "app") + "-" + stage)
+            ({"sentinel":"probe","app-identity-only":"app","provenance-test":"synthetic"}[a["mode"]]) + "-" + stage)
+
+
+def claim_producer(a, stage):
+    if a["mode"] == "provenance-test":
+        return ("engineering/control-plane", "executor-provenance-producer",
+                "Produce synthetic provenance evidence", OWNER)
+    name, step, actor = PRODUCERS[stage]
+    return BRANCH, name, step, actor
 
 def read_claim(api, a, stage, *, creation_readback=False):
     name = claim_name(a, stage)
@@ -395,8 +407,8 @@ def read_claim(api, a, stage, *, creation_readback=False):
          and type(value["version"]) is int and canonical(value) == c["message"],
          "claim record mismatch")
     if not creation_readback:
-        name, step, actor = PRODUCERS[stage]
-        require_receipt(api, "claim", a["head"], value["run"], BRANCH, actor, name, step,
+        branch, name, step, actor = claim_producer(a, stage)
+        require_receipt(api, "claim", a["head"], value["run"], branch, actor, name, step,
                         {"record": value, "sha": obj["sha"]})
     return value, obj["sha"]
 
@@ -413,8 +425,8 @@ def create_claim(api, a, stage, source, run, child=0):
              {"ref": "refs/heads/" + name, "sha": commit["sha"]}, (201,))
     observed, observed_sha = read_claim(api, a, stage, creation_readback=True)
     need(observed == value and observed_sha == commit["sha"], "claim readback mismatch")
-    name, step, actor = PRODUCERS[stage]
-    emit_receipt(api,"claim",a["head"],run,BRANCH,actor,name,step,
+    branch, name, step, actor = claim_producer(a, stage)
+    emit_receipt(api,"claim",a["head"],run,branch,actor,name,step,
                  {"record":value,"sha":observed_sha})
     return observed_sha
 

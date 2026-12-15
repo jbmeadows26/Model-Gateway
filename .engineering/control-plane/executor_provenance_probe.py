@@ -36,9 +36,28 @@ def main(mode):
     api=c.API(os.environ.pop("NATIVE_TOKEN"))
     body={"candidate":head,"scope":"synthetic-only","decision":"PROVENANCE_TEST",
           "source":c.source_blobs(api,head,(PATH,c.WORKFLOW))}
+    a={"mode":"provenance-test","head":head}
     if mode in ("producer","adversary"):
         name,step=(PRODUCER,STEP) if mode=="producer" else (ADVERSARY,ATTACK_STEP)
         c.emit_receipt(api,"synthetic",head,run,BRANCH,actor,name,step,body)
+        if mode=="producer":
+            # Real immutable synthetic claim, never a sentinel or App authorization.
+            original=c.create_claim(api,a,"request",run,run)
+            c.negative_claim_controls(api,a,original)
+            denied(lambda:c.create_claim(api,a,"request",run,run),"persistent duplicate claim rejected")
+        else:
+            # Mimic a valid structural record from an unrelated producer. No
+            # authenticated creator receipt from the authorized job can exist.
+            value=c.record(a,"native-dispatch",run,run,123)
+            base=api.get("/git/commits/"+head)
+            _,obj=api.call("POST",c.PREFIX+"/git/commits",
+                           {"message":c.canonical(value),"tree":base["tree"]["sha"],
+                            "parents":[head]},(201,))
+            c.need(c.sha40(obj["sha"]),"invalid synthetic claim commit")
+            api.call("POST",c.PREFIX+"/git/refs",
+                     {"ref":"refs/heads/"+c.claim_name(a,"native-dispatch"),"sha":obj["sha"]},(201,))
+            c.emit_receipt(api,"claim",head,run,BRANCH,actor,name,step,
+                           {"record":value,"sha":obj["sha"]})
         return
     if mode!="consumer":
         raise c.Denied("unknown synthetic mode")
@@ -46,6 +65,11 @@ def main(mode):
         return c.require_receipt(api,"synthetic",expected_head,run_id,BRANCH,expected_actor,name,step,data)
     good=require()
     check(c.pos(good),"actual exact producer job and log receipt authenticated")
+    record,sha=c.read_claim(api,a,"request")
+    check(record==c.record(a,"request",run,run) and c.sha40(sha),"actual immutable claim origin authenticated")
+    forged,_=c.read_claim(api,a,"native-dispatch",creation_readback=True)
+    check(forged==c.record(a,"native-dispatch",run,run,123),"forged claim structurally valid on actual GitHub ref")
+    denied(lambda:c.read_claim(api,a,"native-dispatch"),"actual unrelated-job claim rejected despite immutable valid structure")
     denied(lambda:require(name="executor-authorize"),"skipped authorization job")
     denied(lambda:require(step="unrelated step"),"wrong producer step")
     denied(lambda:require(name=ADVERSARY),"lookalike from unrelated job")
@@ -56,8 +80,8 @@ def main(mode):
     denied(lambda:require(data=dict(body,child=123)),"forged dispatch/child receipt")
     denied(lambda:require(expected_actor=c.BOT if actor!=c.BOT else c.OWNER),"shared bot or owner impersonation")
     denied(lambda:c.verify_review_records(api,{"mode":"app-identity-only"}),"owner-authored QA cannot enroll reviewer")
-    # This deliberately does not claim live claim creation, protected sentinel,
-    # separate independent reviewer acceptance, or actual App credential custody.
+    # This deliberately does not claim protected sentinel, separate independent
+    # reviewer acceptance, or actual App credential custody.
     print("SYNTHETIC PROVENANCE CONTROLS COMPLETE; REAL APP AUTHORIZATION BLOCKED")
 if __name__=="__main__":
     try:
