@@ -178,5 +178,22 @@ class Tests(unittest.TestCase):
             with self.assertRaises(c.Denied):
                 c.require_receipt(API(),"claim",HEAD,123,c.BRANCH,c.OWNER,
                                   "executor-authorize","exact step",dict(body,sha="c"*40))
+    def test_producer_metadata_lag_never_confers_authority(self):
+        class Fake:
+            def __init__(self,status):
+                self.status=status
+            def get(self,path):
+                if "/jobs?" not in path:
+                    return dict(run(),id=123)
+                return {"total_count":1,"jobs":[{"id":234,"name":"producer",
+                        "run_id":123,"run_attempt":1,"head_sha":HEAD,
+                        "status":self.status,"conclusion":None,"steps":[]}]}
+        for status in ("queued","in_progress"):
+            fake=Fake(status)
+            self.assertEqual(c.exact_job(fake,123,HEAD,c.BRANCH,c.BOT,"producer","step",terminal=False),234)
+            with self.assertRaises(c.Denied):
+                c.exact_job(fake,123,HEAD,c.BRANCH,c.BOT,"producer","step")
+        with self.assertRaises(c.Denied):
+            c.exact_job(Fake("completed"),123,HEAD,c.BRANCH,c.BOT,"producer","step",terminal=False)
 if __name__=="__main__":
     unittest.main()

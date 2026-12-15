@@ -176,7 +176,10 @@ def exact_job(api, run_id, head, branch, actor, name, step, *, terminal=True):
              and [s["conclusion"] for s in job["steps"] if s["name"] == step] == ["success"],
              "producer job or exact step did not execute successfully")
     else:
-        need(job["status"] == "in_progress", "producer job is not current")
+        # Job-list metadata can lag a running step. Emission grants no authority;
+        # consumers independently require terminal success and exact step/log.
+        need(job["status"] in {"queued","in_progress"} and job.get("conclusion") is None,
+             "producer job is not current")
     return job["id"]
 
 def receipt_payload(kind, head, run, job, body):
