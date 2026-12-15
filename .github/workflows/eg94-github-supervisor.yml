@@ -2,7 +2,7 @@ name: Engineering GitHub supervisor
 on:
   push:
     branches: [engineering/supervisor-activation, engineering/control-plane]
-    paths: ['.github/workflows/eg94-github-supervisor.yml', '.engineering/control-plane/github_supervisor.py', '.engineering/control-plane/test_github_supervisor.py', '.engineering/control-plane/executor_custody.py', '.engineering/control-plane/test_executor_custody.py', '.engineering/control-plane/executor_provenance_probe.py']
+    paths: ['.github/workflows/eg94-github-supervisor.yml', '.engineering/control-plane/github_supervisor.py', '.engineering/control-plane/test_github_supervisor.py', '.engineering/control-plane/executor_custody.py', '.engineering/control-plane/test_executor_custody.py', '.engineering/control-plane/executor_provenance_probe.py', '.engineering/control-plane/executor_independent_qa.py', '.engineering/control-plane/test_executor_independent_qa.py']
   schedule:
     - cron: '17,47 * * * *'
   workflow_dispatch:
@@ -12,7 +12,7 @@ on:
     branches: ['engineering/extended-vision-audio-accuracy','engineering/independent-document-review','engineering/device-adaptive-resources','engineering/advanced-pdf-processing','engineering/unified-multimodal-workspace','engineering/native-voice-video-frames','engineering/shared-qualification-artifact-integrity','engineering/control-plane','qa/functional-acceptance','qa/workspace-device-lifecycle','release/production-preflight','feat/testing-visual-gate-local-access']
 permissions: {}
 concurrency:
-  group: ${{ github.ref == 'refs/heads/qualification/executor-broker-v2' && 'eg94-frozen-executor' || github.ref == 'refs/heads/engineering/control-plane' && (github.event_name == 'push' && 'eg94-native-bootstrap' || 'eg94-mobile-qualification') || 'eg94-github-supervisor' }}
+  group: ${{ github.ref == 'refs/heads/qualification/executor-qa-v2' && 'eg94-independent-review' || github.ref == 'refs/heads/qualification/executor-broker-v2' && 'eg94-frozen-executor' || github.ref == 'refs/heads/engineering/control-plane' && (github.event_name == 'push' && 'eg94-native-bootstrap' || 'eg94-mobile-qualification') || 'eg94-github-supervisor' }}
   cancel-in-progress: false
 jobs:
   policy:
@@ -466,3 +466,93 @@ jobs:
           READER: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
           SENTINEL: ${{ secrets.EG94_EXECUTOR_CUSTODY_SENTINEL }}
         run: python3 -I .engineering/control-plane/executor_provenance_probe.py consumer
+
+  executor-reviewer-preflight:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'push' && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && github.event.head_commit.message == 'EG94 add read-only independent reviewer and bounded historical reconciliation lanes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Verify read-only reviewer evidence transport without acceptance
+        env:
+          NATIVE_TOKEN: ${{ github.token }}
+          REVIEW_SELECTION: ${{ vars.EG94_EXECUTOR_QA_CANDIDATE }}
+          OUTSIDE_APP: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}
+          OUTSIDE_READER: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
+          OUTSIDE_WRITER: ${{ secrets.GITLAB_QUALIFICATION_WRITE_TOKEN }}
+          OUTSIDE_SENTINEL: ${{ secrets.EG94_EXECUTOR_CUSTODY_SENTINEL }}
+        run: python3 -I .engineering/control-plane/executor_independent_qa.py preflight
+
+  executor-independent-qa:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qualification/executor-qa-v2' && github.run_attempt == 1 && github.actor == 'jbmeadows26' && github.triggering_actor == 'jbmeadows26'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Derive independent candidate security disposition
+        env:
+          NATIVE_TOKEN: ${{ github.token }}
+          REVIEW_SELECTION: ${{ vars.EG94_EXECUTOR_QA_CANDIDATE }}
+          OUTSIDE_APP: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}
+          OUTSIDE_READER: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
+          OUTSIDE_WRITER: ${{ secrets.GITLAB_QUALIFICATION_WRITE_TOKEN }}
+          OUTSIDE_SENTINEL: ${{ secrets.EG94_EXECUTOR_CUSTODY_SENTINEL }}
+        run: python3 -I .engineering/control-plane/executor_independent_qa.py review
+
+  historical-readonly-reconciliation:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'push' && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && github.event.head_commit.message == 'EG94 add read-only independent reviewer and bounded historical reconciliation lanes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      issues: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Reconcile actual historical evidence within existing quota floor without state writes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATE_WRITER: ${{ secrets.EG94_STATE_WRITE_TOKEN }}
+          STATE_READER: ${{ secrets.EG94_STATE_READ_TOKEN }}
+          GITLAB_READER: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
+        run: |
+          set -eu
+          test -z "$STATE_WRITER" && test -z "$STATE_READER" && test -z "$GITLAB_READER"
+          install -d "$RUNNER_TEMP/eg94-historical-readonly"
+          cp .engineering/control-plane/github_supervisor.py "$RUNNER_TEMP/eg94-historical-readonly/"
+          cd "$RUNNER_TEMP/eg94-historical-readonly"
+          python3 - <<'PY'
+          import json,os
+          from github_supervisor import API,QuotaDeferred,bounded_repository_intake,historical_reconciliation_start
+          api=API(os.environ["GH_TOKEN"],budgeted=True)
+          try:
+              result=bounded_repository_intake(api,historical_reconciliation_start(),write=False)
+              report={"inventory":result["inventory"],"verified":len(result["new_receipts"]),
+                      "unverified":len(result["unverified"]),"unexamined":len(result["unexamined"]),
+                      "published":result["published"],"persistentStateWrites":0,
+                      "floor":historical_reconciliation_start(),"quota":api.telemetry()}
+              print("LIVE HISTORICAL READ-ONLY:",json.dumps(report,sort_keys=True),flush=True)
+              assert result["published"]==0
+              if result["unverified"] or result["unexamined"]:
+                  raise QuotaDeferred("bounded read-only reconciliation incomplete; no durable cache credit")
+          finally:
+              print("LIVE HISTORICAL QUOTA:",json.dumps(api.telemetry(),sort_keys=True),flush=True)
+          PY

@@ -298,7 +298,8 @@ def verify_review_records(api, a):
     need(sha40(INDEPENDENT_REVIEWER_HEAD), "independent #002 reviewer not enrolled")
     qa_head = INDEPENDENT_REVIEWER_HEAD
     frozen(api, qa_head, INDEPENDENT_REVIEWER_BRANCH)
-    source = source_blobs(api, qa_head, (WORKFLOW, INDEPENDENT_REVIEWER_PATH))
+    source = source_blobs(api, qa_head, (WORKFLOW, INDEPENDENT_REVIEWER_PATH,
+                                          ".engineering/control-plane/executor_custody.py"))
     job = exact_job(api, a["qa_run"], qa_head, INDEPENDENT_REVIEWER_BRANCH,
                     OWNER, "executor-independent-qa", "Derive independent candidate security disposition")
     need(job == a["qa_job"], "wrong independent reviewer job")
