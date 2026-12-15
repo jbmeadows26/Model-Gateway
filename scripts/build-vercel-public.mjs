@@ -170,7 +170,7 @@ mountPrivateWorkspace({
   assert(previewHtml.includes('</body>'),'Workspace script anchor missing');
   writeFileSync(entry,previewHtml.replace('</body>','<script type="module" src="/local-workspace.mjs"></script></body>'));
   // Cache only the explicitly enumerated public workspace shell; no user data, API responses or marketing pages.
-  const assets=['/workspace','/style.css?v=elephant-14','/app.mjs?v=elephant-marketing-entry-1','/engine.mjs','/orchestrator.mjs','/local-workspace.mjs'];
+  const assets=['/workspace','/style.css?v=elephant-14','/app.mjs?v=elephant-marketing-entry-1','/engine.mjs','/orchestrator.mjs','/local-workspace.mjs','/private-portfolio.mjs','/private-portfolio-ui.mjs'];
   const manifest=JSON.parse(readFileSync(path.join(target,'manifest.json'),'utf8'));
   const labAssets=['worker.mjs','manifest.json','runtime-integrity.js','security-integrity.js','security-integrity.mjs',...manifest.runtimeFiles].map(f=>'/local-lab/'+f);
   const hash=createHash('sha256');

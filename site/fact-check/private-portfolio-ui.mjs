@@ -1,0 +1,94 @@
+import {portfolio,previewEligible} from "./private-portfolio.mjs";
+const root=document.getElementById("private-portfolio");
+if(root){
+ const installLink=[...document.querySelectorAll('a[href="/local-lab/"]')].find(x=>x.textContent==="Install or manage private on-device AI");
+ const preview=!!installLink;
+ const summary=root.querySelector("summary"),list=root.querySelector("[data-portfolio-list]");
+ summary.textContent=portfolio.length+" preliminary on-device models";
+ for(const m of portfolio){
+  const item=document.createElement("li"),name=document.createElement("strong"),detail=document.createElement("p");
+  name.textContent=m.name;detail.textContent=m.role+" · "+(previewEligible(m,preview)?"Isolated preview installer available; commercial and physical acceptance pending":"Integration or licensing hold — not runnable");
+  detail.className="note";item.append(name,detail);list.append(item);
+ }
+ if(preview){
+  const panel=root.querySelector("[data-inline-install]");
+  const status=panel.querySelector("[role=status]"),consent=panel.querySelector("input"),install=panel.querySelector("[data-install]"),remove=panel.querySelector("[data-remove]"),cancel=panel.querySelector("[data-cancel]");
+  const scope=new URL("/local-lab/",location.origin),cacheName="eg-local-model-v1-smollm2",shellName="eg-local-shell-v1";
+  const model=portfolio[0],names=["config.json","generation_config.json","tokenizer.json","tokenizer_config.json","special_tokens_map.json","onnx/model_quantized.onnx"];
+  const weight="ecc1a19eece6494e2963cf74f78ace35916e8d0b803168ddd41db00979f18e39";
+  let manifest=null,busy=false,controller=null,installed=false;
+  function controls(){install.disabled=busy||!manifest||!consent.checked||installed;remove.disabled=busy||!manifest;cancel.disabled=!controller;}
+  function validate(m){
+   if(m.model!==model.id||m.revision!==model.revision||m.runtime!=="3.8.1"||m.license!=="Apache-2.0"||!Array.isArray(m.files)||m.files.length!==names.length||new Set(m.files.map(f=>f.path)).size!==names.length||!names.every(n=>m.files.some(f=>f.path===n)))throw Error("Unexpected reviewed model manifest");
+   for(const f of m.files){
+    if(!Number.isSafeInteger(f.size)||f.size<1||f.size>200000000||!["sha256","git-sha1"].includes(f.kind)||!(f.kind==="sha256"?/^[a-f0-9]{64}$/:/^[a-f0-9]{40}$/).test(f.hash))throw Error("Invalid artifact metadata");
+    if(f.path.endsWith(".onnx")&&(f.kind!=="sha256"||f.hash!==weight))throw Error("Unexpected model weight");
+   }
+   return m;
+  }
+  const url=f=>new URL("models/"+model.id+"/"+f.path,scope).href;
+  async function matches(bytes,f){
+   if(bytes.byteLength!==f.size)return false;
+   const data=f.kind==="git-sha1"?await new Blob([new TextEncoder().encode("blob "+bytes.byteLength+"\0"),bytes]).arrayBuffer():bytes;
+   return Array.from(new Uint8Array(await crypto.subtle.digest(f.kind==="git-sha1"?"SHA-1":"SHA-256",data)),x=>x.toString(16).padStart(2,"0")).join("")===f.hash;
+  }
+  async function check(){
+   const cache=await caches.open(cacheName);
+   for(const f of manifest.files){const response=await cache.match(url(f));if(!response||!await matches(await response.arrayBuffer(),f))return false;}
+   return true;
+  }
+  async function open(){
+   root.open=true;panel.hidden=false;panel.scrollIntoView({block:"nearest"});
+   if(busy||manifest)return;
+   busy=true;controls();status.textContent="Checking pinned manifest…";
+   try{
+    if(!isSecureContext||!navigator.serviceWorker||!globalThis.WebAssembly||!globalThis.caches||!crypto.subtle)throw Error("Secure local execution is unsupported on this browser");
+    const res=navigator.onLine===false?await (await caches.open(shellName)).match(new URL("manifest.json",scope).href):await fetch(new URL("manifest.json",scope),{credentials:"omit",cache:"no-store",redirect:"error"});
+    if(!res?.ok)throw Error("Reviewed isolated model manifest unavailable");
+    manifest=validate(await res.json());installed=await check();
+    status.textContent=(installed?"Verified model already stored. ":"Ready for explicit installation. ")+Math.ceil(manifest.files.reduce((n,f)=>n+f.size,0)/1e6)+" MB model bytes; runtime storage and memory additional.";
+   }catch(e){manifest=null;status.textContent=e.message;}finally{busy=false;controls();}
+  }
+  installLink.addEventListener("click",e=>{e.preventDefault();void open();});
+  root.querySelector("[data-open-install]").hidden=false;root.querySelector("[data-open-install]").onclick=()=>void open();
+  consent.onchange=controls;
+  function waitActive(reg,signal){
+   if(reg.active?.state==="activated")return Promise.resolve();
+   return new Promise((resolve,reject)=>{
+    const worker=reg.installing||reg.waiting||reg.active;
+    if(!worker){reject(Error("Runtime worker unavailable"));return;}
+    const finish=err=>{clearTimeout(timer);worker.removeEventListener("statechange",changed);signal.removeEventListener("abort",abort);err?reject(err):resolve();};
+    const changed=()=>{if(worker.state==="activated")finish();else if(worker.state==="redundant")finish(Error("Runtime integrity preparation failed"));};
+    const abort=()=>finish(new DOMException("Cancelled","AbortError"));
+    const timer=setTimeout(()=>finish(Error("Runtime preparation timed out")),60000);
+    worker.addEventListener("statechange",changed);signal.addEventListener("abort",abort,{once:true});if(signal.aborted)abort();else changed();
+   });
+  }
+  install.onclick=async()=>{
+   if(busy||!manifest||!consent.checked||installed)return;
+   busy=true;controller=new AbortController();controls();const signal=controller.signal;let changed=false;
+   try{
+    const bytes=manifest.files.reduce((n,f)=>n+f.size,0),storage=await navigator.storage?.estimate?.();
+    if(storage?.quota&&storage.quota-(storage.usage||0)<bytes*1.2)throw Error("Insufficient browser storage");
+    status.textContent="Preparing verified runtime…";
+    const reg=await navigator.serviceWorker.register(new URL("sw.js",scope),{scope:scope.pathname});
+    await waitActive(reg,signal);signal.throwIfAborted();
+    await import("/local-lab/runtime-integrity.js");
+    await globalThis.egRuntimeIntegrity.check(await caches.open(shellName),scope,manifest);
+    signal.throwIfAborted();changed=true;await caches.delete(cacheName);const cache=await caches.open(cacheName);
+    for(const [i,f] of manifest.files.entries()){
+     signal.throwIfAborted();status.textContent="Downloading "+(i+1)+"/"+manifest.files.length+" — "+f.path;
+     const res=await fetch("https://huggingface.co/"+model.id+"/resolve/"+model.revision+"/"+f.path,{credentials:"omit",referrerPolicy:"no-referrer",signal});
+     if(!res.ok)throw Error("Model download failed");
+     const data=await res.arrayBuffer();if(!await matches(data,f))throw Error("Artifact integrity failed");
+     signal.throwIfAborted();await cache.put(url(f),new Response(data,{headers:{"Content-Type":f.path.endsWith(".json")?"application/json":"application/octet-stream"}}));
+    }
+    installed=await check();if(!installed)throw Error("Installation incomplete");
+    status.textContent="Verified model stored. Use the existing private-run control with your current workspace prompt.";
+   }catch(e){if(changed)await caches.delete(cacheName).catch(()=>{});installed=false;status.textContent=e.name==="AbortError"?"Installation cancelled":e.message;}
+   finally{controller=null;busy=false;controls();}
+  };
+  cancel.onclick=()=>controller?.abort();
+  remove.onclick=async()=>{if(busy)return;busy=true;controls();try{await caches.delete(cacheName);installed=false;status.textContent="Model removed from this browser.";}catch(e){status.textContent=e.message;}finally{busy=false;controls();}};
+ }
+}

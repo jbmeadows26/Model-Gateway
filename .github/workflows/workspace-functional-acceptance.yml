@@ -32,6 +32,22 @@ concurrency:
   group: workspace-functional-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  portfolio-contract:
+    if: github.repository == 'jbmeadows26/Model-Gateway'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Verify exact 20-model catalog and fail-closed preview policy
+        run: |
+          node --check site/fact-check/private-portfolio-ui.mjs
+          node --test tests/private-portfolio.test.mjs
   real-workspace:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
