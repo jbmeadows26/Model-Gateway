@@ -12,7 +12,7 @@ on:
     branches: ['engineering/extended-vision-audio-accuracy','engineering/independent-document-review','engineering/device-adaptive-resources','engineering/advanced-pdf-processing','engineering/unified-multimodal-workspace','engineering/native-voice-video-frames','engineering/shared-qualification-artifact-integrity','engineering/control-plane','qa/functional-acceptance','qa/workspace-device-lifecycle','release/production-preflight','feat/testing-visual-gate-local-access']
 permissions: {}
 concurrency:
-  group: ${{ github.ref == 'refs/heads/engineering/control-plane' && (github.event_name == 'push' && 'eg94-native-bootstrap' || 'eg94-mobile-qualification') || 'eg94-github-supervisor' }}
+  group: ${{ github.ref == 'refs/heads/qualification/executor-broker' && 'eg94-frozen-executor' || github.ref == 'refs/heads/engineering/control-plane' && (github.event_name == 'push' && 'eg94-native-bootstrap' || 'eg94-mobile-qualification') || 'eg94-github-supervisor' }}
   cancel-in-progress: false
 jobs:
   policy:
@@ -248,3 +248,160 @@ jobs:
           test -z "$READER"
           printf 'Native technical identity PASS; independent request authorization and custody NOT established.\n'
           printf 'Run %s, head %s\n' "$GITHUB_RUN_ID" "$GITHUB_SHA"
+
+  # Frozen ref only. Never point this environment at a mutable development
+  # branch. The sentinel path cannot access the actual App key.
+  executor-authorize:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qualification/executor-broker' && github.run_attempt == 1 && github.actor == 'jbmeadows26' && github.triggering_actor == 'jbmeadows26'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Derive exact authorization and issue one native dispatch
+        env:
+          NATIVE_TOKEN: ${{ github.token }}
+          AUTHORIZATION: ${{ vars.EG94_EXECUTOR_AUTHORIZATION }}
+          OUTSIDE_SENTINEL: ${{ secrets.EG94_EXECUTOR_CUSTODY_SENTINEL }}
+          OUTSIDE_APP_KEY: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}
+          OUTSIDE_READER: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
+        run: python3 -I .engineering/control-plane/executor_custody.py authorize
+
+  executor-native-preflight:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qualification/executor-broker' && github.run_attempt == 1 && github.actor == 'github-actions[bot]' && github.triggering_actor == 'github-actions[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    outputs:
+      mode: ${{ steps.preflight.outputs.mode }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Authenticate recorded origin and consume one-time native claim
+        id: preflight
+        env:
+          NATIVE_TOKEN: ${{ github.token }}
+          AUTHORIZATION: ${{ vars.EG94_EXECUTOR_AUTHORIZATION }}
+          OUTSIDE_SENTINEL: ${{ secrets.EG94_EXECUTOR_CUSTODY_SENTINEL }}
+          OUTSIDE_APP_KEY: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}
+          OUTSIDE_READER: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
+        run: python3 -I .engineering/control-plane/executor_custody.py preflight
+
+  executor-sentinel-gate:
+    needs: executor-native-preflight
+    if: needs.executor-native-preflight.outputs.mode == 'sentinel'
+    environment: eg94-executor-custody
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Verify owner approval and harmless environment-only sentinel
+        env:
+          NATIVE_TOKEN: ${{ github.token }}
+          AUTHORIZATION: ${{ vars.EG94_EXECUTOR_AUTHORIZATION }}
+          SENTINEL_VALUE: ${{ secrets.EG94_EXECUTOR_CUSTODY_SENTINEL }}
+        run: python3 -I .engineering/control-plane/executor_custody.py sentinel
+
+  executor-sentinel-receipt:
+    needs: executor-sentinel-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Seal synthetic custody result without credentials
+        env:
+          NATIVE_TOKEN: ${{ github.token }}
+          AUTHORIZATION: ${{ vars.EG94_EXECUTOR_AUTHORIZATION }}
+          OUTSIDE_SENTINEL: ${{ secrets.EG94_EXECUTOR_CUSTODY_SENTINEL }}
+          OUTSIDE_APP_KEY: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}
+          OUTSIDE_READER: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
+        run: python3 -I .engineering/control-plane/executor_custody.py seal-probe
+
+  executor-app-key:
+    needs: executor-native-preflight
+    if: needs.executor-native-preflight.outputs.mode == 'app-identity-only'
+    environment: eg94-executor-custody
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      child: ${{ steps.dispatch.outputs.child }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Sign and dispatch exact App identity once; revoke installation tokens
+        id: dispatch
+        env:
+          NATIVE_TOKEN: ${{ github.token }}
+          AUTHORIZATION: ${{ vars.EG94_EXECUTOR_AUTHORIZATION }}
+          APP_PRIVATE_KEY: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}
+        run: python3 -I .engineering/control-plane/executor_custody.py app-key
+
+  executor-app-receipt:
+    needs: executor-app-key
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Seal App child identity without credentials
+        env:
+          NATIVE_TOKEN: ${{ github.token }}
+          AUTHORIZATION: ${{ vars.EG94_EXECUTOR_AUTHORIZATION }}
+          OUTSIDE_SENTINEL: ${{ secrets.EG94_EXECUTOR_CUSTODY_SENTINEL }}
+          OUTSIDE_APP_KEY: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}
+          OUTSIDE_READER: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
+          APP_CHILD: ${{ needs.executor-app-key.outputs.child }}
+        run: python3 -I .engineering/control-plane/executor_custody.py seal-app
+
+  executor-app-recipient:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qualification/executor-broker' && github.run_attempt == 1 && github.actor == 'elephant-gateway-executor[bot]' && github.triggering_actor == 'elephant-gateway-executor[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Authenticate App recipient against the one-shot authorization chain
+        env:
+          NATIVE_TOKEN: ${{ github.token }}
+          AUTHORIZATION: ${{ vars.EG94_EXECUTOR_AUTHORIZATION }}
+          OUTSIDE_SENTINEL: ${{ secrets.EG94_EXECUTOR_CUSTODY_SENTINEL }}
+          OUTSIDE_APP_KEY: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}
+          OUTSIDE_READER: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
+        run: python3 -I .engineering/control-plane/executor_custody.py app-recipient
+
