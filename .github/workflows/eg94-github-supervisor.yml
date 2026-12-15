@@ -12,7 +12,7 @@ on:
     branches: ['engineering/extended-vision-audio-accuracy','engineering/independent-document-review','engineering/device-adaptive-resources','engineering/advanced-pdf-processing','engineering/unified-multimodal-workspace','engineering/native-voice-video-frames','engineering/shared-qualification-artifact-integrity','engineering/control-plane','qa/functional-acceptance','qa/workspace-device-lifecycle','release/production-preflight','feat/testing-visual-gate-local-access']
 permissions: {}
 concurrency:
-  group: eg94-github-supervisor
+  group: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/engineering/control-plane' && 'eg94-mobile-qualification' || 'eg94-github-supervisor' }}
   cancel-in-progress: false
 jobs:
   policy:
@@ -130,3 +130,52 @@ jobs:
           with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
               f.write("## Real CI evidence replay (not live webhook delivery)\n\n"+json.dumps(result,sort_keys=True)+"\n\nNo source writes, inference, activation or acceptance promotion.\n")
           PY
+
+  # Branch-only manual lane: no deployment environment, protected secrets,
+  # provider calls, state changes or production privileges.
+  mobile-development-tests:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/engineering/control-plane' && github.actor == 'jbmeadows26' && github.triggering_actor == 'jbmeadows26' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Run deterministic tests without protected credentials
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -I - <<'PY'
+          import pathlib, subprocess, sys
+          root = pathlib.Path('.engineering/control-plane').resolve()
+          tests = sorted(p.stem for p in root.glob('test_*.py') if p.name != 'test_github_supervisor.py')
+          assert tests
+          subprocess.run([sys.executable, '-m', 'unittest', '-v', *tests], cwd=root, check=True)
+          PY
+          install -d "$RUNNER_TEMP/mobile-supervisor"
+          cp .engineering/control-plane/{github_supervisor,test_github_supervisor}.py "$RUNNER_TEMP/mobile-supervisor/"
+          cd "$RUNNER_TEMP/mobile-supervisor"
+          python3 -m unittest -v test_github_supervisor
+
+  app-identity-probe:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/engineering/control-plane' && github.actor != 'jbmeadows26'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Check technical App identity only
+        env:
+          ACTOR: ${{ github.actor }}
+          TRIGGER: ${{ github.triggering_actor }}
+          ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -eu
+          test "$ACTOR" = 'elephant-gateway-executor[bot]'
+          test "$TRIGGER" = 'elephant-gateway-executor[bot]'
+          test "$ATTEMPT" = 1
+          test "$GITHUB_REF" = refs/heads/engineering/control-plane
+          printf 'Technical App actor observed; independent origin NOT established.\n'
+          printf 'Run %s, head %s\n' "$GITHUB_RUN_ID" "$GITHUB_SHA"
