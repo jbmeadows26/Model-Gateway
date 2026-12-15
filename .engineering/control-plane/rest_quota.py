@@ -92,7 +92,16 @@ def reserve(state,identity,actor,head,category,core):
     # every settled receipt; a reset timestamp alone cannot refund a grant.
     held=sum(r["granted"] if r["status"]=="open" else r["consumed"]
              for key,r in existing.items() if r["status"]=="open" or key not in accounted)
-    floor=max(MIN_BUFFER,(core["limit"]*FLOORS[category]+99)//100)
+    # Every outstanding reservation carries its protected floor. A lower
+    # priority client cannot spend the headroom of an active higher-priority
+    # grant. Apply the highest percentage to this measurement and retain
+    # the absolute floor of each open record (quota pool equivalence is
+    # unproven). This includes abandoned/old-window grants until settlement.
+    # Evaluate inside each CAS attempt, not against the captured watermark.
+    active=[r for r in existing.values() if r["status"]=="open"]
+    strictest=max([FLOORS[category]]+[FLOORS[r["category"]] for r in active])
+    floor=max([MIN_BUFFER,(core["limit"]*strictest+99)//100]+
+              [(r["limit"]*FLOORS[r["category"]]+99)//100 for r in active])
     cap=min(CAPS[category],core["limit"]*(25 if category=="routine" else 10)//100)
     available=core["remaining"]-held
     grant=min(cap,available-floor)
