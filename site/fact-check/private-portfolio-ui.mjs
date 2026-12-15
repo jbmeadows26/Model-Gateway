@@ -38,6 +38,8 @@ if(root){
    return true;
   }
   async function open(){
+   const picker=document.getElementById("model-picker");
+   if(!picker.open)picker.showModal();
    root.open=true;panel.hidden=false;panel.scrollIntoView({block:"nearest"});
    if(busy||manifest)return;
    busy=true;controls();status.textContent="Checking pinned manifest…";

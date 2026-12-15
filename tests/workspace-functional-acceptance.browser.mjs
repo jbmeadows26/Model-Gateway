@@ -71,15 +71,25 @@ try {
  record('missing-install-rejected');
  const installLink=await page.getByRole('link',{name:'Install or manage private on-device AI'}).getAttribute('href');
  assert.equal(installLink,'/local-lab/');
- // Keep the installed lab document alive, matching #66's verified WebKit lifecycle.
+ // Exercise the new inline installer on the real preview, not a substitute.
+ const before=page.url(),savedPrompt=await prompt.inputValue();
+ await page.getByRole('link',{name:'Install or manage private on-device AI'}).click();
+ const panel=page.locator('[data-inline-install]');
+ await panel.getByText('Ready for explicit installation.',{exact:false}).waitFor({timeout:120000});
+ assert.equal(page.url(),before);assert.equal(await prompt.inputValue(),savedPrompt);
+ assert.equal(await panel.locator('[data-install]').isDisabled(),true);
+ await panel.locator('input[type=checkbox]').check();
+ await panel.locator('[data-install]').click();
+ await panel.getByText('Verified model stored.',{exact:false}).waitFor({timeout:300000});
+ assert.equal(page.url(),before);assert.equal(await prompt.inputValue(),savedPrompt);
+ await page.locator('#done-models').click();
+ record('consented-real-installation');
+ record('inline-install-preserves-workspace-and-prompt');
+ // Keep the lab open for the existing verified WebKit worker lifecycle;
+ // it must recognize the installed cache, not download a second model.
  lab=await context.newPage();attach(lab);
  await lab.goto(origin+installLink);
- await lab.getByText('Ready to download.',{exact:true}).waitFor({timeout:120000});
- assert(await lab.locator('#install').isDisabled());
- await lab.locator('#consent').check();
- await lab.locator('#install').click();
- await lab.getByText('Download verified. Ready for local execution.',{exact:true}).waitFor({timeout:300000});
- record('consented-real-installation');
+ await lab.getByText('Model stored on this device.',{exact:true}).waitFor({timeout:120000});
  // Observe the entire reload and execution phase; no timing gap may hide catalog traffic.
  privatePhase=true;
  await page.reload();

@@ -13,7 +13,7 @@ test("no commercial, production, physical or integrated approval implied",()=>{
 });
 test("workspace mounts catalog without changing original prompt or existing execution",()=>{
  const html=readFileSync("site/fact-check/index.html","utf8");
- assert.equal((html.match(/id="prompt"/g)||[]).length,1);assert(html.includes('id="private-portfolio"'));assert(html.includes('src="/private-portfolio-ui.mjs"'));assert(html.includes("data-inline-install hidden"));
+ assert.equal((html.match(/id="prompt"/g)||[]).length,1);assert(html.includes('id="private-portfolio"'));assert(html.includes('src="private-portfolio-ui.mjs"'));assert(html.indexOf('id="private-portfolio"')>html.indexOf('id="model-picker"'));assert(html.includes("data-inline-install hidden"));
 });
 test("explicit consent, exact weight, no navigation or hosted fallback",()=>{
  const s=readFileSync("site/fact-check/private-portfolio-ui.mjs","utf8");

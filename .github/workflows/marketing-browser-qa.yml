@@ -30,10 +30,18 @@ jobs:
         with:
           node-version: '24'
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm install --no-save --package-lock=false --no-audit --no-fund @playwright/test@1.51.1
       - run: node ../scripts/build-vercel-public.mjs
         env:
           GATEWAY_SKIP_INSTALL: '1'
+      - name: Install the existing pinned browser test tool outside the release dependency tree
+        run: |
+          set -eu
+          npm install --prefix "$RUNNER_TEMP/eg-marketing-test" --no-save --package-lock=false --ignore-scripts --no-audit --no-fund @playwright/test@1.51.1
+          mkdir -p node_modules/@playwright
+          test ! -e node_modules/@playwright/test
+          ln -s "$RUNNER_TEMP/eg-marketing-test/node_modules/@playwright/test" node_modules/@playwright/test
+          node --input-type=module -e 'import assert from "node:assert/strict";import fs from "node:fs";const lock=JSON.parse(fs.readFileSync("package-lock.json"));const installed=JSON.parse(fs.readFileSync("node_modules/next/package.json"));assert.equal(installed.version,lock.packages["node_modules/next"].version);assert.equal(installed.version,"16.5.1");'
+          git diff --exit-code -- package-lock.json package.json
       - name: Verify preinstalled Chromium and WebKit
         run: |
           node --input-type=module -e 'import { chromium, webkit } from "@playwright/test"; for (const engine of [chromium, webkit]) { const browser = await engine.launch(); await browser.close(); }'
