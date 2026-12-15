@@ -12,7 +12,7 @@ on:
     branches: ['engineering/extended-vision-audio-accuracy','engineering/independent-document-review','engineering/device-adaptive-resources','engineering/advanced-pdf-processing','engineering/unified-multimodal-workspace','engineering/native-voice-video-frames','engineering/shared-qualification-artifact-integrity','engineering/control-plane','qa/functional-acceptance','qa/workspace-device-lifecycle','release/production-preflight','feat/testing-visual-gate-local-access']
 permissions: {}
 concurrency:
-  group: ${{ github.ref == 'refs/heads/qualification/executor-broker' && 'eg94-frozen-executor' || github.ref == 'refs/heads/engineering/control-plane' && (github.event_name == 'push' && 'eg94-native-bootstrap' || 'eg94-mobile-qualification') || 'eg94-github-supervisor' }}
+  group: ${{ github.ref == 'refs/heads/qualification/executor-broker-v2' && 'eg94-frozen-executor' || github.ref == 'refs/heads/engineering/control-plane' && (github.event_name == 'push' && 'eg94-native-bootstrap' || 'eg94-mobile-qualification') || 'eg94-github-supervisor' }}
   cancel-in-progress: false
 jobs:
   policy:
@@ -252,7 +252,7 @@ jobs:
   # Frozen ref only. Never point this environment at a mutable development
   # branch. The sentinel path cannot access the actual App key.
   executor-authorize:
-    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qualification/executor-broker' && github.run_attempt == 1 && github.actor == 'jbmeadows26' && github.triggering_actor == 'jbmeadows26'
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qualification/executor-broker-v2' && github.run_attempt == 1 && github.actor == 'jbmeadows26' && github.triggering_actor == 'jbmeadows26'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -273,7 +273,7 @@ jobs:
         run: python3 -I .engineering/control-plane/executor_custody.py authorize
 
   executor-native-preflight:
-    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qualification/executor-broker' && github.run_attempt == 1 && github.actor == 'github-actions[bot]' && github.triggering_actor == 'github-actions[bot]'
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qualification/executor-broker-v2' && github.run_attempt == 1 && github.actor == 'github-actions[bot]' && github.triggering_actor == 'github-actions[bot]'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -340,7 +340,7 @@ jobs:
 
   executor-app-key:
     needs: executor-native-preflight
-    if: needs.executor-native-preflight.outputs.mode == 'app-identity-only'
+    if: ${{ false }} # real key prohibited until independent reviewer enrollment and acceptance
     environment: eg94-executor-custody
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -359,7 +359,7 @@ jobs:
         env:
           NATIVE_TOKEN: ${{ github.token }}
           AUTHORIZATION: ${{ vars.EG94_EXECUTOR_AUTHORIZATION }}
-          APP_PRIVATE_KEY: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}
+          APP_PRIVATE_KEY: "" # deliberately no real credential reference
         run: python3 -I .engineering/control-plane/executor_custody.py app-key
 
   executor-app-receipt:
@@ -385,7 +385,7 @@ jobs:
         run: python3 -I .engineering/control-plane/executor_custody.py seal-app
 
   executor-app-recipient:
-    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qualification/executor-broker' && github.run_attempt == 1 && github.actor == 'elephant-gateway-executor[bot]' && github.triggering_actor == 'elephant-gateway-executor[bot]'
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qualification/executor-broker-v2' && github.run_attempt == 1 && github.actor == 'elephant-gateway-executor[bot]' && github.triggering_actor == 'elephant-gateway-executor[bot]'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -405,3 +405,64 @@ jobs:
           OUTSIDE_READER: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
         run: python3 -I .engineering/control-plane/executor_custody.py app-recipient
 
+
+  executor-provenance-producer:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'push' && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && github.event.head_commit.message == 'EG94 authenticate executor provenance and reject forged origin'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Produce synthetic provenance evidence
+        env:
+          NATIVE_TOKEN: ${{ github.token }}
+          APP_KEY: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}
+          READER: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
+          SENTINEL: ${{ secrets.EG94_EXECUTOR_CUSTODY_SENTINEL }}
+        run: python3 -I .engineering/control-plane/executor_provenance_probe.py producer
+
+  executor-provenance-adversary:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'push' && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && github.event.head_commit.message == 'EG94 authenticate executor provenance and reject forged origin'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Produce unrelated lookalike receipt
+        env:
+          NATIVE_TOKEN: ${{ github.token }}
+          APP_KEY: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}
+          READER: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
+          SENTINEL: ${{ secrets.EG94_EXECUTOR_CUSTODY_SENTINEL }}
+        run: python3 -I .engineering/control-plane/executor_provenance_probe.py adversary
+
+  executor-provenance-consumer:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'push' && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && github.event.head_commit.message == 'EG94 authenticate executor provenance and reject forged origin'
+    needs: [executor-provenance-producer, executor-provenance-adversary]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Verify actual producer and reject forged provenance
+        env:
+          NATIVE_TOKEN: ${{ github.token }}
+          APP_KEY: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}
+          READER: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
+          SENTINEL: ${{ secrets.EG94_EXECUTOR_CUSTODY_SENTINEL }}
+        run: python3 -I .engineering/control-plane/executor_provenance_probe.py consumer

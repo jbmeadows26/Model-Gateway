@@ -11,8 +11,8 @@ HEAD = "a"*40
 A = {"mode": "sentinel", "head": HEAD}
 NOW = 1797310000
 def full_auth():
-    return {"version": 1, "mode": "app-identity-only", "head": HEAD,
-            "ci_run": 42, "qa_comment": 51, "qa_sha256": "b"*64,
+    return {"version": 2, "mode": "app-identity-only", "head": HEAD,
+            "ci_run": 42, "qa_run": 51, "qa_job": 53, "qa_digest": "b"*64,
             "owner_comment": 52, "owner_sha256": "c"*64, "expires": NOW+600}
 def env(actor=c.BOT):
     return {"GITHUB_REPOSITORY": c.REPO, "GITHUB_REPOSITORY_ID": str(c.REPO_ID),
@@ -67,8 +67,8 @@ class Tests(unittest.TestCase):
         self.assertEqual(c.authorization("",HEAD,NOW),A)
         self.assertEqual(c.authorization(json.dumps(full_auth()),HEAD,NOW),full_auth())
         for key,value in {"version":True,"head":"b"*40,"expires":NOW,
-                          "mode":"production","ci_run":True,"qa_comment":52,
-                          "qa_sha256":"wrong"}.items():
+                          "mode":"production","ci_run":True,"qa_job":False,
+                          "qa_digest":"wrong"}.items():
             bad=full_auth();bad[key]=value
             with self.subTest(key=key),self.assertRaises(c.Denied):
                 c.authorization(json.dumps(bad),HEAD,NOW)
@@ -155,5 +155,28 @@ class Tests(unittest.TestCase):
         self.assertEqual(payload,{"iat":NOW-30,"exp":NOW+540,"iss":str(c.APP_ID)})
     def test_no_redirect(self):
         self.assertIsNone(c.NoRedirect().redirect_request(None,None,None,None,None,None))
+    def test_provenance_no_owner_comment(self):
+        a=full_auth()
+        old=dict(a,qa_comment=51,qa_sha256="b"*64)
+        with self.assertRaises(c.Denied):
+            c.authorization(json.dumps(old),HEAD,NOW)
+        with self.assertRaises(c.Denied):
+            c.verify_review_records(None,a)
+    def test_exact_receipt_authenticity(self):
+        body={"record":{"run":123},"sha":"b"*40}
+        item=c.receipt_payload("claim",HEAD,123,234,body)
+        line="2026-12-15T18:00:00.123Z "+c.RECEIPT_PREFIX+c.canonical(item)
+        self.assertEqual(c.parse_receipts(line),[item])
+        self.assertEqual(c.parse_receipts("echo '"+line+"'"),[])
+        self.assertEqual(c.parse_receipts(line+"\n"+line),[item,item])
+        class API:
+            def job_log(self,job):
+                return line
+        with patch.object(c,"exact_job",return_value=234):
+            self.assertEqual(c.require_receipt(API(),"claim",HEAD,123,c.BRANCH,c.OWNER,
+                                              "executor-authorize","exact step",body),234)
+            with self.assertRaises(c.Denied):
+                c.require_receipt(API(),"claim",HEAD,123,c.BRANCH,c.OWNER,
+                                  "executor-authorize","exact step",dict(body,sha="c"*40))
 if __name__=="__main__":
     unittest.main()

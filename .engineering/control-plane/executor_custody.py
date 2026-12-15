@@ -25,7 +25,12 @@ BOT = "github-actions[bot]"
 APP = "elephant-gateway-executor"
 APP_ID = 6227699
 APP_BOT = APP + "[bot]"
-BRANCH = "qualification/executor-broker"
+BRANCH = "qualification/executor-broker-v2"
+# Independent #002 must supply an approved, frozen reviewer revision. No owner variable
+# or comment can choose the reviewer. Until enrolled, real App mode is blocked.
+INDEPENDENT_REVIEWER_HEAD = None
+INDEPENDENT_REVIEWER_BRANCH = "qualification/executor-qa-v2"
+INDEPENDENT_REVIEWER_PATH = ".engineering/control-plane/executor_independent_qa.py"
 REF = "refs/heads/" + BRANCH
 WORKFLOW = ".github/workflows/eg94-github-supervisor.yml"
 SECURITY = ".github/workflows/shared-engineering-security.yml"
@@ -109,6 +114,113 @@ class API:
     def get(self, path):
         return self.call("GET", PREFIX + path)[1]
 
+    def job_log(self, job_id):
+        """Read only the GitHub-selected log location; never forward the token."""
+        need(pos(job_id), "invalid log job id")
+        req = urllib.request.Request("https://api.github.com" + PREFIX +
+             "/actions/jobs/" + str(job_id) + "/logs",
+             headers={"Authorization":"Bearer "+self._token,
+                      "Accept":"application/vnd.github+json",
+                      "X-GitHub-Api-Version":"2026-03-10"})
+        try:
+            try:
+                with self._opener.open(req, timeout=20) as resp:
+                    need(resp.status == 200, "unexpected log response")
+                    raw = resp.read(2097153)
+            except urllib.error.HTTPError as exc:
+                need(exc.code == 302, "GitHub job log unavailable")
+                url = exc.headers.get("Location", "")
+                u = urllib.parse.urlsplit(url)
+                host = u.hostname or ""
+                need(u.scheme == "https" and u.port in (None,443)
+                     and u.username is None and u.password is None
+                     and (host.endswith(".blob.core.windows.net")
+                          or host.endswith(".actions.githubusercontent.com")
+                          or host.endswith(".githubusercontent.com")),
+                     "untrusted GitHub log redirect")
+                with self._opener.open(urllib.request.Request(url), timeout=20) as resp:
+                    need(resp.status == 200, "unexpected signed log response")
+                    raw = resp.read(2097153)
+            need(len(raw) <= 2097152, "oversized job log")
+            return raw.decode("utf-8-sig")
+        except (urllib.error.URLError, TimeoutError, ValueError):
+            raise Denied("authenticated job log unavailable") from None
+
+RECEIPT_PREFIX = "EG94_PROVENANCE_V2 "
+PRODUCERS = {
+    "request": ("executor-authorize", "Derive exact authorization and issue one native dispatch", OWNER),
+    "native-dispatch": ("executor-authorize", "Derive exact authorization and issue one native dispatch", OWNER),
+    "native": ("executor-native-preflight", "Authenticate recorded origin and consume one-time native claim", BOT),
+    "verified": ("executor-sentinel-receipt", "Seal synthetic custody result without credentials", BOT),
+    "app-dispatch": ("executor-app-receipt", "Seal App child identity without credentials", BOT),
+    "app": ("executor-app-recipient", "Authenticate App recipient against the one-shot authorization chain", APP_BOT),
+}
+def exact_job(api, run_id, head, branch, actor, name, step, *, terminal=True):
+    need(pos(run_id), "invalid producer run")
+    run = api.get("/actions/runs/" + str(run_id))
+    need(run.get("id") == run_id, "wrong producer run ID")
+    verify_run(run, head, branch, "workflow_dispatch" if branch != "engineering/control-plane"
+               else "push", WORKFLOW, actor, terminal=False)
+    result = api.get("/actions/runs/" + str(run_id) + "/attempts/1/jobs?per_page=100")
+    rows = result["jobs"]
+    need(type(result["total_count"]) is int and result["total_count"] == len(rows) <= 100
+         and len({j["id"] for j in rows}) == len(rows), "incomplete producer job list")
+    found = [j for j in rows if j["name"] == name]
+    need(len(found) == 1, "missing or duplicate producer job")
+    job = found[0]
+    need(pos(job["id"]) and job["run_id"] == run_id
+         and type(job["run_attempt"]) is int and job["run_attempt"] == 1
+         and job["head_sha"] == head, "foreign producer job")
+    if terminal:
+        need(job["status"] == "completed" and job["conclusion"] == "success"
+             and [s["conclusion"] for s in job["steps"] if s["name"] == step] == ["success"],
+             "producer job or exact step did not execute successfully")
+    else:
+        need(job["status"] == "in_progress", "producer job is not current")
+    return job["id"]
+
+def receipt_payload(kind, head, run, job, body):
+    need(kind in {"claim","dispatch","sentinel","qa","synthetic"}
+         and sha40(head) and pos(run) and pos(job), "invalid receipt identity")
+    return {"version":2,"kind":kind,"repo":REPO_ID,"workflow":WORKFLOW,
+            "head":head,"run":run,"job":job,"attempt":1,
+            "body":body,"digest":digest(canonical(body))}
+
+def emit_receipt(api, kind, head, run, branch, actor, name, step, body):
+    job = exact_job(api,run,head,branch,actor,name,step,terminal=False)
+    print(RECEIPT_PREFIX + canonical(receipt_payload(kind,head,run,job,body)),flush=True)
+
+def parse_receipts(log):
+    """Only actual timestamp-prefixed output, never shell command echo or substring."""
+    out = []
+    for line in log.splitlines():
+        match = re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z "
+                             + RECEIPT_PREFIX + r"(\{.*\})", line)
+        if match:
+            raw = match.group(1)
+            item = strict_json(raw)
+            need(canonical(item) == raw, "noncanonical receipt")
+            out.append(item)
+    return out
+
+def require_receipt(api, kind, head, run, branch, actor, name, step, body):
+    job = exact_job(api,run,head,branch,actor,name,step)
+    expected = receipt_payload(kind,head,run,job,body)
+    rows = parse_receipts(api.job_log(job))
+    need(sum(row == expected for row in rows) == 1,
+         "missing, forged or duplicated authenticated producer receipt")
+    return job
+
+def source_blobs(api, head, paths):
+    out = {}
+    for path in paths:
+        obj = api.get("/contents/" + path + "?ref=" + head)
+        need(obj.get("type") == "file" and obj.get("path") == path
+             and sha40(obj.get("sha")), "source identity unavailable")
+        out[path] = obj["sha"]
+    return out
+
+
 def run_context(env, actor):
     head = env.get("GITHUB_SHA")
     rid = env.get("GITHUB_RUN_ID", "")
@@ -164,13 +276,12 @@ def authorization(raw, head, now):
         return {"mode": "sentinel", "head": head}
     a = strict_json(raw)
     need(type(a) is dict and set(a) == {"version", "mode", "head", "ci_run",
-         "qa_comment", "qa_sha256", "owner_comment", "owner_sha256", "expires"},
-         "invalid authorization schema")
-    need(type(a["version"]) is int and a["version"] == 1
+         "qa_run", "qa_job", "qa_digest", "owner_comment", "owner_sha256", "expires"},
+         "invalid authorization schema: comments cannot supply QA origin")
+    need(type(a["version"]) is int and a["version"] == 2
          and a["mode"] == "app-identity-only" and a["head"] == head
-         and sha40(head) and pos(a["ci_run"]) and pos(a["qa_comment"])
-         and pos(a["owner_comment"]) and a["qa_comment"] != a["owner_comment"]
-         and hex64(a["qa_sha256"]) and hex64(a["owner_sha256"])
+         and sha40(head) and all(pos(a[k]) for k in ("ci_run","qa_run","qa_job","owner_comment"))
+         and hex64(a["qa_digest"]) and hex64(a["owner_sha256"])
          and pos(a["expires"]) and now < a["expires"] <= now + 7*86400,
          "invalid or expired exact-action authorization")
     return a
@@ -178,27 +289,37 @@ def authorization(raw, head, now):
 def verify_review_records(api, a):
     if a["mode"] == "sentinel":
         return
-    records = [api.get("/issues/comments/" + str(a[key]))
-               for key in ("qa_comment", "owner_comment")]
-    for rec, key, hashkey in zip(records, ("qa_comment", "owner_comment"),
-                                  ("qa_sha256", "owner_sha256")):
-        need(rec.get("id") == a[key]
-             and rec.get("issue_url") == "https://api.github.com" + PREFIX + "/issues/95"
-             and rec.get("user", {}).get("id") == OWNER_ID
-             and digest(rec.get("body", "")) == a[hashkey],
-             "review evidence identity or digest mismatch")
-    q, o = records
-    # #002 permits an independently performed QA agent disposition recorded under
-    # the owner's account. The explicit owner-controlled contract pins its digest;
-    # this does not infer a separate agent from the GitHub username.
-    expected_qa = ("EG94 executor custody QA #002 PASS\nHead: " + a["head"]
-                   + "\nCI run: " + str(a["ci_run"]) + "\nScope: app-identity-only\n")
-    expected_owner = ("EG94 executor custody owner authorization\nHead: " + a["head"]
-                      + "\nQA comment: " + str(a["qa_comment"])
-                      + "\nScope: app-identity-only\n")
-    need(q["body"].startswith(expected_qa) and o["body"].startswith(expected_owner)
-         and timestamp(q["created_at"]) < timestamp(o["created_at"]),
-         "missing separate exact-action review and owner authorization records")
+    # Deliberate hard stop: this candidate provides provenance infrastructure,
+    # not an independently approved credential-security reviewer. The existing
+    # historical reviewer is not qualified for this new security decision.
+    need(sha40(INDEPENDENT_REVIEWER_HEAD), "independent #002 reviewer not enrolled")
+    qa_head = INDEPENDENT_REVIEWER_HEAD
+    ref = api.get("/git/ref/heads/" + INDEPENDENT_REVIEWER_BRANCH)
+    need(ref["object"]["sha"] == qa_head, "frozen reviewer ref changed")
+    source = source_blobs(api, qa_head, (WORKFLOW, INDEPENDENT_REVIEWER_PATH))
+    job = exact_job(api, a["qa_run"], qa_head, INDEPENDENT_REVIEWER_BRANCH,
+                    OWNER, "executor-independent-qa", "Derive independent candidate security disposition")
+    need(job == a["qa_job"], "wrong independent reviewer job")
+    rows = parse_receipts(api.job_log(job))
+    matches = [x for x in rows if x.get("kind") == "qa"]
+    need(len(matches) == 1, "missing independent QA decision")
+    q = matches[0]
+    body = q.get("body", {})
+    need(set(body) == {"candidate","ci_run","source","decision","scope","evidence_digest"}
+         and body["candidate"] == a["head"] and body["ci_run"] == a["ci_run"]
+         and body["source"] == source and body["decision"] == "PASS"
+         and body["scope"] == "app-identity-only" and hex64(body["evidence_digest"])
+         and q == receipt_payload("qa",qa_head,a["qa_run"],job,body)
+         and q["digest"] == a["qa_digest"], "independent QA provenance mismatch")
+    rec = api.get("/issues/comments/" + str(a["owner_comment"]))
+    expected = ("EG94 executor custody owner authorization\nHead: " + a["head"]
+                + "\nQA run: " + str(a["qa_run"]) + "\nQA job: " + str(job)
+                + "\nQA digest: " + a["qa_digest"] + "\nScope: app-identity-only\n")
+    need(rec.get("id") == a["owner_comment"]
+         and rec.get("issue_url") == "https://api.github.com" + PREFIX + "/issues/95"
+         and rec.get("user",{}).get("id") == OWNER_ID
+         and digest(rec.get("body","")) == a["owner_sha256"]
+         and rec["body"].startswith(expected), "exact owner authorization missing")
 
 def verify_environment_data(e, policies):
     rules = [x for x in e.get("protection_rules", []) if x.get("type") == "required_reviewers"]
@@ -260,7 +381,7 @@ def claim_name(a, stage):
     return ("qualification/executor-claim-" + a["head"] + "-" +
             ("probe" if a["mode"] == "sentinel" else "app") + "-" + stage)
 
-def read_claim(api, a, stage):
+def read_claim(api, a, stage, *, creation_readback=False):
     name = claim_name(a, stage)
     ref = api.get("/git/ref/heads/" + name)
     obj = ref["object"]
@@ -273,6 +394,10 @@ def read_claim(api, a, stage):
     need(value == record(a, stage, value["source"], value["run"], value["child"])
          and type(value["version"]) is int and canonical(value) == c["message"],
          "claim record mismatch")
+    if not creation_readback:
+        name, step, actor = PRODUCERS[stage]
+        require_receipt(api, "claim", a["head"], value["run"], BRANCH, actor, name, step,
+                        {"record": value, "sha": obj["sha"]})
     return value, obj["sha"]
 
 def create_claim(api, a, stage, source, run, child=0):
@@ -286,8 +411,11 @@ def create_claim(api, a, stage, source, run, child=0):
     # Atomic create, never overwrite or retry. A conflict consumes no new authority.
     api.call("POST", PREFIX + "/git/refs",
              {"ref": "refs/heads/" + name, "sha": commit["sha"]}, (201,))
-    observed, observed_sha = read_claim(api, a, stage)
+    observed, observed_sha = read_claim(api, a, stage, creation_readback=True)
     need(observed == value and observed_sha == commit["sha"], "claim readback mismatch")
+    name, step, actor = PRODUCERS[stage]
+    emit_receipt(api,"claim",a["head"],run,BRANCH,actor,name,step,
+                 {"record":value,"sha":observed_sha})
     return observed_sha
 
 def negative_claim_controls(api, a, original):
@@ -302,7 +430,7 @@ def negative_claim_controls(api, a, original):
     need(sha40(child.get("sha")), "invalid negative-control commit")
     api.call("PATCH", path, {"sha": child["sha"], "force": False}, (403, 422))
     api.call("DELETE", path, expected=(403, 422))
-    need(read_claim(api, a, "request")[1] == original, "immutable claim was modified")
+    need(read_claim(api, a, "request", creation_readback=True)[1] == original, "immutable claim was modified")
     print("PASS: duplicate creation, valid fast-forward and deletion denied")
 
 def dispatch(api):
@@ -328,6 +456,9 @@ def probe_prerequisite(api, a):
     verify_run(run, a["head"], BRANCH, "workflow_dispatch", WORKFLOW, BOT, True)
     verify_approval(api.get("/actions/runs/" + str(receipt["run"]) + "/approvals"),
                     environment(api))
+    require_receipt(api,"sentinel",a["head"],receipt["run"],BRANCH,BOT,
+                    "executor-sentinel-gate","Verify owner approval and harmless environment-only sentinel",
+                    {"source":receipt["source"],"mode":"sentinel"})
 
 def verify_native_chain(api, a, run_id):
     request, _ = read_claim(api, a, "request")
@@ -444,6 +575,9 @@ def main(command):
         need(a["mode"] == "app-identity-only", "App dispatch outside approved scope")
         receipt, _ = read_claim(api, a, "app-dispatch")
         need(receipt["child"] == run_id, "unbound App run")
+        require_receipt(api,"dispatch",head,receipt["run"],BRANCH,BOT,"executor-app-key",
+                        "Sign and dispatch exact App identity once; revoke installation tokens",
+                        {"source":receipt["source"],"child":run_id,"revoked":True})
         native = api.get("/actions/runs/" + str(receipt["run"]))
         verify_run(native, head, BRANCH, "workflow_dispatch", WORKFLOW, BOT, True)
         source = verify_native_chain(api, a, receipt["run"])
@@ -468,20 +602,32 @@ def main(command):
         if command == "sentinel":
             need(a["mode"] == "sentinel" and os.environ.pop("SENTINEL_VALUE", "") == SENTINEL,
                  "sentinel unavailable or wrong mode")
+            emit_receipt(api,"sentinel",head,run_id,BRANCH,BOT,"executor-sentinel-gate",
+                         "Verify owner approval and harmless environment-only sentinel",
+                         {"source":source,"mode":"sentinel"})
             print("PASS: native bot trigger, distinct owner approval, environment-only sentinel")
         elif command == "app-key":
             need(a["mode"] == "app-identity-only", "App key release not authorized")
             child = app_dispatch(os.environ.pop("APP_PRIVATE_KEY", ""))
+            emit_receipt(api,"dispatch",head,run_id,BRANCH,BOT,"executor-app-key",
+                         "Sign and dispatch exact App identity once; revoke installation tokens",
+                         {"source":source,"child":child,"revoked":True})
             output("child", child)
             print("PASS: scoped App dispatch and token revocation; child", child)
         elif command == "seal-probe":
             need(a["mode"] == "sentinel", "wrong sentinel receipt mode")
+            require_receipt(api,"sentinel",head,run_id,BRANCH,BOT,"executor-sentinel-gate",
+                            "Verify owner approval and harmless environment-only sentinel",
+                            {"source":source,"mode":"sentinel"})
             create_claim(api, a, "verified", source, run_id)
             print("PASS: sentinel custody receipt sealed")
         elif command == "seal-app":
             need(a["mode"] == "app-identity-only", "wrong App receipt mode")
             child = os.environ.get("APP_CHILD", "")
             need(child.isdecimal() and pos(int(child)), "invalid App child run")
+            require_receipt(api,"dispatch",head,run_id,BRANCH,BOT,"executor-app-key",
+                            "Sign and dispatch exact App identity once; revoke installation tokens",
+                            {"source":source,"child":int(child),"revoked":True})
             create_claim(api, a, "app-dispatch", source, run_id, int(child))
             print("PASS: App dispatch receipt sealed")
 
