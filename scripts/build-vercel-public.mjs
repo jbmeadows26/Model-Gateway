@@ -71,8 +71,17 @@ if (process.env.GATEWAY_LOCAL_LAB_PREVIEW === '1') {
   assert(!existsSync(target),'Local lab asset collision');
   cpSync(path.join(root,'.local-lab-build'),target,{recursive:true,force:false,errorOnExist:true});
   assert(existsSync(path.join(target,'manifest.json')),'Local runtime manifest missing');
+  // A second exact checkpoint is staged only in the explicit engineering
+  // qualification build. No model weights are bundled; no licensing approval.
+  const coderPreview=process.env.GATEWAY_LOCAL_CODER_PREVIEW==='1';
+  const coderTarget=path.join(output,'local-coder');
+  if(coderPreview){
+    const {stageCoderPreview}=await import('./stage-private-coder-preview.mjs');
+    await stageCoderPreview(target,coderTarget);
+  }
   const entry=path.join(output,'workspace.html');
-  const workspaceHtml=readFileSync(entry,'utf8');
+  const originalWorkspaceHtml=readFileSync(entry,'utf8');
+  const workspaceHtml=coderPreview?originalWorkspaceHtml.replace('id="private-portfolio"','id="private-portfolio" data-coder-preview="true"'):originalWorkspaceHtml;
   const anchor='<p id="workspace-subtitle"';
   assert(workspaceHtml.includes(anchor),'Workspace integration anchor missing');
   writeFileSync(entry,workspaceHtml.replace(anchor,'<p class="note"><a href="/local-lab/">Install or manage private on-device AI</a></p>'+anchor));
@@ -94,7 +103,7 @@ if (process.env.GATEWAY_LOCAL_LAB_PREVIEW === '1') {
   const privateCatalog=independentAnchor+'\n if(!hostedRuntime||navigator.onLine===false)throw Error("Catalog unavailable in isolated private preview");';
   writeFileSync(appEntry,appSource.replace(identityAnchor,offlineIdentity).replace(catalogAnchor,offlineCatalog).replace(filterAnchor,offlineFilter).replace(independentAnchor,privateCatalog));
   const bridge=path.join(output,'local-workspace.mjs');
-  writeFileSync(bridge,`export function mountPrivateWorkspace({begin,complete,fail}){\nconst button=document.createElement("button");
+  writeFileSync(bridge,`import {localPreviewSpec} from "./private-portfolio.mjs";\nexport function mountPrivateWorkspace({begin,complete,fail}){\nconst button=document.createElement("button");
 button.type="button";button.id="private-model-run";button.textContent="Run installed private model";
 const prompt=document.getElementById("prompt");
 const result=document.createElement("pre");result.id="private-model-result";result.dataset.state="idle";result.setAttribute("aria-live","polite");
@@ -107,14 +116,15 @@ button.onclick=async()=>{
  const task=prompt.value.trim();if(!task||task.length>2000){result.textContent="Enter a task of 1–2000 characters.";return;}
  if(!begin(task)){result.textContent="Another task is active.";return;}\n button.disabled=true;cancel.disabled=false;const run=++sequence;result.dataset.state="verifying";result.textContent="Verifying installed model…";
  try{
- const response=await (await caches.open("eg-local-shell-v1")).match(new URL("/local-lab/manifest.json",location.origin).href);
+ const root=document.getElementById("private-portfolio");const spec=localPreviewSpec(root.dataset.activePrivateModel||"general",root.dataset.coderPreview==="true");\n if(spec.key==="coding"&&(matchMedia("(pointer: coarse)").matches||(navigator.deviceMemory&&navigator.deviceMemory<4)))throw Error("Coding preview requires a desktop-class browser.");\n const response=await (await caches.open(spec.shell)).match(new URL(spec.scope+"manifest.json",location.origin).href);
  if(!response?.ok)throw Error("Install the private model first.");
  const m=await response.json();
- if(m.model!=="HuggingFaceTB/SmolLM2-135M-Instruct"||m.revision!=="12fd25f77366fa6b3b4b768ec3050bf629380bac"||m.runtime!=="3.8.1"||m.files.length!==6)throw Error("Unexpected private runtime manifest.");
- const cache=await caches.open("eg-local-model-v1-smollm2");
+ const names=["config.json","generation_config.json","tokenizer.json","tokenizer_config.json","special_tokens_map.json","onnx/model_quantized.onnx"];
+ if(m.model!==spec.model.id||m.revision!==spec.model.revision||m.runtime!=="3.8.1"||m.license!==spec.license||!Array.isArray(m.files)||m.files.length!==names.length||names.some(n=>m.files.filter(f=>f.path===n).length!==1)||!m.files.some(f=>f.path==="onnx/model_quantized.onnx"&&f.hash===spec.weight&&f.kind==="sha256"))throw Error("Unexpected private runtime manifest.");
+ const cache=await caches.open(spec.cache);
  for(const f of m.files){
  if(run!==sequence)return;
- const entry=await cache.match(new URL("/local-lab/models/"+m.model+"/"+f.path,location.origin).href);
+ const entry=await cache.match(new URL(spec.scope+"models/"+m.model+"/"+f.path,location.origin).href);
  if(!entry)throw Error("Install the private model first.");
  const bytes=await entry.arrayBuffer();
  const data=f.kind==="git-sha1"?await new Blob([new TextEncoder().encode("blob "+bytes.byteLength+"\\0"),bytes]).arrayBuffer():bytes;
@@ -122,7 +132,7 @@ button.onclick=async()=>{
  if(bytes.byteLength!==f.size||hash!==f.hash)throw Error("Stored model integrity failed. Reinstall it.");
  }
  if(run!==sequence)return;
- worker=new Worker("/local-lab/worker.mjs",{type:"module"});
+ worker=new Worker(spec.scope+"worker.mjs",{type:"module"});
  cancel.disabled=false;
  const finish=()=>{worker?.terminate();worker=null;button.disabled=false;cancel.disabled=true;};
  worker.onmessage=({data})=>{if(run!==sequence)return;if(data.type==="progress"){result.dataset.state="running";result.textContent=data.message;return;}\n if(data.type==="result"&&typeof data.answer==="string"&&data.answer.trim()){\n  try{complete(task,data.answer,m);result.dataset.state="complete";result.textContent=data.answer;}catch(e){result.dataset.state="error";result.textContent="Private report could not be created.";fail(result.textContent);}\n }else{result.dataset.state="error";result.textContent=data.message||"Private execution failed.";fail(result.textContent);}\n finish();};
@@ -172,15 +182,17 @@ mountPrivateWorkspace({
   // Cache only the explicitly enumerated public workspace shell; no user data, API responses or marketing pages.
   const assets=['/workspace','/style.css?v=elephant-14','/app.mjs?v=elephant-marketing-entry-1','/engine.mjs','/orchestrator.mjs','/local-workspace.mjs','/private-portfolio.mjs','/private-portfolio-ui.mjs'];
   const manifest=JSON.parse(readFileSync(path.join(target,'manifest.json'),'utf8'));
-  const labAssets=['worker.mjs','manifest.json','runtime-integrity.js','security-integrity.js','security-integrity.mjs',...manifest.runtimeFiles].map(f=>'/local-lab/'+f);
+  const labScopes={"/local-lab/":"eg-local-shell-v1"};
+  if(coderPreview)labScopes["/local-coder/"]="eg-local-shell-v1-qwen-coder";
+  const labAssets=Object.entries(labScopes).flatMap(([scope,shell])=>['worker.mjs','manifest.json','runtime-integrity.js','security-integrity.js','security-integrity.mjs',...manifest.runtimeFiles].map(f=>[scope+f,shell]));
   const hash=createHash('sha256');
-  for(const url of [...assets,...labAssets]) {
+  for(const url of [...assets,...labAssets.map(([url])=>url)]) {
     const file=url==='/workspace'?'workspace.html':url.slice(1).split('?')[0];
     hash.update(url);hash.update(readFileSync(path.join(output,file)));
   }
   const revision=hash.digest('hex').slice(0,24);
   writeFileSync(path.join(output,'workspace-offline-sw.js'),readFileSync(path.join(target,'runtime-integrity.js'),'utf8')+`\nconst cacheName="eg-workspace-shell-${revision}";
-const workspaceAssets=new Set(${JSON.stringify(assets)}),labAssets=new Set(${JSON.stringify(labAssets)});
+const workspaceAssets=new Set(${JSON.stringify(assets)}),labAssets=new Map(${JSON.stringify(labAssets)}),labScopes=${JSON.stringify(labScopes)};
 const key=u=>u.pathname+u.search;
 self.addEventListener("install",event=>event.waitUntil((async()=>{
  const cache=await caches.open(cacheName);
@@ -199,11 +211,11 @@ self.addEventListener("fetch",event=>{
  }
  // The root worker can also serve dedicated-worker module requests.
  // Revalidate the exact executable bytes and deny unknown/altered modules without network fallback.
- if(u.pathname.startsWith("/local-lab/vendor/")&&/\\.(?:m?js|wasm)$/i.test(u.pathname)){
+ const labScope=Object.keys(labScopes).find(p=>u.pathname.startsWith(p+"vendor/"));\n if(labScope&&/\\.(?:m?js|wasm)$/i.test(u.pathname)){
   event.respondWith((async()=>{
    try{
     if(u.search)throw Error("Unexpected executable URL");
-    const c=await caches.open("eg-local-shell-v1"),scope=new URL("/local-lab/",self.location.origin);
+    const c=await caches.open(labScopes[labScope]),scope=new URL(labScope,self.location.origin);
     const relative=u.pathname.slice(scope.pathname.length),mres=await c.match(new URL("manifest.json",scope).href);
     if(!mres?.ok)throw Error("Runtime manifest missing");
     const m=await mres.json();globalThis.egRuntimeIntegrity.validate(m);
@@ -214,7 +226,7 @@ self.addEventListener("fetch",event=>{
   })());return;
  }
  // The lab installs and validates its own runtime; share only exact public runtime asset URLs.
- if(labAssets.has(key(u)))event.respondWith((async()=>await (await caches.open("eg-local-shell-v1")).match(u.href)||fetch(req))());
+ if(labAssets.has(key(u)))event.respondWith((async()=>await (await caches.open(labAssets.get(key(u)))).match(u.href)||fetch(req))());
 });
 `);
   console.log('Isolated local model lab staged at /local-lab/; no hosted inference activation.');

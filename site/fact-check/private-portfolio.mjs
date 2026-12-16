@@ -241,4 +241,14 @@ export const portfolio=Object.freeze([
     "physicalDeviceApproved": false
   }
 ].map(Object.freeze));
-export function previewEligible(model,preview){return preview===true&&portfolio.includes(model)&&model.preview==="evidence-backed-preview";}
+// Explicit opt-in engineering previews, never production or commercial approval.
+const previewSpecs=Object.freeze({
+ general:Object.freeze({key:"general",model:portfolio[0],scope:"/local-lab/",cache:"eg-local-model-v1-smollm2",shell:"eg-local-shell-v1",weight:"ecc1a19eece6494e2963cf74f78ace35916e8d0b803168ddd41db00979f18e39",limit:200000000,license:"Apache-2.0"}),
+ coding:Object.freeze({key:"coding",model:portfolio[1],scope:"/local-coder/",cache:"eg-local-model-v1-qwen-coder",shell:"eg-local-shell-v1-qwen-coder",weight:"cb62cac8484892079798a70b791d9f1b178735e0456e904011cce52ecd3c8787",limit:700000000,license:"unverified"})
+});
+export function localPreviewSpec(key,coderPreview=false){
+ if(key==="general")return previewSpecs.general;
+ if(key==="coding"&&coderPreview===true)return previewSpecs.coding;
+ throw Error("Private model is not enabled in this preview");
+}
+export function previewEligible(model,preview,coderPreview=false){return preview===true&&portfolio.includes(model)&&(model.preview==="evidence-backed-preview"||(coderPreview===true&&model===portfolio[1]));}
