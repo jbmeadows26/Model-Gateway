@@ -1,0 +1,96 @@
+name: EG94 GitLab isolated reader qualification
+on:
+  push:
+    branches: [engineering/control-plane]
+    paths: ['.github/workflows/eg94-gitlab-reader.yml']
+permissions: {}
+concurrency:
+  group: eg94-gitlab-reader
+  cancel-in-progress: false
+jobs:
+  boundary:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'EG94 isolated GitLab reader qualification'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Verify credential is absent outside protected environment
+        env:
+          CHECK: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
+        run: |
+          set -eu
+          if [ -n "$CHECK" ]; then
+            echo "BLOCKED: credential exists outside protected environment"
+            exit 1
+          fi
+          echo "PASS: reader credential unavailable outside protected environment"
+      - name: Test anonymous Git read denial
+        run: |
+          python3 -I - <<'PY'
+          import urllib.request as u
+          import urllib.error as e
+          class NoRedirect(u.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          url = 'https://gitlab.com/mg-group9350351/model-gateway-qualification.git/info/refs?service=git-upload-pack'
+          opener = u.build_opener(u.ProxyHandler({}), NoRedirect())
+          try:
+              with opener.open(url, timeout=20):
+                  raise SystemExit('BLOCKED: anonymous request was not denied')
+          except e.HTTPError as exc:
+              if exc.code not in (401,403,404):
+                  raise SystemExit('BLOCKED: ambiguous anonymous response')
+          except (e.URLError, TimeoutError):
+              raise SystemExit('BLOCKED: anonymous transport unavailable')
+          print('PASS: anonymous Git read denied')
+          PY
+      - name: Check separate triggering identity
+        env:
+          ACTOR: ${{ github.actor }}
+          TRIGGER: ${{ github.triggering_actor }}
+        run: |
+          set -eu
+          if [ "$ACTOR" = jbmeadows26 ] || [ "$TRIGGER" = jbmeadows26 ]; then
+            echo "BLOCKED: owner is triggering identity; self-review must remain disabled"
+            exit 1
+          fi
+          echo "Non-owner trigger observed; owner must verify authorization before releasing secret"
+  reader:
+    needs: boundary
+    if: github.run_attempt == 1
+    environment: gitlab-qualification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Verify scoped authenticated Git access without state writes
+        env:
+          READ_TOKEN: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
+        run: |
+          python3 -I - <<'PY'
+          import base64, os, re, urllib.request as u, urllib.error as e
+          class NoRedirect(u.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          token = os.environ.pop('READ_TOKEN', '')
+          if not token:
+              raise SystemExit('BLOCKED: reader credential missing')
+          auth = 'Basic ' + base64.b64encode(('oauth2:' + token).encode()).decode()
+          opener = u.build_opener(u.ProxyHandler({}), NoRedirect())
+          base = 'https://gitlab.com/mg-group9350351/model-gateway-qualification.git/info/refs?service='
+          def request(service):
+              req = u.Request(base + service, headers={'Authorization': auth})
+              try:
+                  with opener.open(req, timeout=20) as res:
+                      return res.status, res.headers.get_content_type(), res.read(262145)
+              except e.HTTPError as exc:
+                  return exc.code, '', b''
+              except (e.URLError, TimeoutError):
+                  raise SystemExit('BLOCKED: authenticated transport unavailable')
+          code, kind, body = request('git-upload-pack')
+          if code != 200 or kind != 'application/x-git-upload-pack-advertisement' or len(body)>262144 or not re.search(rb'[0-9a-f]{40} refs/heads/main(?:\n|\x00)',body):
+              raise SystemExit('BLOCKED: authenticated main read not established')
+          print('PASS: authenticated Git main ref read')
+          code, _, _ = request('git-receive-pack')
+          if code not in (401,403,404):
+              raise SystemExit('BLOCKED: write-service denial not established')
+          print('PASS: reader denied Git write-service discovery; actual push denial remains separately untested')
+          PY

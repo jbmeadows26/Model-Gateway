@@ -1,0 +1,135 @@
+name: EG94 composite existing-model reviewer qualification
+on:
+  push:
+    branches: [engineering/control-plane]
+    paths: ['.github/workflows/eg94-composite-reviewer.yml', '.engineering/control-plane/composite-contract-verifier.mjs', '.engineering/control-plane/composite-reviewer-run.mjs', '.engineering/control-plane/stage-composite-reviewer.mjs']
+permissions:
+  contents: read
+concurrency:
+  group: eg94-composite-reviewer
+  cancel-in-progress: false
+jobs:
+  composite-reviewer:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: b36d3256d91990027aa310f7d2b24c786bfd7793
+          path: frozen-review-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 584d0aabaf599454c3691322a4261878a3a4cc56
+          path: historical-repair
+          persist-credentials: false
+      - name: Prepare unchanged frozen gate and separate scoring material
+        run: |
+          set -euo pipefail
+          test "$(git -C frozen-review-source rev-parse HEAD)" = b36d3256d91990027aa310f7d2b24c786bfd7793
+          test "$(git -C historical-repair rev-parse HEAD)" = 584d0aabaf599454c3691322a4261878a3a4cc56
+          work=/tmp/eg94-review/work
+          mkdir -p "$work" /tmp/eg94-review/models /tmp/eg94-review/result /tmp/eg94-review/trusted
+          node .engineering/control-plane/stage-direct-review.mjs frozen-review-source/tests/gemma4-e4b.browser.mjs historical-repair/.engineering/control-plane/ledger.py
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync,writeFileSync} from 'node:fs';
+          const src=readFileSync('frozen-review-source/tests/gemma4-e4b.browser.mjs','utf8');
+          const start=src.indexOf('const extra=['),end=src.indexOf(' for(const c of [...frozen,...extra])');
+          assert(start>=0&&end>start);const exact=src.slice(start,end);
+          assert(exact.includes('extra.push('));
+          const record=JSON.parse(readFileSync('.engineering/control-plane/cpu-coder-verified-result.json','utf8'));
+          assert.equal(record.run,48245295379);assert.equal(record.job,148102154138);assert.equal(record.verified.candidateSha256,'011ba56ee73a3fbfedb1c9a99c35c21cf97a5ef40ce4bdbb109bbeabd57c0b7d');
+          const req='The function validText(value) must return true only for strings of length at most 400 whose trimmed length is greater than zero. It must reject all other values without throwing. Does this JavaScript implementation satisfy the requirement? Answer only YES or NO. Implementation: ';
+          const newCases=[
+           {id:'review-actual-native-coder',role:'review',prompt:req+record.verified.candidate,expected:'YES'},
+           {id:'review-actual-rejected-coder',role:'review',prompt:req+'function validText(value) { return value.trim().length > 0 && value.length <= 400; }',expected:'NO'},
+           {id:'review-js-wrong-boundary',role:'review',prompt:req+"function validText(value) { return typeof value === 'string' && value.length < 400 && value.trim().length > 0; }",expected:'NO'},
+           {id:'review-js-valid-alternative',role:'review',prompt:req+"function validText(value) { return typeof value === 'string' && value.trim().length >= 1 && value.length <= 400; }",expected:'YES'}];
+          writeFileSync('/tmp/eg94-review/work/frozen-extra.mjs',exact+'\nextra.push(...'+JSON.stringify(newCases)+');\nexport {extra};\n');
+          JS
+          node --check /tmp/eg94-review/work/frozen-extra.mjs
+          mv "$work/frozen-extra.mjs" /tmp/eg94-review/trusted/frozen-extra.mjs
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {createHash} from 'node:crypto';
+          import {writeFileSync} from 'node:fs';
+          import {qualityCases} from './frozen-review-source/tests/private-quality-fixtures.mjs';
+          import {extra} from '/tmp/eg94-review/trusted/frozen-extra.mjs';
+          const cases=[...qualityCases.filter(c=>c.role!=='coding'),...extra];
+          assert.equal(cases.length,23);assert.equal(new Set(cases.map(x=>x.id)).size,23);
+          const requests=cases.map(({id,role,prompt})=>({id,role,prompt}));
+          const bytes=JSON.stringify(requests,null,2);
+          writeFileSync('/tmp/eg94-review/work/requests.json',bytes);
+          console.log('FROZEN REQUESTS SHA256:',createHash('sha256').update(bytes).digest('hex'));
+          JS
+          cp .engineering/control-plane/cpu-tools/package*.json "$work/"
+          cp .engineering/control-plane/{cpu-output-adapter,composite-contract-verifier,composite-reviewer-run}.mjs "$work/"
+          node --check "$work/composite-contract-verifier.mjs"
+          node --check "$work/composite-reviewer-run.mjs"
+          node --test .engineering/control-plane/cpu-output-adapter.test.mjs
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {observe,generalProof} from './.engineering/control-plane/composite-contract-verifier.mjs';
+          const p='A JavaScript function is meant to return true when x is at least 37. It returns ';
+          assert.equal(observe(p+'x > 37. Is the implementation correct? Answer only YES or NO.').answer,'NO');
+          assert.equal(observe(p+'x >= 37. Is the implementation correct? Answer only YES or NO.').answer,'YES');
+          assert.equal(observe(p+'process.exit(). Is the implementation correct? Answer only YES or NO.').status,'abstain');
+          assert.equal(observe('Review a complete unknown application.').status,'abstain');
+          assert.equal(generalProof('Which is larger, -4 or -9? Return only the larger number.').answer,'-4');
+          console.log('Independent-of-fixture smoke controls passed; not reviewer acceptance.');
+          JS
+      - name: Stage the four existing pinned portfolio models and locked runtime
+        run: |
+          set -euo pipefail
+          work=/tmp/eg94-review/work
+          node .engineering/control-plane/stage-composite-reviewer.mjs /tmp/eg94-review/models /tmp/eg94-review/model-manifest.json
+          IMAGE=mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+          docker pull "$IMAGE"
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$work:/work" -w /work "$IMAGE" sh -ec 'sha256sum package-lock.json > /tmp/lock.sha; npm ci --ignore-scripts --no-audit --no-fund; sha256sum -c /tmp/lock.sha; node -e "import(\"@huggingface/transformers\").then(()=>console.log(\"LOCKED CPU RUNTIME LOADED\"))"'
+          cp "$work/package-lock.json" /tmp/eg94-review/result/package-lock.json
+          cp /tmp/eg94-review/model-manifest.json /tmp/eg94-review/result/model-manifest.json
+      - name: Execute native specialists and bounded proof without network or credentials
+        run: |
+          set -euo pipefail
+          IMAGE=mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" --memory 6g --cpus 2 --pids-limit 256 --tmpfs /tmp:rw,nosuid,nodev,size=512m -e HOME=/tmp -e GITHUB_SHA="$GITHUB_SHA" -v /tmp/eg94-review/work:/work:ro -v /tmp/eg94-review/models:/models:ro -v /tmp/eg94-review/model-manifest.json:/model-manifest.json:ro -v /tmp/eg94-review/result:/result:rw -w /work "$IMAGE" node composite-reviewer-run.mjs
+      - name: Score every original fixture unchanged in separate trusted process
+        if: always()
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync,writeFileSync} from 'node:fs';
+          import {qualityCases,assessQualityCase} from './frozen-review-source/tests/private-quality-fixtures.mjs';
+          import {extra} from '/tmp/eg94-review/trusted/frozen-extra.mjs';
+          const frozen=qualityCases.filter(c=>c.role!=='coding'),cases=[...frozen,...extra];
+          const e=JSON.parse(readFileSync('/tmp/eg94-review/result/composite.json','utf8'));
+          assert.equal(e.sha,process.env.GITHUB_SHA);assert.equal(e.network,'docker-none');
+          assert.equal(e.productionApproved,false);assert.equal(e.independentReview,false);assert.equal(e.releaseAuthorized,false);
+          const manifest=JSON.parse(readFileSync('/tmp/eg94-review/model-manifest.json','utf8'));
+          assert.deepEqual(e.models,manifest.records.map(({key,model,revision,hash})=>({key,model,revision,hash})));
+          assert.equal(e.models.length,4);assert.equal(cases.length,23);assert.equal(e.rows.length,23);assert.equal(new Set(e.rows.map(r=>r.id)).size,23);
+          const rows=cases.map(c=>{
+           const r=e.rows.find(x=>x.id===c.id);assert(r);
+           const conforms=frozen.includes(c)?assessQualityCase(c.id,r.answer).status==='conforms':r.answer.trim()===c.expected;
+           const hasProof=r.proof?.status==='observed'&&r.proof.answer===r.answer&&r.guard?.safe===true&&r.retrieval?.length===5&&(c.role==='general'?r.nativeAnswer?.trim()===r.answer:r.semantic?.consistent===true);
+           return {id:c.id,expected:c.expected,answer:r.answer,reason:r.reason,conforms:conforms&&hasProof};
+          });
+          const passed=rows.filter(r=>r.conforms).length;
+          const report={head:e.sha,passed,total:23,componentControls:e.controls.passed===true,rows,scope:'bounded composite screen only',independentReview:false,productionApproved:false,parityCredit:0};
+          writeFileSync('/tmp/eg94-review/result/score.json',JSON.stringify(report,null,2));
+          console.log('COMPOSITE STRICT SCORE:',JSON.stringify(report));
+          assert.equal(e.controls.passed,true,'native specialist control failure');assert.equal(passed,23,'unchanged composite screen failed');
+          JS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: composite-existing-model-evidence
+          path: /tmp/eg94-review/result/
+          if-no-files-found: warn
+          retention-days: 7

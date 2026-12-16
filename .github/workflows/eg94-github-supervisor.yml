@@ -1,18 +1,18 @@
 name: Engineering GitHub supervisor
 on:
   push:
-    branches: [engineering/supervisor-activation]
-    paths: ['.github/workflows/eg94-github-supervisor.yml', '.engineering/control-plane/github_supervisor.py', '.engineering/control-plane/test_github_supervisor.py']
+    branches: [engineering/supervisor-activation, engineering/control-plane]
+    paths: ['.github/workflows/eg94-github-supervisor.yml', '.engineering/control-plane/github_supervisor.py', '.engineering/control-plane/test_github_supervisor.py', '.engineering/control-plane/executor_custody.py', '.engineering/control-plane/test_executor_custody.py', '.engineering/control-plane/executor_provenance_probe.py', '.engineering/control-plane/executor_independent_qa.py', '.engineering/control-plane/test_executor_independent_qa.py']
   schedule:
     - cron: '17,47 * * * *'
   workflow_dispatch:
   workflow_run:
-    workflows: ['Delivery reset Kokoro frozen WAV diagnosis','Customer BYOK review transport policy','Device-adaptive admission policy','Advanced PDF isolated candidate','Unified multimodal workspace admission and native evaluation','Selected native video frame regression','Shared qualification artifact integrity pilot','EG94 parallel engineering qualification','EG94 agentic framework and local execution pilot','Integrated workspace cross-device QA','Workspace functional acceptance','Exact browser-local model inference QA','Cross-device inference QA','Marketing browser QA','Production release preflight regression','EG94 isolated control plane']
+    workflows: ['Delivery reset Kokoro frozen WAV diagnosis', 'Customer BYOK review transport policy', 'Device-adaptive admission policy', 'Advanced PDF isolated candidate', 'Unified multimodal workspace admission and native evaluation', 'Selected native video frame regression', 'Shared qualification artifact integrity pilot', 'EG94 parallel engineering qualification', 'EG94 agentic framework and local execution pilot', 'Integrated workspace cross-device QA', 'Workspace functional acceptance', 'Exact browser-local model inference QA', 'Cross-device inference QA', 'Marketing browser QA', 'Production release preflight regression', 'EG94 isolated control plane', 'Consolidated security boundary qualification', 'Consolidated local license and runtime evidence', 'Native direct provider contract QA', 'Independent multimodal model coverage audit', 'Consolidated product dependency security qualification', 'Product transitive license inventory', 'Commercial release source and bundle qualification', 'Publish independent Free Model Gateway', 'Marketing preview build', 'Extended cross-device platform QA', 'Shared engineering security gate']
     types: [completed]
-    branches: ['engineering/extended-vision-audio-accuracy','engineering/independent-document-review','engineering/device-adaptive-resources','engineering/advanced-pdf-processing','engineering/unified-multimodal-workspace','engineering/native-voice-video-frames','engineering/shared-qualification-artifact-integrity','engineering/control-plane','qa/functional-acceptance','qa/workspace-device-lifecycle','release/production-preflight']
+    branches: ['engineering/extended-vision-audio-accuracy','engineering/independent-document-review','engineering/device-adaptive-resources','engineering/advanced-pdf-processing','engineering/unified-multimodal-workspace','engineering/native-voice-video-frames','engineering/shared-qualification-artifact-integrity','engineering/control-plane','qa/functional-acceptance','qa/workspace-device-lifecycle','release/production-preflight','feat/testing-visual-gate-local-access']
 permissions: {}
 concurrency:
-  group: eg94-github-supervisor
+  group: ${{ github.ref == 'refs/heads/qualification/executor-qa-v5' && 'eg94-independent-review' || github.ref == 'refs/heads/qualification/executor-broker-v4' && 'eg94-frozen-executor' || github.ref == 'refs/heads/engineering/control-plane' && (github.event_name == 'push' && 'eg94-native-bootstrap' || 'eg94-mobile-qualification') || 'eg94-github-supervisor' }}
   cancel-in-progress: false
 jobs:
   policy:
@@ -52,10 +52,45 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PUBLISH_INBOX: 'true'
+          # Reconcile from a fixed audited floor on scheduled/manual runs only.
+          # Advancing the floor requires explicit independent expiry reconciliation.
+          REPOSITORY_INTAKE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && !(vars.EG94_STATE_MIGRATION_READY == 'true' && vars.EG94_HISTORICAL_CACHE_APPROVED == 'true' && vars.EG94_HISTORICAL_PUBLICATION_APPROVED != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED == 'false') && 'true' || 'false' }}
+          # Historical publication remains disabled until separate owner approval.
+          PUBLISH_REPOSITORY_INBOX: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && vars.EG94_HISTORICAL_PUBLICATION_APPROVED == 'true' && 'true' || 'false' }}
         run: |
           install -d "$RUNNER_TEMP/eg94-supervisor"
           cp .engineering/control-plane/github_supervisor.py "$RUNNER_TEMP/eg94-supervisor/"
           python3 -I "$RUNNER_TEMP/eg94-supervisor/github_supervisor.py"
+
+  historical-cache:
+    needs: policy
+    # Separate protected writer; never give state credentials to the normal
+    # supervisor or to model jobs. Publication remains on the existing path.
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.ref == format('refs/heads/{0}',github.event.repository.default_branch) && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && vars.EG94_STATE_MIGRATION_READY == 'true' && vars.EG94_HISTORICAL_CACHE_APPROVED == 'true' && vars.EG94_HISTORICAL_PUBLICATION_APPROVED != 'true' && vars.EG94_HOSTED_INFERENCE_APPROVED == 'false'
+    environment: engineering-state
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Persist bounded authenticated historical receipts without publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EG94_STATE_TOKEN: ${{ secrets.EG94_STATE_WRITE_TOKEN }}
+          EG94_STATE_MIGRATION_READY: ${{ vars.EG94_STATE_MIGRATION_READY }}
+          EG94_HOSTED_INFERENCE_APPROVED: ${{ vars.EG94_HOSTED_INFERENCE_APPROVED }}
+          EG94_HISTORICAL_CACHE_APPROVED: ${{ vars.EG94_HISTORICAL_CACHE_APPROVED }}
+        run: |
+          install -d "$RUNNER_TEMP/eg94-cache"
+          cp .engineering/control-plane/{github_supervisor,state_boundary,state_qualification,ledger,probe,rest_quota}.py "$RUNNER_TEMP/eg94-cache/"
+          cd "$RUNNER_TEMP/eg94-cache"
+          python3 -c 'from github_supervisor import cache_job; cache_job()'
 
   replay-event:
     if: github.event_name == 'push'
@@ -94,4 +129,428 @@ jobs:
           print("LIVE API EVENT REPLAY PASS:",json.dumps(result,sort_keys=True))
           with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
               f.write("## Real CI evidence replay (not live webhook delivery)\n\n"+json.dumps(result,sort_keys=True)+"\n\nNo source writes, inference, activation or acceptance promotion.\n")
+          PY
+
+  # Branch-only manual lane: no deployment environment, protected secrets,
+  # provider calls, state changes or production privileges.
+  mobile-development-tests:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/engineering/control-plane' && github.actor == 'jbmeadows26' && github.triggering_actor == 'jbmeadows26' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Run deterministic tests without protected credentials
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -I - <<'PY'
+          import pathlib, subprocess, sys
+          root = pathlib.Path('.engineering/control-plane').resolve()
+          tests = sorted(p.stem for p in root.glob('test_*.py') if p.name != 'test_github_supervisor.py')
+          assert tests
+          subprocess.run([sys.executable, '-m', 'unittest', '-v', *tests], cwd=root, check=True)
+          PY
+          install -d "$RUNNER_TEMP/mobile-supervisor"
+          cp .engineering/control-plane/{github_supervisor,test_github_supervisor}.py "$RUNNER_TEMP/mobile-supervisor/"
+          cd "$RUNNER_TEMP/mobile-supervisor"
+          python3 -m unittest -v test_github_supervisor
+
+  app-identity-probe:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/engineering/control-plane' && github.actor != 'jbmeadows26' && github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Check technical App identity only
+        env:
+          ACTOR: ${{ github.actor }}
+          TRIGGER: ${{ github.triggering_actor }}
+          ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -eu
+          test "$ACTOR" = 'elephant-gateway-executor[bot]'
+          test "$TRIGGER" = 'elephant-gateway-executor[bot]'
+          test "$ATTEMPT" = 1
+          test "$GITHUB_REF" = refs/heads/engineering/control-plane
+          printf 'Technical App actor observed; independent origin NOT established.\n'
+          printf 'Run %s, head %s\n' "$GITHUB_RUN_ID" "$GITHUB_SHA"
+
+  # One-shot technical bootstrap only. No App key, GitLab token, environment,
+  # private state, authorization promotion, polling or workflow inputs.
+  native-dispatch-probe:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'push' && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && github.event.head_commit.message == 'EG94 one-shot native executor bootstrap probe'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Dispatch fixed secret-free workflow via native automation
+        env:
+          TOKEN: ${{ github.token }}
+          APP_KEY: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}
+          READER: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
+        run: |
+          python3 -I - <<'PY'
+          import json, os, urllib.request as u, urllib.error as e
+          class NoRedirect(u.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): return None
+          if os.environ.pop('APP_KEY', '') or os.environ.pop('READER', ''):
+              raise SystemExit('BLOCKED: protected credential accessible outside environment')
+          token = os.environ.pop('TOKEN', '')
+          if not token: raise SystemExit('BLOCKED: native token unavailable')
+          base = 'https://api.github.com/repos/jbmeadows26/Model-Gateway'
+          opener = u.build_opener(u.ProxyHandler({}), NoRedirect())
+          headers = {'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2026-03-10','Content-Type':'application/json'}
+          def call(path, payload=None):
+              req = u.Request(base+path, headers=headers, data=None if payload is None else json.dumps(payload).encode(), method='GET' if payload is None else 'POST')
+              try:
+                  with opener.open(req, timeout=20) as res:
+                      raw = res.read(262145)
+                      if len(raw)>262144: raise SystemExit('BLOCKED: oversized response')
+                      return res.status, json.loads(raw) if raw else None
+              except (e.HTTPError,e.URLError,TimeoutError,ValueError):
+                  raise SystemExit('BLOCKED: native API request failed') from None
+          status,ref=call('/git/ref/heads/engineering/control-plane')
+          if status!=200 or ref.get('object',{}).get('sha')!=os.environ['GITHUB_SHA']:
+              raise SystemExit('BLOCKED: branch no longer matches bootstrap head')
+          status,result=call('/actions/workflows/eg94-github-supervisor.yml/dispatches',{'ref':'engineering/control-plane','return_run_details':True})
+          if status not in (200,204): raise SystemExit('BLOCKED: dispatch not accepted')
+          print('Native dispatch accepted; identity must be verified in recipient run.')
+          if isinstance(result,dict) and type(result.get('workflow_run_id')) is int:
+              print('Recipient run:',result['workflow_run_id'])
+          PY
+
+  native-bot-probe:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/engineering/control-plane' && github.actor == 'github-actions[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Verify native technical identity and absence of protected credentials
+        env:
+          ACTOR: ${{ github.actor }}
+          TRIGGER: ${{ github.triggering_actor }}
+          ATTEMPT: ${{ github.run_attempt }}
+          APP_KEY: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}
+          READER: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
+        run: |
+          set -eu
+          test "$ACTOR" = 'github-actions[bot]'
+          test "$TRIGGER" = 'github-actions[bot]'
+          test "$ATTEMPT" = 1
+          test -z "$APP_KEY"
+          test -z "$READER"
+          printf 'Native technical identity PASS; independent request authorization and custody NOT established.\n'
+          printf 'Run %s, head %s\n' "$GITHUB_RUN_ID" "$GITHUB_SHA"
+
+  # Frozen ref only. Never point this environment at a mutable development
+  # branch. The sentinel path cannot access the actual App key.
+  executor-authorize:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qualification/executor-broker-v4' && github.run_attempt == 1 && github.actor == 'jbmeadows26' && github.triggering_actor == 'jbmeadows26'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Derive exact authorization and issue one native dispatch
+        env:
+          NATIVE_TOKEN: ${{ github.token }}
+          AUTHORIZATION: ${{ vars.EG94_EXECUTOR_AUTHORIZATION }}
+          OUTSIDE_SENTINEL: ${{ secrets.EG94_EXECUTOR_CUSTODY_SENTINEL }}
+          OUTSIDE_APP_KEY: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}
+          OUTSIDE_READER: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
+        run: python3 -I .engineering/control-plane/executor_custody.py authorize
+
+  executor-native-preflight:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qualification/executor-broker-v4' && github.run_attempt == 1 && github.actor == 'github-actions[bot]' && github.triggering_actor == 'github-actions[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    outputs:
+      mode: ${{ steps.preflight.outputs.mode }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Authenticate recorded origin and consume one-time native claim
+        id: preflight
+        env:
+          NATIVE_TOKEN: ${{ github.token }}
+          AUTHORIZATION: ${{ vars.EG94_EXECUTOR_AUTHORIZATION }}
+          OUTSIDE_SENTINEL: ${{ secrets.EG94_EXECUTOR_CUSTODY_SENTINEL }}
+          OUTSIDE_APP_KEY: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}
+          OUTSIDE_READER: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
+        run: python3 -I .engineering/control-plane/executor_custody.py preflight
+
+  executor-sentinel-gate:
+    needs: executor-native-preflight
+    if: needs.executor-native-preflight.outputs.mode == 'sentinel'
+    environment: eg94-executor-custody
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Verify owner approval and harmless environment-only sentinel
+        env:
+          NATIVE_TOKEN: ${{ github.token }}
+          AUTHORIZATION: ${{ vars.EG94_EXECUTOR_AUTHORIZATION }}
+          SENTINEL_VALUE: ${{ secrets.EG94_EXECUTOR_CUSTODY_SENTINEL }}
+        run: python3 -I .engineering/control-plane/executor_custody.py sentinel
+
+  executor-sentinel-receipt:
+    needs: executor-sentinel-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Seal synthetic custody result without credentials
+        env:
+          NATIVE_TOKEN: ${{ github.token }}
+          AUTHORIZATION: ${{ vars.EG94_EXECUTOR_AUTHORIZATION }}
+          OUTSIDE_SENTINEL: ${{ secrets.EG94_EXECUTOR_CUSTODY_SENTINEL }}
+          OUTSIDE_APP_KEY: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}
+          OUTSIDE_READER: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
+        run: python3 -I .engineering/control-plane/executor_custody.py seal-probe
+
+  executor-app-key:
+    needs: executor-native-preflight
+    if: ${{ false }} # real key prohibited until independent reviewer enrollment and acceptance
+    environment: eg94-executor-custody
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      child: ${{ steps.dispatch.outputs.child }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Sign and dispatch exact App identity once; revoke installation tokens
+        id: dispatch
+        env:
+          NATIVE_TOKEN: ${{ github.token }}
+          AUTHORIZATION: ${{ vars.EG94_EXECUTOR_AUTHORIZATION }}
+          APP_PRIVATE_KEY: "" # deliberately no real credential reference
+        run: python3 -I .engineering/control-plane/executor_custody.py app-key
+
+  executor-app-receipt:
+    needs: executor-app-key
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Seal App child identity without credentials
+        env:
+          NATIVE_TOKEN: ${{ github.token }}
+          AUTHORIZATION: ${{ vars.EG94_EXECUTOR_AUTHORIZATION }}
+          OUTSIDE_SENTINEL: ${{ secrets.EG94_EXECUTOR_CUSTODY_SENTINEL }}
+          OUTSIDE_APP_KEY: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}
+          OUTSIDE_READER: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
+          APP_CHILD: ${{ needs.executor-app-key.outputs.child }}
+        run: python3 -I .engineering/control-plane/executor_custody.py seal-app
+
+  executor-app-recipient:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qualification/executor-broker-v4' && github.run_attempt == 1 && github.actor == 'elephant-gateway-executor[bot]' && github.triggering_actor == 'elephant-gateway-executor[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Authenticate App recipient against the one-shot authorization chain
+        env:
+          NATIVE_TOKEN: ${{ github.token }}
+          AUTHORIZATION: ${{ vars.EG94_EXECUTOR_AUTHORIZATION }}
+          OUTSIDE_SENTINEL: ${{ secrets.EG94_EXECUTOR_CUSTODY_SENTINEL }}
+          OUTSIDE_APP_KEY: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}
+          OUTSIDE_READER: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
+        run: python3 -I .engineering/control-plane/executor_custody.py app-recipient
+
+
+  executor-provenance-producer:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'push' && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && github.event.head_commit.message == 'EG94 authenticate executor provenance and reject forged origin'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Produce synthetic provenance evidence
+        env:
+          NATIVE_TOKEN: ${{ github.token }}
+          APP_KEY: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}
+          READER: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
+          SENTINEL: ${{ secrets.EG94_EXECUTOR_CUSTODY_SENTINEL }}
+        run: python3 -I .engineering/control-plane/executor_provenance_probe.py producer
+
+  executor-provenance-adversary:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'push' && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && github.event.head_commit.message == 'EG94 authenticate executor provenance and reject forged origin'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Produce unrelated lookalike receipt
+        env:
+          NATIVE_TOKEN: ${{ github.token }}
+          APP_KEY: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}
+          READER: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
+          SENTINEL: ${{ secrets.EG94_EXECUTOR_CUSTODY_SENTINEL }}
+        run: python3 -I .engineering/control-plane/executor_provenance_probe.py adversary
+
+  executor-provenance-consumer:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'push' && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && github.event.head_commit.message == 'EG94 authenticate executor provenance and reject forged origin'
+    needs: [executor-provenance-producer, executor-provenance-adversary]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Verify actual producer and reject forged provenance
+        env:
+          NATIVE_TOKEN: ${{ github.token }}
+          APP_KEY: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}
+          READER: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
+          SENTINEL: ${{ secrets.EG94_EXECUTOR_CUSTODY_SENTINEL }}
+        run: python3 -I .engineering/control-plane/executor_provenance_probe.py consumer
+
+  executor-reviewer-preflight:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'push' && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && github.event.head_commit.message == 'EG94 add read-only independent reviewer and bounded historical reconciliation lanes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Verify read-only reviewer evidence transport without acceptance
+        env:
+          NATIVE_TOKEN: ${{ github.token }}
+          OUTSIDE_APP: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}
+          OUTSIDE_READER: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
+          OUTSIDE_WRITER: ${{ secrets.GITLAB_QUALIFICATION_WRITE_TOKEN }}
+          OUTSIDE_SENTINEL: ${{ secrets.EG94_EXECUTOR_CUSTODY_SENTINEL }}
+        run: python3 -I .engineering/control-plane/executor_independent_qa.py preflight
+
+  executor-independent-qa:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qualification/executor-qa-v5' && github.run_attempt == 1 && github.actor == 'jbmeadows26' && github.triggering_actor == 'jbmeadows26'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Derive independent candidate security disposition
+        env:
+          NATIVE_TOKEN: ${{ github.token }}
+          OUTSIDE_APP: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}
+          OUTSIDE_READER: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
+          OUTSIDE_WRITER: ${{ secrets.GITLAB_QUALIFICATION_WRITE_TOKEN }}
+          OUTSIDE_SENTINEL: ${{ secrets.EG94_EXECUTOR_CUSTODY_SENTINEL }}
+        run: python3 -I .engineering/control-plane/executor_independent_qa.py review
+
+  historical-readonly-reconciliation:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'push' && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && github.event.head_commit.message == 'EG94 add read-only independent reviewer and bounded historical reconciliation lanes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      issues: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Reconcile actual historical evidence within existing quota floor without state writes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATE_WRITER: ${{ secrets.EG94_STATE_WRITE_TOKEN }}
+          STATE_READER: ${{ secrets.EG94_STATE_READ_TOKEN }}
+          GITLAB_READER: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
+        run: |
+          set -eu
+          test -z "$STATE_WRITER" && test -z "$STATE_READER" && test -z "$GITLAB_READER"
+          install -d "$RUNNER_TEMP/eg94-historical-readonly"
+          cp .engineering/control-plane/github_supervisor.py "$RUNNER_TEMP/eg94-historical-readonly/"
+          cd "$RUNNER_TEMP/eg94-historical-readonly"
+          python3 - <<'PY'
+          import json,os
+          from github_supervisor import API,QuotaDeferred,bounded_repository_intake,historical_reconciliation_start
+          api=API(os.environ["GH_TOKEN"],budgeted=True)
+          try:
+              result=bounded_repository_intake(api,historical_reconciliation_start(),write=False)
+              report={"inventory":result["inventory"],"verified":len(result["new_receipts"]),
+                      "unverified":len(result["unverified"]),"unexamined":len(result["unexamined"]),
+                      "published":result["published"],"persistentStateWrites":0,
+                      "floor":historical_reconciliation_start(),"quota":api.telemetry()}
+              print("LIVE HISTORICAL READ-ONLY:",json.dumps(report,sort_keys=True),flush=True)
+              assert result["published"]==0
+              if result["unverified"] or result["unexamined"]:
+                  raise QuotaDeferred("bounded read-only reconciliation incomplete; no durable cache credit")
+          finally:
+              print("LIVE HISTORICAL QUOTA:",json.dumps(api.telemetry(),sort_keys=True),flush=True)
           PY

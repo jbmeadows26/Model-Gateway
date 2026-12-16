@@ -1,0 +1,12 @@
+{
+  "name": "eg94-cpu-tools",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@huggingface/transformers": "3.8.1"
+  },
+  "overrides": {
+    "sharp": "0.35.6",
+    "tar": "8.1.5"
+  }
+}
