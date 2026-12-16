@@ -177,7 +177,7 @@ jobs:
             sleep 5
           done
           cmp upstream-release.json actual/upstream-release.json
-          for f in index.html style.css engine.mjs app.mjs orchestrator.mjs; do
+          for f in index.html style.css engine.mjs app.mjs orchestrator.mjs local-executor.mjs private-portfolio-ui.mjs private-portfolio.mjs; do
             curl -fsS --max-time 15 "$BASE/$f?release=$GITHUB_SHA" -o "actual/$f"
             cmp "site/fact-check/$f" "actual/$f"
           done

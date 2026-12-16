@@ -39,7 +39,7 @@ test("launch registry covers native and specialist routes, rejects forged live e
  reg.gates[0].status="verified";assert.throws(()=>validateLaunch(reg,{commit:"a".repeat(40)}));
 });
 test("hosted evidence distinguishes exact release and provider configuration from certification",async()=>{
- const commit="a".repeat(40),bytes="fixture",manifest={assets:Object.fromEntries(["index.html","style.css","engine.mjs","app.mjs","orchestrator.mjs","local-executor.mjs"].map(x=>[x,createHash("sha256").update(bytes).digest("hex")]))};
+ const commit="a".repeat(40),bytes="fixture",manifest={assets:Object.fromEntries(["index.html","style.css","engine.mjs","app.mjs","orchestrator.mjs","local-executor.mjs","private-portfolio-ui.mjs","private-portfolio.mjs"].map(x=>[x,createHash("sha256").update(bytes).digest("hex")]))};
  const actualManifest=JSON.parse(await readFile(new URL("../upstream-release.json",import.meta.url),"utf8"));
  assert.deepEqual(Object.keys(manifest.assets).sort(),Object.keys(actualManifest.assets).sort());
  const origin="https://elephantgateway.com",marketing='<h1>See the whole picture.</h1><a href="/workspace">Get Started</a>';
@@ -47,7 +47,7 @@ test("hosted evidence distinguishes exact release and provider configuration fro
   const parsed=new URL(url);assert.equal(parsed.origin,origin);
   if(parsed.pathname==="/") {assert.equal(options.redirect,"manual");return new Response(marketing);}
   if(parsed.pathname==="/api/gateway/health")return Response.json({status:"available",storage:"available",release:commit,nativeTextEnabled:true,billingEnabled:false});
-  assert.ok(["/workspace","/style.css","/engine.mjs","/app.mjs","/orchestrator.mjs","/local-executor.mjs"].includes(parsed.pathname));return new Response(bytes);
+  assert.ok(["/workspace","/style.css","/engine.mjs","/app.mjs","/orchestrator.mjs","/local-executor.mjs","/private-portfolio-ui.mjs","/private-portfolio.mjs"].includes(parsed.pathname));return new Response(bytes);
  };
  const report=await inspectHosted({manifest,commit,fetcher});assert.equal(report.releaseVerified,true);assert.equal(report.liveInferenceVerified,false);assert.deepEqual(report.entry,{rootDirect:true,marketing:true});
  for(const [path,response,expected] of [
@@ -64,8 +64,10 @@ test("hosted evidence distinguishes exact release and provider configuration fro
  }
  const tampered=await inspectHosted({manifest,commit,fetcher:(url,options)=>new URL(url).pathname==="/local-executor.mjs"?new Response("tampered"):fetcher(url,options)});
  assert.equal(tampered.releaseVerified,false);assert.equal(tampered.assets.find(x=>x.name==="local-executor.mjs").match,false);
- const missing=structuredClone(manifest);delete missing.assets["local-executor.mjs"];
- await assert.rejects(inspectHosted({manifest:missing,commit,fetcher}),/Exact release and assets required/);
+ for(const name of ["local-executor.mjs","private-portfolio-ui.mjs","private-portfolio.mjs"]){
+  const missing=structuredClone(manifest);delete missing.assets[name];await assert.rejects(inspectHosted({manifest:missing,commit,fetcher}),/Exact release and assets required/);
+  const altered=await inspectHosted({manifest,commit,fetcher:(url,options)=>new URL(url).pathname==="/"+name?new Response("tampered"):fetcher(url,options)});assert.equal(altered.releaseVerified,false);assert.equal(altered.assets.find(x=>x.name===name).match,false);
+ }
  assert.equal((await inspectHosted({manifest,commit:"b".repeat(40),fetcher})).releaseVerified,false);
  assert.equal(configurationStatus({GITHUB_CLIENT_ID:"fixture",GITHUB_CLIENT_SECRET:"fixture",GATEWAY_VAULT_KEY:"invalid"}).identityConfigured,false);
 });
