@@ -125,7 +125,7 @@ def independent_policy(sources,evidence,reviewer_head):
             if (row["blob"],row["sha256"])!=(blob,sha):
                 return False
             if hashlib.sha256(raw).hexdigest()!=sha or hashlib.sha1(
-                ("blob "+str(len(raw))+"\\0").encode()+raw).hexdigest()!=blob:
+                ("blob "+str(len(raw))).encode()+bytes([0])+raw).hexdigest()!=blob:
                 return False
             if evidence["sources"][path]!={"blob":blob,"sha256":sha}:
                 return False
