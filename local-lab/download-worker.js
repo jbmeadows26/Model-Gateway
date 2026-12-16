@@ -2,7 +2,7 @@
 // URL, or caller-selected revision can cross this boundary.
 const base="https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct/resolve/12fd25f77366fa6b3b4b768ec3050bf629380bac/";
 const files=Object.freeze(["config.json","generation_config.json","tokenizer.json","tokenizer_config.json","special_tokens_map.json","onnx/model_quantized.onnx"]);
-const redirects=new Set(["huggingface.co","cas-bridge.xethub.hf.co","cdn-lfs.huggingface.co","cdn-lfs.hf.co","cdn-lfs-us-1.hf.co","cdn-lfs-eu-1.hf.co"]);
+const redirects=new Set(["huggingface.co","cas-bridge.xethub.hf.co","us.aws.cdn.hf.co","cdn-lfs.huggingface.co","cdn-lfs.hf.co","cdn-lfs-us-1.hf.co","cdn-lfs-eu-1.hf.co"]);
 let busy=false;
 self.onmessage=async({data})=>{
  if(busy)return;

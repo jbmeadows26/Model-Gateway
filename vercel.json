@@ -37,7 +37,7 @@
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'none'; script-src 'none'; connect-src https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct/resolve/12fd25f77366fa6b3b4b768ec3050bf629380bac/ https://cas-bridge.xethub.hf.co https://cdn-lfs.huggingface.co https://cdn-lfs.hf.co https://cdn-lfs-us-1.hf.co https://cdn-lfs-eu-1.hf.co; object-src 'none'; base-uri 'none'; form-action 'none'"
+          "value": "default-src 'none'; script-src 'none'; connect-src https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct/resolve/12fd25f77366fa6b3b4b768ec3050bf629380bac/ https://cas-bridge.xethub.hf.co https://us.aws.cdn.hf.co https://cdn-lfs.huggingface.co https://cdn-lfs.hf.co https://cdn-lfs-us-1.hf.co https://cdn-lfs-eu-1.hf.co; object-src 'none'; base-uri 'none'; form-action 'none'"
         }
       ]
     },
@@ -55,7 +55,7 @@
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'none'; script-src 'none'; connect-src https://huggingface.co/onnx-community/Qwen2.5-Coder-0.5B-Instruct/resolve/604bb1988ff789d5024d589c63cf9ae81c0c8ab5/ https://cas-bridge.xethub.hf.co https://cdn-lfs.huggingface.co https://cdn-lfs.hf.co https://cdn-lfs-us-1.hf.co https://cdn-lfs-eu-1.hf.co; object-src 'none'; base-uri 'none'; form-action 'none'"
+          "value": "default-src 'none'; script-src 'none'; connect-src https://huggingface.co/onnx-community/Qwen2.5-Coder-0.5B-Instruct/resolve/604bb1988ff789d5024d589c63cf9ae81c0c8ab5/ https://cas-bridge.xethub.hf.co https://us.aws.cdn.hf.co https://cdn-lfs.huggingface.co https://cdn-lfs.hf.co https://cdn-lfs-us-1.hf.co https://cdn-lfs-eu-1.hf.co; object-src 'none'; base-uri 'none'; form-action 'none'"
         }
       ]
     },
