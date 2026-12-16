@@ -93,6 +93,7 @@ class Tests(unittest.TestCase):
            "mutation_denied":True,"protected_sentinel":True}
         self.assertTrue(q.enrollment_evidence_policy(sources,e,delta))
         for k,v in (("ci_run",49615533772),("provenance_run",49615519528),
+                    ("ci_run",49705125414),("provenance_run",49705118600),
                     ("stale_qa_denied",False),("protected_sentinel",False),
                     ("mutation_denied",False),("persistent_replay_denied",False),
                     ("deny",[]),("sources",{})):

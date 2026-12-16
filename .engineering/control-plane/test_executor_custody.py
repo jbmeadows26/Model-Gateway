@@ -143,6 +143,22 @@ class Tests(unittest.TestCase):
             with self.assertRaises(c.Denied):
                 c.token_operation(Issuer(),11,"write",lambda _:self.fail("dispatch on wrong scope"))
         self.assertTrue(fake.revoked)
+    def test_app_pem_rejects_missing_filename_and_incomplete_value(self):
+        for value in ("",None,"elephant-gateway-executor.pem","file:///key.pem",
+                      "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----",
+                      "-----BEGIN PRIVATE KEY-----\n"+"A"*512+"\n-----END RSA PRIVATE KEY-----"):
+            with self.assertRaises(c.Denied):
+                c.normalized_app_pem(value)
+
+    def test_app_pem_normalizes_mobile_line_endings_and_denies_invalid_rsa(self):
+        key=subprocess.run(["/usr/bin/openssl","genpkey","-algorithm","RSA",
+                            "-pkeyopt","rsa_keygen_bits:2048"],stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL,check=True).stdout.decode()
+        self.assertEqual(c.normalized_app_pem(" \r\n"+key.replace("\n","\r\n")+"\r\n"),key)
+        self.assertEqual(len(c.app_jwt(key.replace("\n","\r\n"),NOW).split(".")),3)
+        with self.assertRaisesRegex(c.Denied,"RSA parse/integrity"):
+            c.app_jwt("-----BEGIN PRIVATE KEY-----\n"+"A"*512+"\n-----END PRIVATE KEY-----",NOW)
+
     def test_real_offline_jwt_signing(self):
         key=subprocess.run(["/usr/bin/openssl","genpkey","-algorithm","RSA",
                             "-pkeyopt","rsa_keygen_bits:2048"],stdout=subprocess.PIPE,

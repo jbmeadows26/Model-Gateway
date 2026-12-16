@@ -84,10 +84,10 @@ def main(mode):
            "owner-authored QA cannot enroll reviewer")
     # The old PASS is genuine, but it is not a verdict for this candidate.
     # Require the precise foreign-run denial, not an unrelated schema error.
-    stale={"mode":"app-identity-only","head":head,"ci_run":49615533772,
-           "qa_run":49704133432,"qa_job":153108461257,
-           "qa_digest":"8eee5e1fe2324ec010f57c3588a868ec713a25f884bc06dd7f396736b9113c26",
-           "owner_comment":7757316735,"owner_sha256":"0"*64}
+    stale={"mode":"app-identity-only","head":head,"ci_run":49705125414,
+           "qa_run":49706593988,"qa_job":153116640345,
+           "qa_digest":"41e8059ae00d43be1eef5e8929debebd9ee9b47f7663a81e981aa761caafdb84",
+           "owner_comment":7757729213,"owner_sha256":"0"*64}
     try:
         c.verify_review_records(api,stale)
     except c.Denied as exc:

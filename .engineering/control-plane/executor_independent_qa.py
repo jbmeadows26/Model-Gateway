@@ -238,8 +238,8 @@ def enrollment_evidence_policy(sources,evidence,delta):
         return (set(delta)=={CUSTODY,c.WORKFLOW}
                 and all(evidence["sources"][path]==value for path,value in delta.items())
                 and set(sources)==set(PATHS)
-                and evidence["ci_run"]!=49615533772
-                and evidence["provenance_run"]!=49615519528
+                and evidence["ci_run"] not in {49615533772,49705125414}
+                and evidence["provenance_run"] not in {49615519528,49705118600}
                 and evidence["allow"]==list(ALLOWS) and evidence["deny"]==list(DENIALS)
                 and evidence["stale_qa_denied"] is True
                 and evidence["persistent_replay_denied"] is True
