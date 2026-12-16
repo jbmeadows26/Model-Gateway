@@ -1,0 +1,116 @@
+name: Commercial portfolio source-notice evidence
+on:
+  push:
+    branches: [engineering/control-plane]
+    paths: ['.github/workflows/eg94-portfolio-notices.yml']
+permissions:
+  contents: read
+concurrency:
+  group: eg94-portfolio-notices
+  cancel-in-progress: false
+jobs:
+  exact-source-notices:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.ref == 'refs/heads/engineering/control-plane' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Retrieve exact publisher metadata and original notice bytes without model downloads
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures, hashlib, json, os, re
+          from pathlib import Path
+          from urllib.parse import quote, urlsplit
+          from urllib.request import Request, build_opener, HTTPRedirectHandler
+          # Identities from the exact preliminary portfolio source
+          # 99896b6e807f4cb3ce6c2dc1d6af90510e5807e0 and release dual-preview source
+          # 79d1ef2963fbdf94f53625428e6817840dda19de. No moving revision fallback.
+          rows=[
+            ("smollm2","HuggingFaceTB/SmolLM2-135M-Instruct","12fd25f77366fa6b3b4b768ec3050bf629380bac","apache-2.0",None,None,None),
+            ("qwen25-coder","onnx-community/Qwen2.5-Coder-0.5B-Instruct","604bb1988ff789d5024d589c63cf9ae81c0c8ab5","apache-2.0","Qwen/Qwen2.5-Coder-0.5B-Instruct","ea99d3edbfc6669b8b24cbaa6a98ec0e857f0155","apache-2.0"),
+            ("qwen3","onnx-community/Qwen3-0.6B-ONNX","558750086ed49d78cb701ed6fa85af33fd16453f",None,"Qwen/Qwen3-0.6B","c1899de289a04d12100db370d81485cdf75e47ca","apache-2.0"),
+            ("bge","Xenova/bge-small-en-v1.5","ea104dacec62c0de699686887e3f920caeb4f3e3",None,"BAAI/bge-small-en-v1.5","5c38ec7c405ec4b44b94cc5a9bb96e735b38267a","mit"),
+            ("e5","Xenova/e5-small-v2","02af79985278377e65c724a76275707cb0333c70",None,"intfloat/e5-small-v2","ffb93f3bd4047442299a41ebb6fa998a38507c52","mit"),
+            ("whisper","Xenova/whisper-tiny.en","2652e278597dfbdcae0e1fb71608abc7b39a991b",None,"openai/whisper-tiny.en","87c7102498dcde7456f24cfd30239ca606ed9063","apache-2.0"),
+            ("moonshine-tiny","onnx-community/moonshine-tiny-ONNX","a6da1241cd305dcd64eab1edbd615f2bb9aabb95","mit","moonshine-ai/moonshine-tiny","390624ed33d594443aa4aa221f5b9f283b545b5a","mit"),
+            ("smolvlm","HuggingFaceTB/SmolVLM-256M-Instruct","c2bf2d847b92fbb2abe5a5b6e8825c99efcfade2","apache-2.0",None,None,None),
+            ("florence","onnx-community/Florence-2-base-ft","e88a44eaf3791a35eae0c5a47b3dbcd36e67eb6f","mit","microsoft/Florence-2-base-ft","f6c1a25888ffc1d945ee8a1a77ac833c7303d46e","mit"),
+            ("kokoro","onnx-community/Kokoro-82M-v1.0-ONNX","1939ad2a8e416c0acfeecc08a694d14ef25f2231","apache-2.0","hexgrad/Kokoro-82M",None,"apache-2.0"),
+            ("gemma","litert-community/gemma-4-E2B-it-litert-lm","cccc664ea93091c52eeb7867ad4e5466357e14f3","apache-2.0","google/gemma-4-E2B-it",None,"apache-2.0"),
+            ("nomic","nomic-ai/nomic-embed-text-v1.5","d2b69e1ef22de7e4c571959be752fc77c2383fec","apache-2.0",None,None,None),
+            ("moonshine-base","onnx-community/moonshine-base-ONNX","b1e9b6aae3c3c7298f10c3798393fdf38e8fbbad","mit","moonshine-ai/moonshine-base","7a73d8d55ac0ba2ef3ae761593f6784b51f96dcf","mit"),
+            ("minilm","Xenova/all-MiniLM-L6-v2","751bff37182d3f1213fa05d7196b954e230abad9","apache-2.0","sentence-transformers/all-MiniLM-L6-v2","c9745ed1d9f207416be6d2e6f8de32d1f16199bf","apache-2.0"),
+            ("bert-ner","Xenova/bert-base-NER","8e892123e8b7c2c0c2bd1dcb598b7d244c4e53aa","mit","dslim/bert-base-NER","d1a3e8f13f8c3566299d95fcfc9a8d2382a9affc","mit"),
+            ("msmarco","cross-encoder/ms-marco-MiniLM-L6-v2","233902d25c440f23af6f7d6e94d2946bac0bee0a","apache-2.0",None,None,None),
+            ("docornot","Mozilla/docornot","95e2baacb5ded72b62bc8e193980cad67ae2f2d3","apache-2.0","facebook/deit-tiny-distilled-patch16-224","488ad407f8f6bcfc79829ece3507658c46d15563","apache-2.0"),
+            ("xlmr","onnx-community/xlm-roberta-base-language-detection-ONNX","919c87aa2749131ae1ab709931a16bf1cc9774ea","mit","papluca/xlm-roberta-base-language-detection","9eaab5141ce80fe9a2fe1a990fa6587deb6fab33","mit"),
+            ("deberta","cross-encoder/nli-deberta-v3-xsmall","a150876415327c80daeff35ca6f68f5ed8cf5c24","apache-2.0","microsoft/deberta-v3-xsmall","4b419818330868dff6a60ad3e6b1c730f8b8c0c6","mit"),
+            ("injection-guard","Horizon-Labs/prompt-injection-guard-small","b8913c48ad49cc55f5bd021410ea9af57583d937","apache-2.0","jhu-clsp/mmBERT-small","abc32620dd4f6ab06f5fbe905dc25f310618e09f","mit")
+          ]
+          assert len(rows)==20 and len({r[0] for r in rows})==20
+          out=Path("portfolio-license-evidence");out.mkdir()
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          blob=lambda b:hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()
+          class Redirect(HTTPRedirectHandler):
+              def redirect_request(self,req,fp,code,msg,headers,newurl):
+                  u=urlsplit(newurl)
+                  if u.scheme!="https" or u.hostname!="huggingface.co" or u.username or u.password or u.port not in (None,443):
+                      raise ValueError("unexpected publisher redirect")
+                  return super().redirect_request(req,fp,code,msg,headers,newurl)
+          def get(path,limit):
+              assert path.startswith("/") and not path.startswith("//")
+              req=Request("https://huggingface.co"+path,headers={"User-Agent":"Elephant-Gateway-license-evidence","Accept-Encoding":"identity"})
+              with build_opener(Redirect()).open(req,timeout=20) as response:
+                  b=response.read(limit+1)
+                  assert 0<len(b)<=limit,"publisher response outside size limit"
+                  return b
+          def collect(key,kind,repo,rev,expected):
+              if not rev:
+                  return {"repo":repo,"revision":None,"status":"historical-source-revision-unresolved","documents":[]}
+              assert re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",repo) and re.fullmatch(r"[a-f0-9]{40}",rev)
+              root=out/key/kind;root.mkdir(parents=True)
+              row={"repo":repo,"revision":rev,"expectedDeclaration":expected,"documents":[]}
+              try:
+                  base="/api/models/"+quote(repo,safe="/")
+                  meta=get(base+"/revision/"+rev,2_000_000)
+                  j=json.loads(meta);assert j["id"]==repo and j["sha"]==rev
+                  row.update(declaration=j.get("cardData",{}).get("license"),gated=j.get("gated"),metadataSha256=sha(meta))
+                  (root/"metadata.json").write_bytes(meta)
+                  tree=json.loads(get(base+"/tree/"+rev+"?recursive=false&expand=false",2_000_000))
+                  assert isinstance(tree,list) and len(tree)<=500
+                  row["treeRootCount"]=len(tree)
+                  for entry in tree:
+                      name=entry.get("path","")
+                      if entry.get("type")!="file" or not re.fullmatch(r"(?:README|LICEN[CS]E|COPYING|NOTICE|COPYRIGHT|THIRD[-_ ]?PARTY(?:[-_ ]?NOTICES)?)(?:[._ -][A-Za-z0-9._ -]+)?",name,re.I):
+                          continue
+                      assert 0<entry["size"]<=1_000_000 and re.fullmatch(r"[a-f0-9]{40}",entry["oid"]) and not entry.get("lfs")
+                      b=get("/"+quote(repo,safe="/")+"/resolve/"+rev+"/"+quote(name,safe=""),1_000_000)
+                      assert len(b)==entry["size"] and blob(b)==entry["oid"],"publisher Git blob mismatch"
+                      (root/name).write_bytes(b)
+                      row["documents"].append({"path":name,"sha256":sha(b),"gitBlob":entry["oid"],"bytes":len(b),"modelCard":name.lower().startswith("readme")})
+                  row["status"]="source-evidence-collected" if (expected is None or row["declaration"]==expected) and row["gated"] is False else "declaration-or-access-review-required"
+              except Exception as e:
+                  row.update(status="retrieval-or-identity-blocked",error=type(e).__name__+": "+str(e)[:200])
+              row["standaloneNoticeCandidates"]=sum(not d["modelCard"] for d in row["documents"])
+              return row
+          def task(r):
+              key,model,rev,expected,up,uprev,uplicense=r
+              result={"key":key,"model":collect(key,"checkpoint",model,rev,expected),"redistributionApproved":False}
+              if up:result["upstream"]=collect(key,"upstream",up,uprev,uplicense)
+              if key=="whisper":
+                  result["laterLicenseRevision"]=collect(key,"later-license",model,"79fb389fc764e7c395bd330e9531d9d32ada7049","apache-2.0")
+              return result
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+              results=list(pool.map(task,rows))
+          report={"schema":"eg.portfolio-source-notices.v1","sourcePortfolioHead":"99896b6e807f4cb3ce6c2dc1d6af90510e5807e0","sourceReleaseHead":"79d1ef2963fbdf94f53625428e6817840dda19de","qualificationHead":os.environ["GITHUB_SHA"],"results":results,"modelWeightsDownloaded":False,"runtimeNoticeReviewComplete":False,"independentReview":False,"redistributionApproved":False}
+          (out/"report.json").write_text(json.dumps(report,indent=2)+"\n")
+          for r in results:
+              print(json.dumps({"key":r["key"],"model":r["model"]["status"],"declaration":r["model"].get("declaration"),"standaloneNoticeCandidates":r["model"].get("standaloneNoticeCandidates",0),"upstream":r.get("upstream",{}).get("status"),"upstreamNoticeCandidates":r.get("upstream",{}).get("standaloneNoticeCandidates",0),"redistributionApproved":False}))
+          print("Portfolio evidence collection complete; missing source/notice/runtime rights remain blocked. No commercial approval.")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: portfolio-source-notices
+          path: portfolio-license-evidence/
+          if-no-files-found: error
+          retention-days: 14

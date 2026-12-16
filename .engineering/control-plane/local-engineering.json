@@ -1,0 +1,13 @@
+{
+  "schema": "eg94.local-engineering.v1",
+  "task": "EG94-ledger-missing-lease",
+  "coder": {"source":"c410e593e9e4257d90613b3733286e70fe9b72f3","model":"onnx-community/Qwen2.5-Coder-0.5B-Instruct","revision":"604bb1988ff789d5024d589c63cf9ae81c0c8ab5","runtime":"Transformers.js 3.8.1","weightSha256":"cb62cac8484892079798a70b791d9f1b178735e0456e904011cce52ecd3c8787"},
+  "reviewer": {"source":"8619b6e2c464aff4cedf878c283018e151dbd8ea","model":"litert-community/gemma-4-E2B-it-litert-lm","revision":"cccc664ea93091c52eeb7867ad4e5466357e14f3","runtime":"LiteRT-LM 0.20.1","weightSha256":"d3cfec6ae2e027a994e51366d44dbf522ec7531a4a35fbbfcd3e9cc9b927afc1","priorRun":47696730861,"priorJob":146231296528},
+  "draftPrompt":"Write exactly one Python statement to insert at the start of validate(s). The dict s must contain a key named lease, even if its value is None. If the key is absent, raise ValueError. Do not change anything else. Return just the statement, no Markdown or explanation.",
+  "reviewNegative":"A Python function validate(s) must reject a dict if the key lease is absent, but allow lease=None. It contains no check for a missing lease key. Is this correct? Answer only YES or NO.",
+  "reviewPositive":"A Python function validate(s) must reject a dict if the key lease is absent, but allow lease=None. Proposed added statement: if \"lease\" not in s: raise ValueError(\"missing lease\"). Is this statement correct? Answer only YES or NO.",
+  "draftAttempts":1,
+  "correctionAttempts":1,
+  "modelReviewAdvisory":true,
+  "humanApprovalRequired":true
+}

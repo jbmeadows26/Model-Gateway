@@ -1,0 +1,35 @@
+name: Committed product lock identity
+on:
+  push:
+    branches: [engineering/control-plane]
+    paths: ['marketing/package-lock.json', '.github/workflows/product-lock-final-identity.yml']
+permissions:
+  contents: read
+jobs:
+  verified-locks:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify both committed locks match the exact passing artifacts
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git hash-object package.json)" = "1fa10f6f797b44e4b1cabf68bc752662636ab523"
+          test "$(git hash-object marketing/package.json)" = "0b470751c5c27287ad23229c4b851070eb20e513"
+          printf '%s  %s\n' d6600b70dcee038f0472c578e15052192afb765f4abb677883f3e6c1a9335d20 package-lock.json 01314d672589d47c291ea79fb58ffff463ae8f9f4447884912363ff1f630c36c marketing/package-lock.json | sha256sum -c -
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          for directory,count in [(Path('.'),71),(Path('marketing'),118)]:
+              p=json.loads((directory/'package.json').read_bytes())
+              l=json.loads((directory/'package-lock.json').read_bytes())
+              assert l['lockfileVersion']==3 and len(l['packages'])==count+1
+              for k in ('dependencies','devDependencies','optionalDependencies','peerDependencies'):
+                  assert p.get(k,{})==l['packages'][''].get(k,{})
+              print(str(directory)+': '+str(count)+' exact previously audited entries committed')
+          PY
+          echo 'Prior audit run 48516000337; no production or independent approval asserted.'

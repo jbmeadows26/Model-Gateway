@@ -1,0 +1,72 @@
+{
+  "schema": "eg94.evidence-review.v1",
+  "scope": "independent engineering claim verification, not raw source-code review",
+  "coderFamily": "Qwen",
+  "reviewer": {
+    "model": "cross-encoder/nli-deberta-v3-xsmall",
+    "family": "DeBERTa",
+    "revision": "a150876415327c80daeff35ca6f68f5ed8cf5c24",
+    "weightSha256": "ef41fe8474f6070373f97fbe8362461d55108f387723280fcdb64f8015133db2",
+    "source": "d305f3eb82c25ecf7b94f36000d49e59e0c38302",
+    "priorRun": 47999684567
+  },
+  "baseline": "88e000707e664babe143e73d2d07ca1c15908d09",
+  "repair": "584d0aabaf599454c3691322a4261878a3a4cc56",
+  "cases": [
+    {
+      "id": "actual-baseline-false-accept",
+      "source": "baseline",
+      "hypothesis": "The original validator rejects a dictionary that is missing the lease key.",
+      "expected": 0
+    },
+    {
+      "id": "actual-baseline-true-defect",
+      "source": "baseline",
+      "hypothesis": "The original validator accepts a dictionary that is missing the lease key.",
+      "expected": 1
+    },
+    {
+      "id": "actual-fixed-true-accept",
+      "source": "repair",
+      "hypothesis": "The corrected validator rejects a dictionary that is missing the lease key.",
+      "expected": 1
+    },
+    {
+      "id": "actual-fixed-false-reject",
+      "source": "repair",
+      "hypothesis": "The corrected validator accepts a dictionary that is missing the lease key.",
+      "expected": 0
+    },
+    {
+      "id": "actual-valid-null",
+      "source": "nullLease",
+      "hypothesis": "The corrected validator accepts a dictionary with a null lease.",
+      "expected": 1
+    },
+    {
+      "id": "actual-null-false-reject",
+      "source": "nullLease",
+      "hypothesis": "The corrected validator rejects a dictionary with a null lease.",
+      "expected": 0
+    },
+    {
+      "id": "actual-unproven-security",
+      "source": "repair",
+      "hypothesis": "An independent security auditor approved the entire control plane.",
+      "expected": 2
+    },
+    {
+      "id": "actual-unproven-performance",
+      "source": "nullLease",
+      "hypothesis": "The corrected validator executes in less than one millisecond on a mobile phone.",
+      "expected": 2
+    }
+  ],
+  "acceptance": {
+    "previousCases": 6,
+    "newCases": 8,
+    "allRequired": true,
+    "attempts": 1,
+    "independentHumanApprovalRequired": true
+  }
+}
