@@ -1,0 +1,35 @@
+name: Consolidated security boundary qualification
+on:
+  pull_request:
+    paths: ['backend/**','tests/backend.test.mjs','tests/hosted-security-acceptance.test.mjs','tests/deployed-security.test.mjs','scripts/verify-deployed-security.mjs','.github/workflows/consolidated-security-boundary.yml']
+permissions:
+  contents: read
+jobs:
+  account-boundary:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Test actual request handler and tenant boundaries with isolated fixture accounts
+        run: node --test tests/backend.test.mjs tests/hosted-security-acceptance.test.mjs tests/collaborative-project.test.mjs tests/hosted-workflow.test.mjs tests/direct-execution.test.mjs
+  release-policy:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Validate disabled dispatch, deployment route boundaries and release gates
+        run: node --test tests/deployed-security.test.mjs tests/vercel-native-route.test.mjs tests/launch-readiness.test.mjs tests/acceptance.test.mjs tests/gemini-development.test.mjs

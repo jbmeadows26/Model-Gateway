@@ -2,6 +2,8 @@
  // sends a prompt, uses a credential or silently approves a license.
 import {pathToFileURL} from "node:url";
 export const CANDIDATES=Object.freeze([
+ Object.freeze({upstream:"HuggingFaceTB/SmolLM2-135M-Instruct",artifact:"onnx-community/SmolLM2-135M-Instruct",runtime:"transformers.js",license:"apache-2.0"}),
+ Object.freeze({upstream:"Qwen/Qwen2.5-Coder-0.5B-Instruct",artifact:"onnx-community/Qwen2.5-Coder-0.5B-Instruct",runtime:"transformers.js",license:"apache-2.0"}),
  Object.freeze({upstream:"Qwen/Qwen3-0.6B",artifact:"onnx-community/Qwen3-0.6B-ONNX",runtime:"transformers.js",license:"apache-2.0"}),
  Object.freeze({upstream:"Qwen/Qwen3-1.7B",artifact:"onnx-community/Qwen3-1.7B-ONNX",runtime:"transformers.js",license:"apache-2.0"})
 ]);

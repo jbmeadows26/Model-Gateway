@@ -1,4 +1,4 @@
-import { chromium, webkit } from "playwright";
+import { chromium, webkit, firefox } from "playwright";
 import assert from "node:assert/strict";
 import {createServer} from "node:http";
 import {readFile,mkdir} from "node:fs/promises";
@@ -11,12 +11,15 @@ await mkdir("design-qa",{recursive:true});
 await new Promise(r=>server.listen(0,"127.0.0.1",r));
 const url="http://127.0.0.1:"+server.address().port,origin="https://elephantgateway.com";
 try{
- for(const engine of [chromium,webkit]){
+ const engines={chromium,webkit,firefox},requested=process.env.GATEWAY_QA_ENGINE;
+ if(requested&&!Object.hasOwn(engines,requested))throw Error("Unknown browser engine");
+ const profiles=process.env.GATEWAY_EXTENDED_QA==="1"?[{width:768,height:1024},{width:1024,height:768},{width:1920,height:1080}]:[{width:1440,height:900},{width:1280,height:800},{width:390,height:844},{width:430,height:932},{width:320,height:568},{width:956,height:440},{width:667,height:375}];
+ for(const engine of requested?[engines[requested]]:[chromium,webkit]){
   const browser=await engine.launch();
   try{
-   for(const viewport of [{width:1440,height:900},{width:1280,height:800},{width:390,height:844},{width:430,height:932},{width:320,height:568},{width:956,height:440},{width:667,height:375}]){
+   for(const viewport of profiles){
     console.log("Workspace browser QA:",engine.name(),viewport.width,viewport.height);
-    const page=await browser.newPage({viewport});
+    const page=await browser.newPage({viewport,...(process.env.GATEWAY_EXTENDED_QA==="1"&&engine!==firefox&&viewport.width<=1024?{hasTouch:true}: {})});
     const errors=[];page.on("pageerror",e=>errors.push(e.message));
     let signed=false,exchangeCount=0,inferenceCount=0;const unexpected=[];
     const freeRows=[1,2,3,4,5,6,7].map(n=>({provider:"openai",model:"model-"+n,status:"approved-not-live-tested",expires:Date.now()+600000,maxOutputTokens:512}));
@@ -36,7 +39,7 @@ try{
      if(path==="/api/gateway/catalog")return r.fulfill({headers:{"access-control-allow-origin":"*"},json:{schema:"model-gateway.independent-registry.v1",sources:[{provider:"hf-hub",status:"listed-not-inference-tested",models:[{id:"fixture/speech",executionAuthorized:false,tags:["automatic-speech-recognition"]},{id:"fixture/coding-pro",executionAuthorized:false,tags:["text-generation"]},{id:"fixture/image-pro",executionAuthorized:false,tags:["text-to-image"]}]},{provider:"hf-router",status:"listed-not-inference-tested",models:[]}]}});
      if(path==="/api/gateway/bug-report"){const data=r.request().postDataJSON();assert.equal(data.description,"Picker does not open");assert.ok(!JSON.stringify(data).includes("PRIVATE-PROMPT-FIXTURE"));return r.fulfill({status:201,json:{receipt:"bug_"+"a".repeat(43),status:"submitted"}});}
      if(path==="/favicon.ico")return r.fulfill({status:204,body:""});
-     const name=path==="/"?"index.html":path.slice(1);if(!["index.html","style.css","app.mjs","engine.mjs","orchestrator.mjs"].includes(name))return r.fulfill({status:404,body:"Not found"});
+     const name=path==="/"?"index.html":path.slice(1);if(!["index.html","style.css","app.mjs","engine.mjs","orchestrator.mjs","private-portfolio.mjs","private-portfolio-ui.mjs"].includes(name))return r.fulfill({status:404,body:"Not found"});
      return r.fulfill({contentType:name.endsWith(".mjs")?"text/javascript":name.endsWith(".css")?"text/css":"text/html",body:await readFile(new URL("../site/fact-check/"+name,import.meta.url))});
     });
     await page.addInitScript(()=>{Object.defineProperty(window,"LanguageModel",{configurable:true,writable:true,value:undefined});});
@@ -75,7 +78,7 @@ try{
     assert.equal(await page.locator("#openrouter-login").count(),1);
     assert.equal(await page.locator("#account-status").textContent(),"Signed out");
     assert.equal(await page.locator("input[type=password],#gateway-login,#api-open,#api-picker,#chatgpt-login,#openrouter-manual").count(),0);
-    await page.locator("#pick-models").click();assert.ok(await page.locator("#model-picker").isVisible());assert.equal(await page.locator("#model-filter").inputValue(),"");await page.locator("#done-models").click();
+    await page.locator("#pick-models").click();assert.ok(await page.locator("#model-picker").isVisible());assert.equal(await page.locator("#model-filter").inputValue(),"");const catalog=page.locator("#private-portfolio");await catalog.locator("summary").filter({hasText:"20 preliminary on-device models"}).waitFor();assert.equal(await catalog.locator("[data-portfolio-list] li").count(),20);assert.equal(await catalog.locator("[data-open-install]").isVisible(),false);await catalog.locator("summary").click();assert.equal(await catalog.locator("[data-portfolio-list] li:visible").count(),20);await catalog.locator("summary").click();await page.locator("#done-models").click();
     assert.equal(await page.locator("input[type=password]").count(),0);
     for(const name of ["Fact check","Write code","Review code","Code handoff","Plan jobs","Workflow","Answers"]){const tab=page.locator(".taskbar label").filter({hasText:name});await tab.click();assert.ok(await tab.locator("input").isChecked());await assertWorkspace();if(name==="Workflow"&&[1440,390].includes(viewport.width)){assert.ok(!(await page.locator(".composer").innerText()).includes("Fixture"));await page.screenshot({path:"design-qa/"+engine.name()+"-"+viewport.width+"-signed-out-empty-workflow.png",animations:"disabled"});}if(viewport.width<=720){assert.equal(await page.locator(".action-row").evaluate(el=>el.parentElement.matches(".workspace")),name==="Workflow");assert.equal(await page.locator("#search").count(),1);assert.equal(await page.locator("#cancel").count(),1);}}
     const bug=page.locator("#bug-open");const bb=await bug.boundingBox();assert.ok(bb&&bb.width>=44&&bb.height>=44&&bb.x+bb.width<=viewport.width);
@@ -104,6 +107,8 @@ try{
      await page.getByRole("button",{name:"Enable on-device AI"}).click();
      assert.equal(await page.locator("#specialist-prompt").inputValue(),"No implicit model download");
      assert.equal(await page.locator("#local-download").isChecked(),false);
+     assert.ok(await page.locator("#local-download").isVisible());
+     assert.ok(await page.locator("#local-run").isVisible());
      assert.equal(await page.evaluate(()=>window.__localCalls.created),1);
      assert.equal(inferenceCount,0);
      await page.locator("#provider-picker [data-close]").click();
@@ -113,12 +118,10 @@ try{
     await page.getByRole("button",{name:"Sign in to Elephant Gateway",exact:true}).click();await page.getByRole("button",{name:"Sign out of Elephant Gateway",exact:true}).waitFor();assert.equal(exchangeCount,1);
     await page.locator("#pick-models").click();assert.ok(await page.locator("#model-picker").isVisible());await page.locator("#models input").first().waitFor();
     assert.equal(await page.locator("#models input").count(),7);
-    assert.equal(await page.locator("#models .catalog-model").count(),10);
-    const independent=page.locator('#models [data-model="registry::hf-hub::fixture/speech"]');assert.equal(await independent.count(),1);assert.equal(await independent.locator("input").count(),0);assert.equal(await independent.locator("a").getAttribute("href"),"https://huggingface.co/fixture/speech");
-    await page.locator("#picker-collections [data-collection=coding]").click();assert.equal(await page.locator("#models .catalog-model:visible").count(),1);assert.equal(await page.locator("#models input:checked").count(),0);
-    assert.match(await page.locator("#models .catalog-model:visible").textContent(),/listed only/);
-    assert.equal(await page.locator("#models .catalog-model:visible a").getAttribute("href"),"https://huggingface.co/fixture/coding-pro");
-    await page.locator("#picker-collections [data-collection=compare]").click();assert.equal(await page.locator("#models .catalog-model:visible").count(),10);
+    assert.equal(await page.locator("#models .catalog-model").count(),7);
+    assert.equal(await page.locator('#models [data-model^="registry::"]').count(),0,"Discovery-only entries must not appear in the operational picker");
+    const coding=page.locator("#picker-collections [data-collection=coding]");assert.equal(await coding.isDisabled(),true);assert.match(await coding.getAttribute("aria-label"),/0 listed models/);assert.equal(await page.locator("#models input:checked").count(),0);
+    await page.locator("#picker-collections [data-collection=compare]").click();assert.equal(await page.locator("#models .catalog-model:visible").count(),7);
     await page.locator("#access-filter").selectOption("free");assert.equal(await page.locator("#models .catalog-model:visible").count(),7);
     await page.locator("#access-filter").selectOption("all");assert.equal(await page.locator("#models input:checked").count(),0);
     const fits=await page.evaluate(()=>({height:document.documentElement.scrollHeight,width:document.documentElement.scrollWidth,viewH:innerHeight,viewW:innerWidth}));
@@ -195,6 +198,24 @@ try{
     await page.goto(url+"/?code=retired-fixture&state=old");await page.getByRole("button",{name:"Open Elephant Gateway",exact:true}).waitFor();assert.equal(new URL(page.url()).searchParams.has("code"),false);
     await page.locator("#prompt").fill("Retired hosted path");await page.locator("#search").click();await page.getByRole("alert").filter({hasText:"Open Elephant Gateway to run approved models."}).waitFor();
     assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);await page.close();
+    // Test-domain browser isolation: all production/network API calls fail this fixture.
+    const stage=await browser.newPage({viewport});const external=[],stageErrors=[];const stageOrigin="https://elephant-gateway-testing.vercel.app";
+    stage.on("pageerror",e=>stageErrors.push(e.message));
+    try{
+     await stage.addInitScript(()=>{Object.defineProperty(window,"LanguageModel",{configurable:true,writable:true,value:undefined});});
+     await stage.route("**/*",async r=>{
+      const u=new URL(r.request().url());if(u.origin!==stageOrigin||u.pathname.startsWith("/api/")){external.push(u.origin+u.pathname);return r.abort();}
+      if(u.pathname==="/favicon.ico")return r.fulfill({status:204,body:""});
+      const f=u.pathname==="/workspace"?"index.html":u.pathname.slice(1);
+      if(!["index.html","style.css","app.mjs","engine.mjs","orchestrator.mjs"].includes(f))return r.fulfill({status:404,body:"missing"});
+      return r.fulfill({contentType:f.endsWith(".mjs")?"text/javascript":f.endsWith(".css")?"text/css":"text/html",body:await readFile(new URL("../site/fact-check/"+f,import.meta.url))});
+     });
+     await stage.goto(stageOrigin+"/workspace");
+     await stage.getByRole("button",{name:"Testing environment · hosted sign-in disabled"}).waitFor();assert.ok(await stage.locator("#openrouter-login").isDisabled());
+     await stage.locator("#prompt").fill("Synthetic test task");await stage.locator("#search").click();await stage.getByRole("alert").filter({hasText:"Hosted inference is disabled"}).waitFor();
+     await stage.locator("#bug-open").click();await stage.locator("#bug-description").fill("Synthetic staging bug");assert.ok(await stage.locator("#bug-submit").isDisabled());assert.equal(await stage.locator("#bug-github").getAttribute("aria-disabled"),"true");
+     assert.deepEqual(external,[]);assert.deepEqual(stageErrors,[]);
+    }finally{await stage.close();}
    }
   }finally{await browser.close();}
  }

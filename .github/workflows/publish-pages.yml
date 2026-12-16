@@ -112,7 +112,7 @@ jobs:
           import { createHash } from 'node:crypto';
           import { readdirSync, readFileSync, lstatSync, mkdirSync, copyFileSync, writeFileSync } from 'node:fs';
           const root='site/fact-check', out='public-release';
-          const expected=['app.mjs','engine.mjs','index.html','orchestrator.mjs','style.css'];
+          const expected=['app.mjs','engine.mjs','index.html','local-executor.mjs','orchestrator.mjs','private-portfolio-ui.mjs','private-portfolio.mjs','style.css'];
           assert.deepEqual(readdirSync(root).sort(), expected);
           const manifest=JSON.parse(readFileSync('upstream-release.json','utf8'));
           assert.deepEqual(Object.keys(manifest.assets).sort(),expected);
@@ -177,7 +177,7 @@ jobs:
             sleep 5
           done
           cmp upstream-release.json actual/upstream-release.json
-          for f in index.html style.css engine.mjs app.mjs orchestrator.mjs; do
+          for f in index.html style.css engine.mjs app.mjs orchestrator.mjs local-executor.mjs private-portfolio-ui.mjs private-portfolio.mjs; do
             curl -fsS --max-time 15 "$BASE/$f?release=$GITHUB_SHA" -o "actual/$f"
             cmp "site/fact-check/$f" "actual/$f"
           done

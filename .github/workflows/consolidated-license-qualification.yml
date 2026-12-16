@@ -1,0 +1,56 @@
+name: Consolidated local license and runtime evidence
+on:
+  pull_request:
+    paths:
+      - 'scripts/build-vercel-public.mjs'
+      - 'scripts/build-local-lab.mjs'
+      - 'scripts/collect-local-license-evidence.mjs'
+      - 'scripts/package-local-notices.mjs'
+      - 'scripts/onnx-license-pin.mjs'
+      - 'scripts/verify-local-security.mjs'
+      - 'scripts/fetch-security-evidence.mjs'
+      - 'local-lab/**'
+      - 'tests/local-notice-delivery.mjs'
+      - '.github/workflows/consolidated-license-qualification.yml'
+permissions:
+  contents: read
+jobs:
+  notices-and-provenance:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Verify pinned notice and runtime tamper controls
+        run: |
+          node tests/onnx-license-pin.mjs
+          node scripts/verify-local-security.mjs --self-test
+      - name: Build actual consolidated isolated release candidate
+        env:
+          GATEWAY_LOCAL_LAB_PREVIEW: '1'
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: node scripts/build-vercel-public.mjs
+      - name: Verify exact distributed runtime bytes and served license notices
+        run: |
+          node scripts/verify-local-security.mjs vercel-public/local-lab
+          node tests/local-notice-delivery.mjs vercel-public/local-lab
+          test -s vercel-public/workspace.html
+          test -s vercel-public/local-lab/notices/index.html
+          git diff --exit-code -- package-lock.json marketing/package-lock.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: consolidated-license-qualification
+          path: |
+            local-license-evidence/
+            local-security-evidence.json
+            vercel-public/local-lab/notices/
+            vercel-public/local-lab/manifest.json
+          if-no-files-found: error
+          retention-days: 7

@@ -115,3 +115,41 @@ test("independence policy excludes transitive ancestor models",async()=>{
  let calls=0;const r=await orchestrate({...cfg,mode:"workflow",workflow},async(url,opt)=>{calls++;return reply(body(opt).model,"fixture");});
  assert.equal(calls,2);assert.equal(r.stages[2].status,"blocked-no-eligible-model");assert.equal(r.stages[2].reviewPolicy.excludedCount,2);
 });
+
+
+// Deterministic transport fixtures: verify orchestration, not actual model quality or live access.
+test("automatic engineering dispatches draft, distinct review, then correction with both outputs",async()=>{
+ const calls=[],outputs=["Draft: return 1","Review: must return 2","Corrected: return 2"];
+ const r=await orchestrate({...cfg,mode:"workflow",workflow:{...automatic("engineering"),independentReview:true,maxAttempts:3}},async(url,opt)=>{
+  assert.equal(url,"/api/gateway/native/infer");const b=body(opt);calls.push(b);return reply(b.model,outputs[calls.length-1]);
+ });
+ assert.equal(calls.length,3);assert.notEqual(calls[0].model,calls[1].model);
+ assert.match(calls[1].prompt,/Draft: return 1/);
+ assert.match(calls[2].prompt,/Revise the draft/);assert.match(calls[2].prompt,/Draft: return 1/);assert.match(calls[2].prompt,/Review: must return 2/);
+ assert.deepEqual(r.stages.slice(0,3).map(s=>s.name),["develop","review","correct"]);
+ assert.deepEqual(r.answers.map(a=>a.answer),outputs);assert.equal(r.candidate,outputs[2]);assert.equal(handoff(r).candidate,outputs[2]);
+ assert.equal(r.workflow.execution.dispatchAttempts,3);assert.equal(r.workflow.execution.qualityVerified,false);assert.equal(r.validation,"not-executed");assert.equal(r.status,"review-required");
+});
+test("failed review blocks correction and preserves the draft without verification",async()=>{
+ let calls=0;const r=await orchestrate({...cfg,mode:"workflow",workflow:automatic("engineering")},async(url,opt)=>reply(body(opt).model,++calls===1?"Draft":"Partial review",calls===1?"stop":"length"));
+ assert.equal(calls,2);assert.equal(r.stages[2].status,"blocked-dependency-or-policy");assert.equal(r.candidate,"Draft");assert.equal(r.status,"incomplete-workflow");assert.equal(r.validation,"not-executed");
+});
+test("correction cannot dispatch without budget or a distinct reviewer",async()=>{
+ for(const [routes,maxAttempts,expected] of [[available,2,2],[available.slice(0,1),3,1]]){
+  let calls=0;const r=await orchestrate({...cfg,available:routes,mode:"workflow",workflow:{...automatic("engineering"),independentReview:true,maxAttempts}},async(url,opt)=>{calls++;return reply(body(opt).model,"fixture");});
+  assert.equal(calls,expected);assert.notEqual(r.stages[2].status,"responses-received");assert.equal(r.status,"incomplete-workflow");
+ }
+});
+test("manual correction must depend on draft and review of that draft",async()=>{
+ const workflow={mode:"manual",kind:"engineering",strategy:"balanced",steps:[{id:"s1",role:"develop",model:ids[0],dependsOn:[]},{id:"s2",role:"correct",model:ids[0],dependsOn:["s1"]}]};
+ await assert.rejects(orchestrate({...cfg,mode:"workflow",workflow},noNetwork),/Correction requires a draft/);
+});
+test("independent automatic research stages actually overlap at the transport boundary",async()=>{
+ const calls=[];let release;const bothStarted=new Promise(r=>{release=r;});
+ const r=await orchestrate({...cfg,mode:"workflow",workflow:{...automatic("research"),maxAttempts:3}},async(url,opt)=>{
+  const b=body(opt);calls.push(b);const i=calls.length;
+  if(i<=2){if(i===2)release();await Promise.race([bothStarted,new Promise((_,reject)=>{const timer=setTimeout(()=>reject(Error("Independent stages ran serially")),2000);timer.unref();})]);}
+  return reply(b.model,i===1?"First response":i===2?"Second response":"Synthesis");
+ });
+ assert.equal(calls.length,3);assert.notEqual(calls[0].model,calls[1].model);assert.match(calls[2].prompt,/First response/);assert.match(calls[2].prompt,/Second response/);assert.equal(r.workflow.execution.respondedStages,3);assert.equal(r.workflow.execution.qualityVerified,false);
+});

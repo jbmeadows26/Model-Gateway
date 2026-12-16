@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import {onnxLicensePin,gitBlobSha,verifyPinnedNotice,verifyOnnxVersion} from "../scripts/onnx-license-pin.mjs";
+const fixture=Buffer.from("hello\n");
+assert.equal(gitBlobSha(fixture),"ce013625030ba8dba906f756967f9e9ca394464a");
+assert.equal(verifyPinnedNotice(fixture,"ce013625030ba8dba906f756967f9e9ca394464a"),fixture);
+assert.throws(()=>verifyPinnedNotice(Buffer.from("altered"),"ce013625030ba8dba906f756967f9e9ca394464a"),/blob mismatch/);
+verifyOnnxVersion(onnxLicensePin.version,onnxLicensePin.revision);
+verifyOnnxVersion(onnxLicensePin.version,undefined);
+assert.throws(()=>verifyOnnxVersion("1.22.0",undefined),/separate notice review/);
+assert.throws(()=>verifyOnnxVersion(onnxLicensePin.version,"0".repeat(40)),/revision mismatch/);
+console.log("PASS: exact source pin and tamper rejection");
