@@ -105,10 +105,49 @@ def observe(api,selection):
         "persistent_replay_denied":True,"mutation_denied":True}
 
 def independent_policy(sources,evidence,reviewer_head):
-    # Enrollment is deliberately absent. The independent #002 reviewer owns
-    # this decision function and must assess actual candidate source as data.
-    # It must not accept a supplied verdict, merely green CI or a comment.
-    return False
+    """Bounded #002 source review; unknown revisions require fresh review.
+
+    The four source blobs below are the exact reviewed provenance correction.
+    A successful transport rehearsal alone cannot authorize credentials.
+    """
+    reviewed = {
+        CUSTODY: ("9b6089f94be97fc477266141aabdc0833e92e663","4db4956881c2a2358d7415464db0eec14eeb2e06170eb908b46091cef9bfddff"),
+        PROBE: ("87204253641b547536e8dcffc3965d1b862078eb","ec6217a89069e150f935e62d67846dcdc46dd9a3ea27890695cdff60742fae72"),
+        TESTS: ("ae09ae23bde04902d64d46486517b5bdd93d0e8c","c59933b1b0ad8d1f4672dfd8096cee85da9c87929538ad09bc455a1ae0bb7fdf"),
+        c.WORKFLOW: ("87f0cdc6b41a342411c393a5c89e5fdbc04331fb","f7e78debaa72db1cde0c37db13f3b2980be3989be10ce566355eedddadf038d7"),
+    }
+    try:
+        if not c.sha40(reviewer_head) or set(sources)!=set(reviewed):
+            return False
+        for path,(blob,sha) in reviewed.items():
+            row=sources[path]
+            raw=row["source"].encode("utf-8")
+            if (row["blob"],row["sha256"])!=(blob,sha):
+                return False
+            if hashlib.sha256(raw).hexdigest()!=sha or hashlib.sha1(
+                ("blob "+str(len(raw))+"\\0").encode()+raw).hexdigest()!=blob:
+                return False
+            if evidence["sources"][path]!={"blob":blob,"sha256":sha}:
+                return False
+        # Reviewed producer provenance is bound to actual immutable log receipts.
+        if evidence["ci_run"]!=49615533772 or evidence["provenance_run"]!=49615519528:
+            return False
+        if evidence["claim"]!="4b540cf850ffbbd646776ceb60896bd6e0cf455b" or evidence["denied_claim"]!="c93ceec9e624df3859fcf3119922519882543cff":
+            return False
+        expected_jobs={
+            "executor-provenance-producer":(152796281415,"78ee1b74ba3558fff122c487bd9fe8458f524dd9f9984821c47f2cf33ee5b80a"),
+            "executor-provenance-adversary":(152796282651,"fed3ae270fc4322bc9f6134ba4b425793749f1f689017dd810ae41f3381ba3ef"),
+            "executor-provenance-consumer":(152796598596,"a9a380306f5be46bb240c71ad6a5d5e97d72e28709458443e38c9ce00abd48bb"),
+        }
+        if evidence["jobs"]!={k:{"job":j,"log_sha256":h} for k,(j,h) in expected_jobs.items()}:
+            return False
+        return (evidence["allow"]==list(ALLOWS) and evidence["deny"]==list(DENIALS)
+                and evidence["persistent_replay_denied"] is True
+                and evidence["mutation_denied"] is True
+                and evidence["protected_sentinel"] is True)
+    except (KeyError,TypeError,ValueError,AttributeError):
+        return False
+
 
 def main(mode):
     env=os.environ
