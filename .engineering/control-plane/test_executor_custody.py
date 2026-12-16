@@ -63,6 +63,25 @@ class Tests(unittest.TestCase):
             bad=run();bad[key]=value
             with self.subTest(key=key),self.assertRaises(c.Denied):
                 c.verify_run(bad,HEAD,c.BRANCH,"workflow_dispatch",c.WORKFLOW,c.BOT,True)
+    def test_recovery_development_branch_is_exact_and_old_evidence_denied(self):
+        from types import SimpleNamespace
+        good=run(c.OWNER)
+        good.update(head_branch=c.DEVELOPMENT_BRANCH,event="pull_request",path=c.SECURITY)
+        jobs=[{"name":name,"conclusion":"success"} for name in sorted(c.JOBS)]
+        def fetch(path):
+            if path=="/actions/runs/42": return good
+            if path=="/actions/runs/42/attempts/1/jobs?per_page=100":
+                return {"total_count":len(jobs),"jobs":jobs}
+            raise AssertionError(path)
+        fake=SimpleNamespace(get=fetch)
+        self.assertEqual(c.security_evidence(fake,HEAD,42),42)
+        for foreign in ("engineering/control-plane","engineering/recovery-pem-clean","main",c.INDEPENDENT_REVIEWER_BRANCH):
+            good["head_branch"]=foreign
+            with self.subTest(branch=foreign),self.assertRaisesRegex(c.Denied,"foreign or replayed workflow run"):
+                c.security_evidence(fake,HEAD,42)
+        good["head_branch"]=c.DEVELOPMENT_BRANCH
+        self.assertEqual(c.claim_producer({"mode":"provenance-test"},"request")[0],c.DEVELOPMENT_BRANCH)
+        self.assertEqual(c.claim_producer({"mode":"sentinel"},"request")[0],c.BRANCH)
     def test_authorization(self):
         self.assertEqual(c.authorization("",HEAD,NOW),A)
         self.assertEqual(c.authorization(json.dumps(full_auth()),HEAD,NOW),full_auth())

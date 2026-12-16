@@ -25,6 +25,7 @@ BOT = "github-actions[bot]"
 APP = "elephant-gateway-executor"
 APP_ID = 6227699
 APP_BOT = APP + "[bot]"
+DEVELOPMENT_BRANCH = "engineering/recovery-custody-v4"
 BRANCH = "qualification/executor-broker-v4"
 # Independent #002 must supply an approved, frozen reviewer revision. No owner variable
 # or comment can choose the reviewer. Until enrolled, real App mode is blocked.
@@ -159,7 +160,7 @@ def exact_job(api, run_id, head, branch, actor, name, step, *, terminal=True):
     need(pos(run_id), "invalid producer run")
     run = api.get("/actions/runs/" + str(run_id))
     need(run.get("id") == run_id, "wrong producer run ID")
-    verify_run(run, head, branch, "workflow_dispatch" if branch != "engineering/control-plane"
+    verify_run(run, head, branch, "workflow_dispatch" if branch != DEVELOPMENT_BRANCH
                else "push", WORKFLOW, actor, terminal=False)
     result = api.get("/actions/runs/" + str(run_id) + "/attempts/1/jobs?per_page=100")
     rows = result["jobs"]
@@ -265,7 +266,7 @@ def security_evidence(api, head, run_id=None):
         run_id = valid[0]["id"]
     need(pos(run_id), "invalid source run")
     run = api.get("/actions/runs/" + str(run_id))
-    verify_run(run, head, "engineering/control-plane", "pull_request", SECURITY, terminal=True)
+    verify_run(run, head, DEVELOPMENT_BRANCH, "pull_request", SECURITY, terminal=True)
     result = api.get("/actions/runs/" + str(run_id) + "/attempts/1/jobs?per_page=100")
     jobs = result["jobs"]
     need(result["total_count"] == len(jobs) and len(jobs) == len(JOBS)
@@ -391,7 +392,7 @@ def claim_name(a, stage):
 
 def claim_producer(a, stage):
     if a["mode"] == "provenance-test":
-        return ("engineering/control-plane", "executor-provenance-producer",
+        return (DEVELOPMENT_BRANCH, "executor-provenance-producer",
                 "Produce synthetic provenance evidence", OWNER)
     name, step, actor = PRODUCERS[stage]
     return BRANCH, name, step, actor

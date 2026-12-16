@@ -56,7 +56,7 @@ jobs:
           # Control-plane-specific tests run in the separate PR job and isolated push workflow.
           printf 'Security contracts executed for exact head %s\n' "$EXPECTED_HEAD"
   control-plane-regressions:
-    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'engineering/control-plane' || (github.head_ref == 'engineering/recovery-pem-clean' && github.event.pull_request.number == 99))
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'engineering/recovery-custody-v4'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

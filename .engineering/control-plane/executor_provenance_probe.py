@@ -10,7 +10,7 @@ PRODUCER="executor-provenance-producer"
 STEP="Produce synthetic provenance evidence"
 ADVERSARY="executor-provenance-adversary"
 ATTACK_STEP="Produce unrelated lookalike receipt"
-BRANCH="engineering/control-plane"
+BRANCH=c.DEVELOPMENT_BRANCH
 PATH=".engineering/control-plane/executor_custody.py"
 
 def check(ok, label):

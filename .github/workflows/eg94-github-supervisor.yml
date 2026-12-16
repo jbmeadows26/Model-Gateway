@@ -1,7 +1,7 @@
 name: Engineering GitHub supervisor
 on:
   push:
-    branches: [engineering/supervisor-activation, engineering/control-plane]
+    branches: [engineering/supervisor-activation, engineering/control-plane, engineering/recovery-custody-v4]
     paths: ['.github/workflows/eg94-github-supervisor.yml', '.engineering/control-plane/github_supervisor.py', '.engineering/control-plane/test_github_supervisor.py', '.engineering/control-plane/executor_custody.py', '.engineering/control-plane/test_executor_custody.py', '.engineering/control-plane/executor_provenance_probe.py', '.engineering/control-plane/executor_independent_qa.py', '.engineering/control-plane/test_executor_independent_qa.py']
   schedule:
     - cron: '17,47 * * * *'
@@ -407,7 +407,7 @@ jobs:
 
 
   executor-provenance-producer:
-    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'push' && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && github.event.head_commit.message == 'EG94 authenticate executor provenance and reject forged origin'
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'push' && github.ref == 'refs/heads/engineering/recovery-custody-v4' && github.run_attempt == 1 && github.event.head_commit.message == 'EG94 authenticate executor provenance and reject forged origin'
     runs-on: ubuntu-24.04
     timeout-minutes: 4
     permissions:
@@ -427,7 +427,7 @@ jobs:
         run: python3 -I .engineering/control-plane/executor_provenance_probe.py producer
 
   executor-provenance-adversary:
-    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'push' && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && github.event.head_commit.message == 'EG94 authenticate executor provenance and reject forged origin'
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'push' && github.ref == 'refs/heads/engineering/recovery-custody-v4' && github.run_attempt == 1 && github.event.head_commit.message == 'EG94 authenticate executor provenance and reject forged origin'
     runs-on: ubuntu-24.04
     timeout-minutes: 4
     permissions:
@@ -447,7 +447,7 @@ jobs:
         run: python3 -I .engineering/control-plane/executor_provenance_probe.py adversary
 
   executor-provenance-consumer:
-    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'push' && github.ref == 'refs/heads/engineering/control-plane' && github.run_attempt == 1 && github.event.head_commit.message == 'EG94 authenticate executor provenance and reject forged origin'
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'push' && github.ref == 'refs/heads/engineering/recovery-custody-v4' && github.run_attempt == 1 && github.event.head_commit.message == 'EG94 authenticate executor provenance and reject forged origin'
     needs: [executor-provenance-producer, executor-provenance-adversary]
     runs-on: ubuntu-24.04
     timeout-minutes: 4
