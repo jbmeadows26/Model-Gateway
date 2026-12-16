@@ -37,7 +37,7 @@ self.addEventListener("fetch",event=>{
     if(!manifestResponse)throw Error("Model manifest unavailable");
     const expected=globalThis.egModelIntegrity.modelArtifactFor(await manifestResponse.json(),relative);
     if(!expected||u.search)return new Response("Model artifact not approved",{status:404});
-    return await globalThis.egModelIntegrity.verifiedArtifact(await (await caches.open(models)).match(req.url),expected);
+    return await globalThis.egModelIntegrity.verifiedStoredArtifact(await caches.open(models),req.url,expected);
    }catch{return new Response("Model artifact integrity failed",{status:422});}
   })());return;
  }

@@ -1,4 +1,5 @@
 import './runtime-integrity.js';
+import {storeArtifact,storedArtifact} from './security-integrity.mjs';
 const $=id=>document.getElementById(id);
 const scope=new URL("./",location.href), cacheName="eg-local-model-v1-smollm2";
 let manifest,controller,worker,busy=false,installed=false;
@@ -22,9 +23,9 @@ async function check(){
  const cache=await caches.open(cacheName);
  // Revalidate stored artifacts before advertising execution availability.
  installed=(await Promise.all(manifest.files.map(async f=>{
-  const response=await cache.match(local(f.path));if(!response)return false;
-  const bytes=await response.arrayBuffer();
-  return bytes.byteLength===f.size&&await digest(bytes,f.kind)===f.hash;
+  try{const response=await storedArtifact(cache,local(f.path),f.size);if(!response)return false;
+   const bytes=await response.arrayBuffer();return bytes.byteLength===f.size&&await digest(bytes,f.kind)===f.hash;
+  }catch{return false;}
  }))).every(Boolean);
  controls();
 }
@@ -67,7 +68,7 @@ $("install").onclick=async()=>{
    const bytes=await res.arrayBuffer();
    if(bytes.byteLength!==f.size||await digest(bytes,f.kind)!==f.hash)throw Error("Model integrity check failed: "+f.path);
    controller.signal.throwIfAborted();
-   await cache.put(local(f.path),new Response(bytes,{headers:{"Content-Type":f.path.endsWith(".json")?"application/json":"application/octet-stream"}}));
+   await storeArtifact(cache,local(f.path),bytes,controller.signal,manifest.model.startsWith("onnx-community/Qwen2.5-Coder-"));
   }
   await check();status(installed?"Download verified. Ready for local execution.":"Installation incomplete.");
  }catch(e){await caches.delete(cacheName);installed=false;status(e.name==="AbortError"?"Download cancelled.":e.message);}

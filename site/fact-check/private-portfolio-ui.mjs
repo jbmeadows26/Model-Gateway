@@ -40,7 +40,8 @@ if(root){
   }
   async function check(){
    const cache=await caches.open(cacheName);
-   for(const f of manifest.files){const response=await cache.match(url(f));if(!response||!await matches(await response.arrayBuffer(),f))return false;}
+   await import("/local-lab/security-integrity.js");
+   for(const f of manifest.files){try{const response=await globalThis.egModelIntegrity.storedArtifact(cache,url(f),f.size);if(!response||!await matches(await response.arrayBuffer(),f))return false;}catch{return false;}}
    return true;
   }
   async function open(){
@@ -101,7 +102,8 @@ if(root){
     for(const [i,f] of manifest.files.entries()){
      signal.throwIfAborted();status.textContent="Downloading "+(i+1)+"/"+manifest.files.length+" — "+f.path;
      const data=await downloadArtifact(names.indexOf(f.path),signal);if(!await matches(data,f))throw Error("Artifact integrity failed");
-     signal.throwIfAborted();await cache.put(url(f),new Response(data,{headers:{"Content-Type":f.path.endsWith(".json")?"application/json":"application/octet-stream"}}));
+     signal.throwIfAborted();status.textContent="Storing verified artifact "+(i+1)+"/"+manifest.files.length+" — "+f.path;
+     try{await globalThis.egModelIntegrity.storeArtifact(cache,url(f),data,signal,spec.key==="coding");}catch(error){if(error.name==="AbortError")throw error;throw Error("Model storage failed: "+f.path+" ("+error.name+")");}
     }
     installed=await check();if(!installed)throw Error("Installation incomplete");
     status.textContent="Verified model stored. Use the existing private-run control with your current workspace prompt.";

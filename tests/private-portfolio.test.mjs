@@ -45,3 +45,26 @@ test("second checkpoint requires explicit engineering preview and isolated pinne
  assert(h("/local-coder/download-worker.js").includes("https://huggingface.co/onnx-community/Qwen2.5-Coder-0.5B-Instruct/resolve/604bb1988ff789d5024d589c63cf9ae81c0c8ab5/"));assert(!h("/local-coder/download-worker.js").includes("*"));assert.match(h("/local-coder/worker.mjs"),/connect-src 'self';/);
  const source=readFileSync("scripts/stage-private-coder-preview.mjs","utf8");assert(source.includes("runtimeHashes")===false);assert(source.includes("...source,model,revision,license:\"unverified\",files"));assert(source.includes("security-integrity.js"));
 });
+
+test("chunk storage retains full digest verification, rejects incomplete or altered chunks and leaves small artifacts compatible",async()=>{
+ await import("../local-lab/security-integrity.js");
+ const {storeArtifact,storedArtifact,verifiedStoredArtifact}=globalThis.egModelIntegrity;
+ const entries=new Map(),cache={put:async(k,v)=>entries.set(k,v.clone()),match:async(k)=>entries.get(k)?.clone()};
+ const url="https://example.invalid/local-coder/models/test/onnx/model_quantized.onnx";
+ const bytes=new Uint8Array(16*1024*1024+13);bytes[0]=7;bytes[bytes.length-1]=9;
+ const expected={size:bytes.byteLength,kind:"sha256",hash:Buffer.from(await crypto.subtle.digest("SHA-256",bytes)).toString("hex")};
+ await storeArtifact(cache,url,bytes.buffer,undefined,true);
+ assert.equal(entries.size,3);
+ assert.equal((await cache.match(url)).headers.get("X-EG-Chunk-Count"),"2");
+ const recovered=await verifiedStoredArtifact(cache,url,expected);
+ assert.equal(Buffer.from(await recovered.arrayBuffer()).compare(Buffer.from(bytes)),0);
+ const key=url+"?__eg_chunk=1",saved=entries.get(key);entries.delete(key);
+ await assert.rejects(storedArtifact(cache,url,bytes.length),/Missing stored artifact chunk/);
+ entries.set(key,new Response(new Uint8Array(13)));
+ await assert.rejects(verifiedStoredArtifact(cache,url,expected),/Artifact digest mismatch/);
+ entries.set(key,saved);
+ await assert.rejects(storedArtifact(cache,url,bytes.length-1),/Invalid stored chunk index/);
+ const stop=new AbortController();stop.abort();await assert.rejects(storeArtifact(cache,url,bytes.buffer,stop.signal,true),{name:"AbortError"});
+ entries.clear();await storeArtifact(cache,url,new Uint8Array([1,2,3]).buffer,undefined,false);
+ assert.equal(entries.size,1);assert.deepEqual([...new Uint8Array(await (await storedArtifact(cache,url,3)).arrayBuffer())],[1,2,3]);
+});

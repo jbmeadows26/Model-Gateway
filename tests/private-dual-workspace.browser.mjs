@@ -320,12 +320,22 @@ try{
  // The model artifacts remain intact, so the draft should run and only the reviewer fail.
  const faultTask='Write a JavaScript function to add two numbers, then review and correct it.';
  const faultBefore=await page.evaluate(()=>window.__runs.length);
+ // The completed general installer tab is not used again. Release its idle
+ // worker and resources; keep the coding tab for the existing removal check.
+ await tabs[0].close();
+ evidence.runtimeRestore={before:await page.evaluate(()=>navigator.storage.estimate())};
  await page.evaluate(async()=>{
   const {default:config}=await import('/private-dual-config.mjs');const c=config.find(x=>x.key==='general');
   const path=c.manifest.runtimeFiles.find(x=>x.endsWith('ort-wasm-simd-threaded.jsep.wasm'));if(!path)throw Error('Missing runtime manifest WASM entry');
   const cache=await caches.open(c.shell),url=new URL(c.scope+path,location.origin).href;
   const response=await cache.match(url);if(!response)throw Error('Missing cached WASM before fault injection');
-  window.__reviewerFault={cache:c.shell,url,response};if(!await cache.delete(url))throw Error('Could not remove WASM');
+  // Detach the saved bytes from the CacheStorage-backed Response before
+  // deleting it. Holding that Response can keep the deleted backing entry
+  // charged while Chromium attempts the replacement write.
+  const bytes=await response.arrayBuffer(),hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+  if(hash!==c.manifest.runtimeHashes[path])throw Error('Reviewer runtime source integrity failed');
+  window.__reviewerFault={cache:c.shell,url,bytes,hash,headers:[...response.headers]};
+  if(!await cache.delete(url)||await cache.match(url))throw Error('Could not remove WASM');
  });
  try{
   await page.locator('#private-dual-kind').selectOption('engineering');await page.locator('#private-dual-parallel').setChecked(false);await page.locator('#prompt').fill(faultTask);await page.locator('#private-dual-run').click();
@@ -349,7 +359,19 @@ try{
   assert.match(diagnostic.stages[1].attempts[0].reason,/Cached ONNX WASM missing/);
   evidence.runtimeFault={runs,diagnostic};record('native-reviewer-failure-blocks-correction-and-withholds-candidate');
  }finally{
-  await page.evaluate(async()=>{const {cache,url,response}=window.__reviewerFault;await (await caches.open(cache)).put(url,response);delete window.__reviewerFault;});
+  evidence.runtimeRestore.afterFault=await page.evaluate(()=>navigator.storage.estimate());
+  evidence.runtimeRestore.repaired=await page.evaluate(async()=>{
+   const {cache,url,bytes,hash,headers}=window.__reviewerFault;
+   delete window.__reviewerFault;
+   const target=await caches.open(cache);
+   // A fresh Blob does not retain the deleted disk-cache Response handle.
+   await target.put(url,new Response(new Blob([bytes]),{headers}));
+   const restored=await target.match(url);if(!restored)throw Error('Reviewer runtime repair missing');
+   const actual=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await restored.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
+   if(actual!==hash)throw Error('Reviewer runtime repair integrity failed');
+   return {verified:true,bytes:bytes.byteLength,storage:await navigator.storage.estimate()};
+  });
+  assert.equal(evidence.runtimeRestore.repaired.verified,true);
  }
  const recovered=await execute('auto',faultTask,[modelB,modelA,modelB],{expectedKind:'engineering'});
  assert.equal(recovered.report.candidate,recovered.runs[2].terminal.answer);

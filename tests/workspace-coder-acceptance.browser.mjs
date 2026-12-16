@@ -32,7 +32,10 @@ try{
  assert.equal(await panel.locator("#private-preview-model").inputValue(),"general");
  await panel.locator("#private-preview-model").selectOption("coding");await panel.getByText("Ready for explicit installation.",{exact:false}).waitFor({timeout:120000});
  assert(await panel.locator("[data-install]").isDisabled());await panel.locator("input[type=checkbox]").check();await panel.locator("[data-install]").click();
- await panel.getByText("Verified model stored.",{exact:false}).waitFor({timeout:420000});assert.equal(page.url(),before);assert.equal(await prompt.inputValue(),task);evidence.checks.push("consented pinned coding install, same workspace and task");
+ await page.waitForFunction(()=>{const p=document.querySelector("[data-inline-install]");return p&&p.querySelector("[data-cancel]").disabled;},null,{timeout:420000});
+ assert.match(await panel.locator("[role=status]").innerText(),/^Verified model stored\./);
+ const chunkEvidence=await page.evaluate(async()=>{const c=await caches.open("eg-local-model-v1-qwen-coder");const m=await (await (await caches.open("eg-local-shell-v1-qwen-coder")).match("/local-coder/manifest.json")).json();const f=m.files.find(x=>x.path.endsWith(".onnx"));const url=new URL("/local-coder/models/"+m.model+"/"+f.path,location.origin).href;const marker=await c.match(url);return {size:f.size,count:Number(marker?.headers.get("X-EG-Chunk-Count")),keys:(await c.keys()).filter(k=>k.url.startsWith(url+"?__eg_chunk=")).length};});
+ assert(chunkEvidence.count>1);assert.equal(chunkEvidence.count,Math.ceil(chunkEvidence.size/(16*1024*1024)));assert.equal(chunkEvidence.keys,chunkEvidence.count);evidence.chunkStorage=chunkEvidence;assert.equal(page.url(),before);assert.equal(await prompt.inputValue(),task);evidence.checks.push("consented pinned coding install, same workspace and task");
  await page.locator("#done-models").click();privatePhase=true;const start=requests.length;
  await run.click();await page.waitForFunction(()=>["complete","error"].includes(document.querySelector("#private-model-result")?.dataset.state),null,{timeout:240000});
  assert.equal(await result.getAttribute("data-state"),"complete",await result.textContent());
@@ -49,5 +52,5 @@ try{
  await panel.getByText("Model removed from this browser.",{exact:true}).waitFor();await page.locator("#done-models").click();
  await run.click();await page.waitForFunction(()=>document.querySelector("#private-model-result")?.dataset.state==="error",null,{timeout:30000});assert.equal(await result.textContent(),"Install the private model first.");
  evidence.checks.push("removal rejects execution");evidence.passed=true;
-}catch(e){evidence.passed=false;evidence.failure=String(e);evidence.terminal=await page?.locator("#private-model-result").textContent({timeout:2000}).catch(()=>null);throw e;}
+}catch(e){evidence.passed=false;evidence.failure=String(e);evidence.terminal=await page?.locator("#private-model-result").textContent({timeout:2000}).catch(()=>null);evidence.installStatus=await page?.locator("[data-inline-install] [role=status]").textContent({timeout:2000}).catch(()=>null);throw e;}
 finally{await mkdir("functional-acceptance-evidence",{recursive:true});await writeFile("functional-acceptance-evidence/coder-chromium.json",JSON.stringify(evidence,null,2));await page?.screenshot({path:"functional-acceptance-evidence/coder-chromium.png",timeout:5000}).catch(()=>{});await browser.close();server.close();}

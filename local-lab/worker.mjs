@@ -1,5 +1,5 @@
 import './runtime-integrity.js';
-import {verifiedArtifact,modelArtifactFor} from './security-integrity.mjs';
+import {verifiedStoredArtifact,modelArtifactFor} from './security-integrity.mjs';
 let modelIntegrityFailure=null;
 let env,pipeline;
 async function configureRuntime(){
@@ -21,7 +21,7 @@ env.customCache={
    const relative=url.pathname.slice(new URL("./",import.meta.url).pathname.length);
    const expected=modelArtifactFor(verified.manifest,relative);
    if(!expected)return undefined; // unknown optional files are not allowed by service worker
-   return await verifiedArtifact(await (await caches.open("eg-local-model-v1-smollm2")).match(url.href),expected);
+   return await verifiedStoredArtifact(await caches.open("eg-local-model-v1-smollm2"),url.href,expected);
   }catch(error){
    modelIntegrityFailure="Model artifact integrity failed; remove and reinstall the model.";
    throw Error(modelIntegrityFailure);

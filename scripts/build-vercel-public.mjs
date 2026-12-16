@@ -121,10 +121,11 @@ button.onclick=async()=>{
  const m=await response.json();
  const names=["config.json","generation_config.json","tokenizer.json","tokenizer_config.json","special_tokens_map.json","onnx/model_quantized.onnx"];
  if(m.model!==spec.model.id||m.revision!==spec.model.revision||m.runtime!=="3.8.1"||m.license!==spec.license||!Array.isArray(m.files)||m.files.length!==names.length||names.some(n=>m.files.filter(f=>f.path===n).length!==1)||!m.files.some(f=>f.path==="onnx/model_quantized.onnx"&&f.hash===spec.weight&&f.kind==="sha256"))throw Error("Unexpected private runtime manifest.");
+ await import("/local-lab/security-integrity.js");
  const cache=await caches.open(spec.cache);
  for(const f of m.files){
  if(run!==sequence)return;
- const entry=await cache.match(new URL(spec.scope+"models/"+m.model+"/"+f.path,location.origin).href);
+ let entry;try{entry=await globalThis.egModelIntegrity.storedArtifact(cache,new URL(spec.scope+"models/"+m.model+"/"+f.path,location.origin).href,f.size);}catch{throw Error("Stored model integrity failed. Reinstall it.");}
  if(!entry)throw Error("Install the private model first.");
  const bytes=await entry.arrayBuffer();
  const data=f.kind==="git-sha1"?await new Blob([new TextEncoder().encode("blob "+bytes.byteLength+"\\0"),bytes]).arrayBuffer():bytes;
