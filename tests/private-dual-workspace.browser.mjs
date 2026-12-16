@@ -1,5 +1,6 @@
 import {chromium,webkit} from 'playwright';
 import {createServer} from 'node:http';
+import {createHash} from 'node:crypto';
 import {readFile,stat,mkdir,writeFile} from 'node:fs/promises';
 import {resolve,extname,sep} from 'node:path';
 import assert from 'node:assert/strict';
@@ -323,20 +324,28 @@ try{
  // The completed general installer tab is not used again. Release its idle
  // worker and resources; keep the coding tab for the existing removal check.
  await tabs[0].close();
- evidence.runtimeRestore={before:await page.evaluate(()=>navigator.storage.estimate())};
- await page.evaluate(async()=>{
+ // The pinned older builder verifies the runtime tarball's integrity but
+ // does not emit per-file runtimeHashes. Bind this recovery fixture to the
+ // exact staged WASM bytes, independently of browser cache contents.
+ const reviewerWasm='vendor/ort-wasm-simd-threaded.jsep.wasm';
+ const sourceWasm=await readFile(resolve('acceptance-smollm2',reviewerWasm));
+ const stagedWasm=await readFile(resolve(root,'local-lab',reviewerWasm));
+ const expectedRuntimeHash=createHash('sha256').update(sourceWasm).digest('hex');
+ assert.equal(createHash('sha256').update(stagedWasm).digest('hex'),expectedRuntimeHash,'Staged reviewer runtime differs from pinned build');
+ evidence.runtimeRestore={expectedRuntimeHash,before:await page.evaluate(()=>navigator.storage.estimate())};
+ await page.evaluate(async({reviewerWasm,expectedRuntimeHash})=>{
   const {default:config}=await import('/private-dual-config.mjs');const c=config.find(x=>x.key==='general');
-  const path=c.manifest.runtimeFiles.find(x=>x.endsWith('ort-wasm-simd-threaded.jsep.wasm'));if(!path)throw Error('Missing runtime manifest WASM entry');
+  const path=reviewerWasm;if(c.manifest.runtimeFiles.filter(x=>x===path).length!==1)throw Error('Missing or ambiguous runtime manifest WASM entry');
   const cache=await caches.open(c.shell),url=new URL(c.scope+path,location.origin).href;
   const response=await cache.match(url);if(!response)throw Error('Missing cached WASM before fault injection');
   // Detach the saved bytes from the CacheStorage-backed Response before
   // deleting it. Holding that Response can keep the deleted backing entry
   // charged while Chromium attempts the replacement write.
   const bytes=await response.arrayBuffer(),hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
-  if(hash!==c.manifest.runtimeHashes[path])throw Error('Reviewer runtime source integrity failed');
+  if(hash!==expectedRuntimeHash)throw Error('Reviewer runtime source integrity failed');
   window.__reviewerFault={cache:c.shell,url,bytes,hash,headers:[...response.headers]};
   if(!await cache.delete(url)||await cache.match(url))throw Error('Could not remove WASM');
- });
+ },{reviewerWasm,expectedRuntimeHash});
  try{
   await page.locator('#private-dual-kind').selectOption('engineering');await page.locator('#private-dual-parallel').setChecked(false);await page.locator('#prompt').fill(faultTask);await page.locator('#private-dual-run').click();
   await page.waitForFunction(()=>['complete','error','cancelled'].includes(document.querySelector('#private-dual-status')?.dataset.state)&&!document.querySelector('#private-dual-run')?.disabled,null,{timeout:650000});
