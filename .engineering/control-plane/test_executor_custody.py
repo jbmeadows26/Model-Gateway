@@ -143,6 +143,28 @@ class Tests(unittest.TestCase):
             with self.assertRaises(c.Denied):
                 c.token_operation(Issuer(),11,"write",lambda _:self.fail("dispatch on wrong scope"))
         self.assertTrue(fake.revoked)
+    def test_app_pem_rejects_missing_filename_and_incomplete_value(self):
+        key=subprocess.run(["/usr/bin/openssl","genpkey","-algorithm","RSA",
+                            "-pkeyopt","rsa_keygen_bits:2048"],stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL,check=True).stdout.decode()
+        lines=key.splitlines()
+        for value in ("",None,"elephant-gateway-executor.pem","file:///key.pem",
+                      "\n".join([lines[0],lines[1][:4],lines[-1]]),
+                      "\n".join(lines[:-1]+[lines[-1].replace("PRIVATE KEY","RSA PRIVATE KEY")])):
+            with self.assertRaises(c.Denied):
+                c.normalized_app_pem(value)
+
+    def test_app_pem_normalizes_mobile_line_endings_and_denies_invalid_rsa(self):
+        key=subprocess.run(["/usr/bin/openssl","genpkey","-algorithm","RSA",
+                            "-pkeyopt","rsa_keygen_bits:2048"],stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL,check=True).stdout.decode()
+        self.assertEqual(c.normalized_app_pem(" \r\n"+key.replace("\n","\r\n")+"\r\n"),key)
+        self.assertEqual(len(c.app_jwt(key.replace("\n","\r\n"),NOW).split(".")),3)
+        lines=key.splitlines()
+        malformed="\n".join([lines[0],"A"*512,lines[-1]])
+        with self.assertRaisesRegex(c.Denied,"RSA parse/integrity"):
+            c.app_jwt(malformed,NOW)
+
     def test_real_offline_jwt_signing(self):
         key=subprocess.run(["/usr/bin/openssl","genpkey","-algorithm","RSA",
                             "-pkeyopt","rsa_keygen_bits:2048"],stdout=subprocess.PIPE,

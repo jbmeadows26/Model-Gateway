@@ -25,11 +25,11 @@ BOT = "github-actions[bot]"
 APP = "elephant-gateway-executor"
 APP_ID = 6227699
 APP_BOT = APP + "[bot]"
-BRANCH = "qualification/executor-broker-v3"
+BRANCH = "qualification/executor-broker-v4"
 # Independent #002 must supply an approved, frozen reviewer revision. No owner variable
 # or comment can choose the reviewer. Until enrolled, real App mode is blocked.
-INDEPENDENT_REVIEWER_HEAD = "a58e5a637ae00e4c830caab18d8e65d41af4421b"
-INDEPENDENT_REVIEWER_BRANCH = "qualification/executor-qa-v4"
+INDEPENDENT_REVIEWER_HEAD = None
+INDEPENDENT_REVIEWER_BRANCH = "qualification/executor-qa-v5"
 INDEPENDENT_REVIEWER_PATH = ".engineering/control-plane/executor_independent_qa.py"
 REF = "refs/heads/" + BRANCH
 WORKFLOW = ".github/workflows/eg94-github-supervisor.yml"
@@ -491,8 +491,25 @@ def verify_native_chain(api, a, run_id):
 def b64(data):
     return base64.urlsafe_b64encode(data).rstrip(b"=")
 
+def normalized_app_pem(key):
+    # GitHub Actions secret values may contain CRLF from mobile paste.
+    # Accept only a complete unencrypted RSA private key PEM envelope.
+    # No filenames, base64 wrappers, key output, or alternate secret source.
+    need(type(key) is str and bool(key), "App PEM secret is empty or unavailable")
+    need(len(key) <= 16384, "App PEM secret length is invalid")
+    key = key.replace("\r\n", "\n").strip()
+    match = re.fullmatch(r"-----BEGIN (RSA PRIVATE KEY|PRIVATE KEY)-----\n"
+                         r"([A-Za-z0-9+/=\n]+)\n-----END \1-----", key)
+    need(match is not None, "App PEM envelope invalid; paste complete file contents")
+    try:
+        payload = base64.b64decode("".join(match.group(2).splitlines()), validate=True)
+    except (ValueError, TypeError):
+        raise Denied("App PEM body invalid") from None
+    need(len(payload) >= 256, "App PEM body incomplete")
+    return key + "\n"
+
 def app_jwt(key, now=None):
-    need(type(key) is str and key.startswith("-----BEGIN "), "missing App PEM")
+    key = normalized_app_pem(key)
     now = int(time.time()) if now is None else now
     data = b64(b'{"alg":"RS256","typ":"JWT"}') + b"." + b64(
         canonical({"iat": now-30, "exp": now+540, "iss": str(APP_ID)}).encode())
@@ -500,6 +517,14 @@ def app_jwt(key, now=None):
     try:
         with os.fdopen(os.dup(fd), "wb") as f:
             f.write(key.encode())
+        os.lseek(fd, 0, os.SEEK_SET)
+        check = subprocess.run(["/usr/bin/openssl", "rsa", "-check", "-noout",
+                                "-in", "/proc/self/fd/" + str(fd), "-passin", "pass:"],
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, pass_fds=(fd,),
+                               env={"PATH": "/usr/bin:/bin"}, check=False, timeout=10)
+        need(check.returncode == 0, "App PEM RSA parse/integrity validation failed")
+        print("PASS: protected App PEM detected and locally validated; no key bytes or fingerprint exposed",flush=True)
         os.lseek(fd, 0, os.SEEK_SET)
         result = subprocess.run(["/usr/bin/openssl", "dgst", "-sha256", "-sign",
                                  "/proc/self/fd/" + str(fd)], input=data, pass_fds=(fd,),
