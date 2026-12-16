@@ -41,7 +41,7 @@ if(root){
    const picker=document.getElementById("model-picker");
    if(!picker.open)picker.showModal();
    root.open=true;panel.hidden=false;panel.scrollIntoView({block:"nearest"});
-   if(busy||manifest)return;
+   if(busy)return;
    busy=true;controls();status.textContent="Checking pinned manifest…";
    try{
     if(!isSecureContext||!navigator.serviceWorker||!globalThis.WebAssembly||!globalThis.caches||!crypto.subtle)throw Error("Secure local execution is unsupported on this browser");
@@ -66,6 +66,19 @@ if(root){
     worker.addEventListener("statechange",changed);signal.addEventListener("abort",abort,{once:true});if(signal.aborted)abort();else changed();
    });
   }
+  // The workspace connect-src stays unchanged; only this separate worker can
+  // fetch the six pinned publisher artifacts. Never send prompt or account data.
+  function downloadArtifact(index,signal){
+   return new Promise((resolve,reject)=>{
+    const w=new Worker("/local-lab/download-worker.js");
+    const finish=(error,bytes)=>{clearTimeout(timer);signal.removeEventListener("abort",abort);w.terminate();error?reject(error):resolve(bytes);};
+    const abort=()=>finish(new DOMException("Cancelled","AbortError"));
+    const timer=setTimeout(()=>finish(Error("Model download timed out")),240000);
+    w.onmessage=({data})=>{if(data?.index!==index||!(data.bytes instanceof ArrayBuffer))finish(Error("Pinned model download failed"));else finish(null,data.bytes);};
+    w.onerror=()=>finish(Error("Isolated download worker failed"));
+    signal.addEventListener("abort",abort,{once:true});if(signal.aborted)abort();else w.postMessage({index});
+   });
+  }
   install.onclick=async()=>{
    if(busy||!manifest||!consent.checked||installed)return;
    busy=true;controller=new AbortController();controls();const signal=controller.signal;let changed=false;
@@ -80,9 +93,7 @@ if(root){
     signal.throwIfAborted();changed=true;await caches.delete(cacheName);const cache=await caches.open(cacheName);
     for(const [i,f] of manifest.files.entries()){
      signal.throwIfAborted();status.textContent="Downloading "+(i+1)+"/"+manifest.files.length+" — "+f.path;
-     const res=await fetch("https://huggingface.co/"+model.id+"/resolve/"+model.revision+"/"+f.path,{credentials:"omit",referrerPolicy:"no-referrer",signal});
-     if(!res.ok)throw Error("Model download failed");
-     const data=await res.arrayBuffer();if(!await matches(data,f))throw Error("Artifact integrity failed");
+     const data=await downloadArtifact(names.indexOf(f.path),signal);if(!await matches(data,f))throw Error("Artifact integrity failed");
      signal.throwIfAborted();await cache.put(url(f),new Response(data,{headers:{"Content-Type":f.path.endsWith(".json")?"application/json":"application/octet-stream"}}));
     }
     installed=await check();if(!installed)throw Error("Installation incomplete");

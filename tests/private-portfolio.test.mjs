@@ -19,3 +19,20 @@ test("explicit consent, exact weight, no navigation or hosted fallback",()=>{
  const s=readFileSync("site/fact-check/private-portfolio-ui.mjs","utf8");
  assert(s.includes("!consent.checked"));assert(s.includes("e.preventDefault()"));assert(s.includes("runtimeIntegrity")===false);assert(s.includes("egRuntimeIntegrity.check"));assert(s.includes("ecc1a19eece6494e2963cf74f78ace35916e8d0b803168ddd41db00979f18e39"));assert(!s.includes("/api/gateway/"));assert(!s.includes("location.href="));
 });
+
+test("isolated download policy does not broaden workspace or inference CSP",()=>{
+ const html=readFileSync("site/fact-check/index.html","utf8"),ui=readFileSync("site/fact-check/private-portfolio-ui.mjs","utf8");
+ const worker=readFileSync("local-lab/download-worker.js","utf8");
+ const config=JSON.parse(readFileSync("vercel.json","utf8"));
+ const csp=p=>config.headers.find(x=>x.source===p).headers.find(x=>x.key==="Content-Security-Policy").value;
+ assert(!html.match(/connect-src[^;]*huggingface/i));
+ assert(!ui.includes("fetch(\"https://huggingface.co/"));
+ assert(ui.includes('new Worker("/local-lab/download-worker.js")'));
+ assert(worker.includes('credentials:"omit"')&&worker.includes('referrerPolicy:"no-referrer"'));
+ assert(worker.includes('Object.keys(data).length!==1')&&worker.includes('files[data.index]'));
+ assert(!worker.includes("prompt:")&&!worker.includes("Authorization"));
+ assert(csp("/local-lab/download-worker.js").includes("default-src 'none'; script-src 'none'; connect-src https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct/resolve/12fd25f77366fa6b3b4b768ec3050bf629380bac/"));
+ assert(!csp("/local-lab/download-worker.js").includes("*"));
+ assert.match(csp("/local-lab/worker.mjs"),/connect-src 'self';/);
+ assert(config.headers.find(x=>x.source==="/(.*)").headers.some(x=>x.key==="X-Frame-Options"&&x.value==="DENY"));
+});

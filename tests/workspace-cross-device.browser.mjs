@@ -4,6 +4,7 @@ import {readFile,stat,mkdir,writeFile,mkdtemp,rm} from "node:fs/promises";
 import {resolve,extname,sep,join} from "node:path";
 import assert from "node:assert/strict";
 import {tmpdir} from "node:os";
+const deployment=JSON.parse(await readFile("vercel.json","utf8"));
 const root=resolve("vercel-public"), engine=process.env.QA_ENGINE;
 assert(["chromium","webkit","firefox","edge"].includes(engine));
 const types={".html":"text/html",".mjs":"text/javascript",".js":"text/javascript",".css":"text/css",".json":"application/json",".wasm":"application/wasm",".svg":"image/svg+xml",".png":"image/png",".woff2":"font/woff2"};
@@ -21,6 +22,9 @@ const server=createServer(async(req,res)=>{
   if((await stat(p)).isDirectory())p=resolve(p,"index.html");
   res.setHeader("Content-Type",types[extname(p)]||"application/octet-stream");
   res.setHeader("X-Content-Type-Options","nosniff");
+  // Use the actual deployment policy, not a relaxed CI substitute.
+  const headerRule=deployment.headers.find(h=>h.source===u.pathname);
+  for(const h of headerRule?.headers??[])res.setHeader(h.key,h.value);
   res.end(await readFile(p));
  }catch{res.writeHead(404).end();}
 });
@@ -84,15 +88,18 @@ try{
  await run.waitFor({timeout:30000});
  await prompt.fill("Reply with hello.");await run.click();
  await result.getByText("Install the private model first.",{exact:true}).waitFor({timeout:30000});
- const lab=page;allowDownloads=true;
+ const before=page.url(),savedPrompt=await prompt.inputValue();allowDownloads=true;
  await page.getByRole("link",{name:"Install or manage private on-device AI",exact:true}).click();
- await lab.getByText("Ready to download.",{exact:true}).waitFor({timeout:120000});
- await lab.locator("#consent").check();await lab.locator("#install").click();
- await lab.getByText("Download verified. Ready for local execution.",{exact:true}).waitFor({timeout:300000});
- allowDownloads=false;
- await lab.getByRole("link",{name:"Elephant Gateway",exact:true}).click();
+ const panel=page.locator("[data-inline-install]");
+ await panel.getByText("Ready for explicit installation.",{exact:false}).waitFor({timeout:120000});
+ assert.equal(page.url(),before);assert.equal(await prompt.inputValue(),savedPrompt);
+ assert(await panel.locator("[data-install]").isDisabled());
+ await panel.locator("input[type=checkbox]").check();await panel.locator("[data-install]").click();
+ await panel.getByText("Verified model stored.",{exact:false}).waitFor({timeout:300000});
+ assert.equal(page.url(),before);assert.equal(await prompt.inputValue(),savedPrompt);
+ await page.locator("#done-models").click();allowDownloads=false;
  await run.waitFor({timeout:30000});
- // Verify the actual workspace-to-lab-to-workspace navigation, not a synthetic parallel-tab handoff.
+ // Verify the same workspace document and cache after real consented installation.
  const cacheProbe=await page.evaluate(async()=>{const c=await caches.open("eg-local-model-v1-smollm2");return (await c.keys()).length;});
  evidence.workspaceCachedArtifactCount=cacheProbe;assert.equal(cacheProbe,6,"Installed artifacts not visible in returned workspace");
  await page.waitForFunction(()=>navigator.serviceWorker.controller?.scriptURL===new URL("/workspace-offline-sw.js",location.origin).href,null,{timeout:30000});
@@ -185,10 +192,10 @@ try{
  assert(!serverTraffic.some(r=>r.method!=="GET"||r.path.startsWith("/api/")),"Offline origin received an API request or write");
  assert(!offlineRequests.some(r=>r.method!=="GET"||r.origin!==origin&&r.origin!=="null"||r.path.startsWith("/api/")),"Unexpected offline external request or write");
  console.log("OFFLINE_ACCEPTANCE "+JSON.stringify(evidence.offline));
- const removal=page;await page.getByRole("link",{name:"Install or manage private on-device AI",exact:true}).click();
- await removal.getByText("Model stored on this device.",{exact:true}).waitFor({timeout:30000});
- await removal.locator("#remove").click();await removal.getByText("Model removed.",{exact:true}).waitFor();
- await removal.getByRole("link",{name:"Elephant Gateway",exact:true}).click();await run.waitFor({timeout:30000});
+ await page.getByRole("link",{name:"Install or manage private on-device AI",exact:true}).click();
+ await panel.getByText("Verified model already stored.",{exact:false}).waitFor({timeout:30000});
+ await panel.locator("[data-remove]").click();await panel.getByText("Model removed from this browser.",{exact:true}).waitFor();
+ await page.locator("#done-models").click();await run.waitFor({timeout:30000});
  await prompt.fill("Name one animal.");await run.click();await result.getByText("Install the private model first.",{exact:true}).waitFor({timeout:30000});
  assert(evidence.offline.warm?.passed&&evidence.offline.cold?.passed,"Offline workspace acceptance failed: "+JSON.stringify(evidence.offline));
  evidence.passed=true;evidence.browserVersion=await page.evaluate(()=>navigator.userAgent);

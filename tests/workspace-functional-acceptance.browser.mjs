@@ -4,6 +4,7 @@ import { readFile, stat, mkdir, writeFile } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
 import assert from 'node:assert/strict';
 
+const deployment=JSON.parse(await readFile("vercel.json","utf8"));
 const root=resolve('vercel-public');
 const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.wasm':'application/wasm','.svg':'image/svg+xml','.png':'image/png'};
 const requests=[];
@@ -16,7 +17,9 @@ const server=createServer(async(req,res)=>{
   if(file!==root&&!file.startsWith(root+sep)){res.writeHead(403).end();return;}
   if((await stat(file)).isDirectory())file=resolve(file,'index.html');
   res.setHeader('Content-Type',types[extname(file)]||'application/octet-stream');
-  if(file.endsWith('/local-lab/worker.mjs'))res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'self' blob:");
+  // Use the actual deployment policy, not a relaxed CI substitute.
+  const headerRule=deployment.headers.find(h=>h.source===u.pathname);
+  for(const h of headerRule?.headers??[])res.setHeader(h.key,h.value);
   res.end(await readFile(file));
  } catch {res.writeHead(404).end();}
 });
