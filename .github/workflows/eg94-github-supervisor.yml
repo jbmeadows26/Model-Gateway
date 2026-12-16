@@ -12,7 +12,7 @@ on:
     branches: ['engineering/extended-vision-audio-accuracy','engineering/independent-document-review','engineering/device-adaptive-resources','engineering/advanced-pdf-processing','engineering/unified-multimodal-workspace','engineering/native-voice-video-frames','engineering/shared-qualification-artifact-integrity','engineering/control-plane','qa/functional-acceptance','qa/workspace-device-lifecycle','release/production-preflight','feat/testing-visual-gate-local-access']
 permissions: {}
 concurrency:
-  group: ${{ github.ref == 'refs/heads/qualification/executor-qa-v2' && 'eg94-independent-review' || github.ref == 'refs/heads/qualification/executor-broker-v2' && 'eg94-frozen-executor' || github.ref == 'refs/heads/engineering/control-plane' && (github.event_name == 'push' && 'eg94-native-bootstrap' || 'eg94-mobile-qualification') || 'eg94-github-supervisor' }}
+  group: ${{ github.ref == 'refs/heads/qualification/executor-qa-v3' && 'eg94-independent-review' || github.ref == 'refs/heads/qualification/executor-broker-v2' && 'eg94-frozen-executor' || github.ref == 'refs/heads/engineering/control-plane' && (github.event_name == 'push' && 'eg94-native-bootstrap' || 'eg94-mobile-qualification') || 'eg94-github-supervisor' }}
   cancel-in-progress: false
 jobs:
   policy:
@@ -491,7 +491,7 @@ jobs:
         run: python3 -I .engineering/control-plane/executor_independent_qa.py preflight
 
   executor-independent-qa:
-    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qualification/executor-qa-v2' && github.run_attempt == 1 && github.actor == 'jbmeadows26' && github.triggering_actor == 'jbmeadows26'
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qualification/executor-qa-v3' && github.run_attempt == 1 && github.actor == 'jbmeadows26' && github.triggering_actor == 'jbmeadows26'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
