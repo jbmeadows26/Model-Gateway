@@ -79,7 +79,22 @@ def main(mode):
     denied(lambda:require(run_id=49611355941),"genuine unrelated historical run")
     denied(lambda:require(data=dict(body,child=123)),"forged dispatch/child receipt")
     denied(lambda:require(expected_actor=c.BOT if actor!=c.BOT else c.OWNER),"shared bot or owner impersonation")
-    denied(lambda:c.verify_review_records(api,{"mode":"app-identity-only"}),"owner-authored QA cannot enroll reviewer")
+    denied(lambda:c.authorization(c.canonical({"version":1,"mode":"app-identity-only",
+                    "head":head,"qa_comment":7757316735}),head,0),
+           "owner-authored QA cannot enroll reviewer")
+    # The old PASS is genuine, but it is not a verdict for this candidate.
+    # Require the precise foreign-run denial, not an unrelated schema error.
+    stale={"mode":"app-identity-only","head":head,"ci_run":49615533772,
+           "qa_run":49704133432,"qa_job":153108461257,
+           "qa_digest":"8eee5e1fe2324ec010f57c3588a868ec713a25f884bc06dd7f396736b9113c26",
+           "owner_comment":7757316735,"owner_sha256":"0"*64}
+    try:
+        c.verify_review_records(api,stale)
+    except c.Denied as exc:
+        c.need(str(exc)=="foreign or replayed workflow run","stale QA rejected for unexpected reason")
+        print("LIVE DENY: prior independent PASS cannot authorize successor")
+    else:
+        raise c.Denied("prior independent PASS accepted for successor")
     # This deliberately does not claim protected sentinel, separate independent
     # reviewer acceptance, or actual App credential custody.
     print("SYNTHETIC PROVENANCE CONTROLS COMPLETE; REAL APP AUTHORIZATION BLOCKED")

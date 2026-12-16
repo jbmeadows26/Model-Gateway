@@ -98,7 +98,9 @@ def observe(api,selection):
     else:
         raise c.Denied("unrelated claim unexpectedly authorized")
     sources={p:source_data(api,head,p) for p in PATHS}
+    stale_denied=log_has(consumer,"LIVE DENY: prior independent PASS cannot authorize successor")
     return sources,{"ci_run":ci,"provenance_run":rid,
+        "stale_qa_denied":stale_denied,
         "sources":{p:{k:v[k] for k in ("blob","sha256")} for p,v in sources.items()},
         "jobs":{k:{"job":v["job"],"log_sha256":c.digest(v["log"])} for k,v in checks.items()},
         "claim":sha,"denied_claim":forged_sha,"allow":list(ALLOWS),"deny":list(DENIALS),
@@ -149,6 +151,103 @@ def independent_policy(sources,evidence,reviewer_head):
         return False
 
 
+# Reviewer-first enrollment. The independent reviewer is frozen BEFORE the
+# executable broker is created. Its runtime commit identity is a server-verified
+# input to the exact permitted source delta, not an owner-supplied verdict.
+# The successor must be the sole child of this reviewer and differ in exactly
+# two files, with three exact substitutions. The real key remains absent here.
+def replace_once(source,old,new):
+    c.need(source.count(old)==1,"unexpected enrollment template")
+    return source.replace(old,new,1)
+
+def expected_enrollment(custody,workflow,reviewer_head):
+    c.need(c.sha40(reviewer_head),"invalid frozen reviewer identity")
+    return {
+        CUSTODY:replace_once(custody,"INDEPENDENT_REVIEWER_HEAD = None",
+                             'INDEPENDENT_REVIEWER_HEAD = "'+reviewer_head+'"'),
+        c.WORKFLOW:replace_once(replace_once(workflow,
+            "    if: ${{ false }} # real key prohibited until independent reviewer enrollment and acceptance",
+            "    if: needs.executor-native-preflight.outputs.mode == 'app-identity-only'"),
+            '          APP_PRIVATE_KEY: "" # deliberately no real credential reference',
+            "          APP_PRIVATE_KEY: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}")
+    }
+
+def tree_entries(api,head):
+    commit=api.get("/git/commits/"+head)
+    c.need(commit.get("sha")==head and c.sha40(commit["tree"]["sha"]),"wrong commit tree")
+    tree=api.get("/git/trees/"+commit["tree"]["sha"]+"?recursive=1")
+    c.need(tree.get("sha")==commit["tree"]["sha"] and tree.get("truncated") is False,
+           "incomplete exact candidate tree")
+    result={}
+    for entry in tree["tree"]:
+        path=entry["path"];typ=entry["type"];mode=entry["mode"]
+        c.need(type(path) is str and path and path not in result and typ in {"blob","tree","commit"}
+               and c.sha40(entry["sha"]),"invalid tree entry")
+        # Preserve directory topology, but directory hashes necessarily change
+        # when an allowed descendant changes.
+        result[path]=(typ,mode,None if typ=="tree" else entry["sha"])
+    return commit,result
+
+def exact_enrollment_tree(reviewed,successor):
+    c.need(set(reviewed)==set(successor),"unexpected candidate path")
+    changed={p for p in reviewed if reviewed[p]!=successor[p]}
+    c.need(changed=={CUSTODY,c.WORKFLOW},"unexpected enrollment file delta")
+    for path in changed:
+        c.need(reviewed[path][:2]==successor[path][:2]==("blob","100644"),
+               "enrollment file type/mode changed")
+
+def verify_enrollment_delta(api,candidate,reviewer_head):
+    c.need(candidate!=reviewer_head,"reviewer cannot authorize itself")
+    c.frozen(api,reviewer_head,c.INDEPENDENT_REVIEWER_BRANCH)
+    c.frozen(api,candidate)
+    _,reviewed=tree_entries(api,reviewer_head)
+    commit,successor=tree_entries(api,candidate)
+    c.need([p["sha"] for p in commit["parents"]]==[reviewer_head],
+           "successor is not the sole child of frozen reviewer")
+    exact_enrollment_tree(reviewed,successor)
+    expected=expected_enrollment(source_data(api,reviewer_head,CUSTODY)["source"],
+                                 source_data(api,reviewer_head,c.WORKFLOW)["source"],reviewer_head)
+    proof={}
+    for path,value in expected.items():
+        observed=source_data(api,candidate,path)
+        c.need(observed["source"]==value and observed["blob"]==successor[path][2],
+               "unexpected enrollment source bytes")
+        proof[path]={"blob":observed["blob"],"sha256":observed["sha256"]}
+    return proof
+
+def select_successor(api,reviewer_head):
+    # No JSON entry on mobile and no variable can choose a reviewer or a verdict.
+    ref=api.get("/git/ref/heads/"+c.BRANCH)
+    c.need(ref.get("object",{}).get("type")=="commit","successor branch not a commit")
+    candidate=ref["object"]["sha"]
+    c.need(c.sha40(candidate),"invalid successor candidate")
+    delta=verify_enrollment_delta(api,candidate,reviewer_head)
+    ci=c.security_evidence(api,candidate)
+    query=c.urllib.parse.urlencode({"head_sha":candidate,"event":"push","status":"success","per_page":10})
+    runs=api.get("/actions/workflows/eg94-github-supervisor.yml/runs?"+query)
+    valid=[r for r in runs["workflow_runs"] if r.get("run_attempt")==1
+           and r.get("head_sha")==candidate and r.get("head_branch")==DEV]
+    c.need(len(valid)==1 and c.pos(valid[0]["id"]),"exact fresh provenance run unavailable")
+    return {"candidate":candidate,"ci_run":ci,"provenance_run":valid[0]["id"]},delta
+
+def enrollment_evidence_policy(sources,evidence,delta):
+    # observe() authenticates every fresh job, claim, and denial; delta() has
+    # checked the entire candidate tree against frozen independently reviewed
+    # source. Do not allow previous CI, old verdicts, or a synthetic sentinel.
+    try:
+        return (set(delta)=={CUSTODY,c.WORKFLOW}
+                and all(evidence["sources"][path]==value for path,value in delta.items())
+                and set(sources)==set(PATHS)
+                and evidence["ci_run"]!=49615533772
+                and evidence["provenance_run"]!=49615519528
+                and evidence["allow"]==list(ALLOWS) and evidence["deny"]==list(DENIALS)
+                and evidence["stale_qa_denied"] is True
+                and evidence["persistent_replay_denied"] is True
+                and evidence["mutation_denied"] is True
+                and evidence["protected_sentinel"] is True)
+    except (KeyError,TypeError,ValueError):
+        return False
+
 def main(mode):
     env=os.environ
     head=env["GITHUB_SHA"];rid=int(env["GITHUB_RUN_ID"])
@@ -165,9 +264,12 @@ def main(mode):
     c.need(not any(env.pop(k,"") for k in ("OUTSIDE_APP","OUTSIDE_READER","OUTSIDE_WRITER","OUTSIDE_SENTINEL")),
            "protected credential visible to read-only reviewer")
     api=ReadOnly(env.pop("NATIVE_TOKEN",""))
-    selection=REHEARSAL if pre else request(env.pop("REVIEW_SELECTION",""))
-    if not pre:
+    delta={}
+    if pre:
+        selection=REHEARSAL
+    else:
         c.frozen(api,head,c.INDEPENDENT_REVIEWER_BRANCH)
+        selection,delta=select_successor(api,head)
     sources,evidence=observe(api,selection)
     # Real protected sentinel custody is a separate mandatory positive control.
     sentinel=False
@@ -179,7 +281,8 @@ def main(mode):
         except c.Denied:
             sentinel=False
     evidence["protected_sentinel"]=sentinel
-    verdict="PASS" if not pre and sentinel and independent_policy(sources,evidence,head) is True else "BLOCKED"
+    evidence["exact_enrollment_delta"]=delta
+    verdict="PASS" if not pre and sentinel and enrollment_evidence_policy(sources,evidence,delta) is True else "BLOCKED"
     body={"candidate":selection["candidate"],"ci_run":selection["ci_run"],
           "source":c.source_blobs(api,head,(c.WORKFLOW,REVIEWER,CUSTODY)),
           "decision":verdict,"scope":"app-identity-only","evidence_digest":c.digest(c.canonical(evidence))}

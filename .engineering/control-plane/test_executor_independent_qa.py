@@ -40,4 +40,62 @@ class Tests(unittest.TestCase):
             altered[key]=value
             self.assertFalse(q.independent_policy(sources,altered,"a"*40))
 
+    def test_reviewer_first_enrollment_has_no_hash_cycle(self):
+        import pathlib
+        from unittest.mock import patch
+        root=pathlib.Path(__file__).resolve().parents[2]
+        custody=(root/q.CUSTODY).read_text()
+        workflow=(root/c.WORKFLOW).read_text()
+        head="a"*40
+        # The reviewer template has no self hash. Only the broker receives it
+        # after the independent revision is frozen. Also exercise the future
+        # broker tree where the expected template is no longer present.
+        with patch.object(c,"INDEPENDENT_REVIEWER_HEAD",None):
+            if 'INDEPENDENT_REVIEWER_HEAD = None' not in custody:
+                custody=q.replace_once(custody,'INDEPENDENT_REVIEWER_HEAD = "'+str(custody.split('INDEPENDENT_REVIEWER_HEAD = "')[1].split('"')[0])+'"',
+                                       'INDEPENDENT_REVIEWER_HEAD = None')
+            if '    if: ${{ false }} # real key prohibited until independent reviewer enrollment and acceptance' not in workflow:
+                workflow=q.replace_once(workflow,"    if: needs.executor-native-preflight.outputs.mode == 'app-identity-only'",
+                                        "    if: ${{ false }} # real key prohibited until independent reviewer enrollment and acceptance")
+                workflow=q.replace_once(workflow,"          APP_PRIVATE_KEY: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}",
+                                        '          APP_PRIVATE_KEY: "" # deliberately no real credential reference')
+            delta=q.expected_enrollment(custody,workflow,head)
+            self.assertIn('INDEPENDENT_REVIEWER_HEAD = "'+head+'"',delta[q.CUSTODY])
+            self.assertIn("    if: needs.executor-native-preflight.outputs.mode == 'app-identity-only'",delta[c.WORKFLOW])
+            self.assertIn("APP_PRIVATE_KEY: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}",delta[c.WORKFLOW])
+            self.assertNotEqual(delta,q.expected_enrollment(custody,workflow,"b"*40))
+            with self.assertRaises(c.Denied):
+                q.expected_enrollment(custody,workflow,"mutable-ref")
+            with self.assertRaises(c.Denied):
+                q.expected_enrollment(custody.replace("INDEPENDENT_REVIEWER_HEAD = None","INDEPENDENT_REVIEWER_HEAD = 'unreviewed'"),workflow,head)
+
+    def test_entire_enrollment_tree_rejects_extra_changes(self):
+        blob=lambda sha:("blob","100644",sha*40)
+        old={q.CUSTODY:blob("a"),c.WORKFLOW:blob("b"),"other":blob("c"),
+             "dir":("tree","040000",None)}
+        new=dict(old,**{q.CUSTODY:blob("d"),c.WORKFLOW:blob("e")})
+        q.exact_enrollment_tree(old,new)
+        for altered in (dict(new,other=blob("f")),dict(new,extra=blob("f")),
+                        dict(new,**{q.CUSTODY:("blob","100755","d"*40)}),
+                        {k:v for k,v in new.items() if k!="dir"}):
+            with self.assertRaises(c.Denied):
+                q.exact_enrollment_tree(old,altered)
+        with self.assertRaises(c.Denied):
+            q.exact_enrollment_tree(old,old)
+
+    def test_enrollment_requires_fresh_evidence_and_actual_sentinel(self):
+        sources={p:{} for p in q.PATHS}
+        delta={q.CUSTODY:{"blob":"a"*40,"sha256":"b"*64},
+               c.WORKFLOW:{"blob":"c"*40,"sha256":"d"*64}}
+        e={"sources":delta,"ci_run":1,"provenance_run":2,
+           "allow":list(q.ALLOWS),"deny":list(q.DENIALS),
+           "stale_qa_denied":True,"persistent_replay_denied":True,
+           "mutation_denied":True,"protected_sentinel":True}
+        self.assertTrue(q.enrollment_evidence_policy(sources,e,delta))
+        for k,v in (("ci_run",49615533772),("provenance_run",49615519528),
+                    ("stale_qa_denied",False),("protected_sentinel",False),
+                    ("mutation_denied",False),("persistent_replay_denied",False),
+                    ("deny",[]),("sources",{})):
+            self.assertFalse(q.enrollment_evidence_policy(sources,dict(e,**{k:v}),delta),k)
+
 if __name__=="__main__":unittest.main()

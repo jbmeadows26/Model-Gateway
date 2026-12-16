@@ -12,7 +12,7 @@ on:
     branches: ['engineering/extended-vision-audio-accuracy','engineering/independent-document-review','engineering/device-adaptive-resources','engineering/advanced-pdf-processing','engineering/unified-multimodal-workspace','engineering/native-voice-video-frames','engineering/shared-qualification-artifact-integrity','engineering/control-plane','qa/functional-acceptance','qa/workspace-device-lifecycle','release/production-preflight','feat/testing-visual-gate-local-access']
 permissions: {}
 concurrency:
-  group: ${{ github.ref == 'refs/heads/qualification/executor-qa-v3' && 'eg94-independent-review' || github.ref == 'refs/heads/qualification/executor-broker-v2' && 'eg94-frozen-executor' || github.ref == 'refs/heads/engineering/control-plane' && (github.event_name == 'push' && 'eg94-native-bootstrap' || 'eg94-mobile-qualification') || 'eg94-github-supervisor' }}
+  group: ${{ github.ref == 'refs/heads/qualification/executor-qa-v4' && 'eg94-independent-review' || github.ref == 'refs/heads/qualification/executor-broker-v3' && 'eg94-frozen-executor' || github.ref == 'refs/heads/engineering/control-plane' && (github.event_name == 'push' && 'eg94-native-bootstrap' || 'eg94-mobile-qualification') || 'eg94-github-supervisor' }}
   cancel-in-progress: false
 jobs:
   policy:
@@ -252,7 +252,7 @@ jobs:
   # Frozen ref only. Never point this environment at a mutable development
   # branch. The sentinel path cannot access the actual App key.
   executor-authorize:
-    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qualification/executor-broker-v2' && github.run_attempt == 1 && github.actor == 'jbmeadows26' && github.triggering_actor == 'jbmeadows26'
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qualification/executor-broker-v3' && github.run_attempt == 1 && github.actor == 'jbmeadows26' && github.triggering_actor == 'jbmeadows26'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -273,7 +273,7 @@ jobs:
         run: python3 -I .engineering/control-plane/executor_custody.py authorize
 
   executor-native-preflight:
-    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qualification/executor-broker-v2' && github.run_attempt == 1 && github.actor == 'github-actions[bot]' && github.triggering_actor == 'github-actions[bot]'
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qualification/executor-broker-v3' && github.run_attempt == 1 && github.actor == 'github-actions[bot]' && github.triggering_actor == 'github-actions[bot]'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -385,7 +385,7 @@ jobs:
         run: python3 -I .engineering/control-plane/executor_custody.py seal-app
 
   executor-app-recipient:
-    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qualification/executor-broker-v2' && github.run_attempt == 1 && github.actor == 'elephant-gateway-executor[bot]' && github.triggering_actor == 'elephant-gateway-executor[bot]'
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qualification/executor-broker-v3' && github.run_attempt == 1 && github.actor == 'elephant-gateway-executor[bot]' && github.triggering_actor == 'elephant-gateway-executor[bot]'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -483,7 +483,6 @@ jobs:
       - name: Verify read-only reviewer evidence transport without acceptance
         env:
           NATIVE_TOKEN: ${{ github.token }}
-          REVIEW_SELECTION: ${{ vars.EG94_EXECUTOR_QA_CANDIDATE }}
           OUTSIDE_APP: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}
           OUTSIDE_READER: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
           OUTSIDE_WRITER: ${{ secrets.GITLAB_QUALIFICATION_WRITE_TOKEN }}
@@ -491,7 +490,7 @@ jobs:
         run: python3 -I .engineering/control-plane/executor_independent_qa.py preflight
 
   executor-independent-qa:
-    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qualification/executor-qa-v3' && github.run_attempt == 1 && github.actor == 'jbmeadows26' && github.triggering_actor == 'jbmeadows26'
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/qualification/executor-qa-v4' && github.run_attempt == 1 && github.actor == 'jbmeadows26' && github.triggering_actor == 'jbmeadows26'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -506,7 +505,6 @@ jobs:
       - name: Derive independent candidate security disposition
         env:
           NATIVE_TOKEN: ${{ github.token }}
-          REVIEW_SELECTION: ${{ vars.EG94_EXECUTOR_QA_CANDIDATE }}
           OUTSIDE_APP: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}
           OUTSIDE_READER: ${{ secrets.GITLAB_QUALIFICATION_READ_TOKEN }}
           OUTSIDE_WRITER: ${{ secrets.GITLAB_QUALIFICATION_WRITE_TOKEN }}
