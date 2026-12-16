@@ -340,7 +340,7 @@ jobs:
 
   executor-app-key:
     needs: executor-native-preflight
-    if: ${{ false }} # real key prohibited until independent reviewer enrollment and acceptance
+    if: needs.executor-native-preflight.outputs.mode == 'app-identity-only'
     environment: eg94-executor-custody
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -359,7 +359,7 @@ jobs:
         env:
           NATIVE_TOKEN: ${{ github.token }}
           AUTHORIZATION: ${{ vars.EG94_EXECUTOR_AUTHORIZATION }}
-          APP_PRIVATE_KEY: "" # deliberately no real credential reference
+          APP_PRIVATE_KEY: ${{ secrets.EG94_EXECUTOR_APP_PRIVATE_KEY }}
         run: python3 -I .engineering/control-plane/executor_custody.py app-key
 
   executor-app-receipt:
