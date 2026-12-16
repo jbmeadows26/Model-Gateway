@@ -68,3 +68,10 @@ test("chunk storage retains full digest verification, rejects incomplete or alte
  entries.clear();await storeArtifact(cache,url,new Uint8Array([1,2,3]).buffer,undefined,false);
  assert.equal(entries.size,1);assert.deepEqual([...new Uint8Array(await (await storedArtifact(cache,url,3)).arrayBuffer())],[1,2,3]);
 });
+
+test("coding-only storage reads use the selected cached runtime, not the general shell",()=>{
+ const ui=readFileSync("site/fact-check/private-portfolio-ui.mjs","utf8"),build=readFileSync("scripts/build-vercel-public.mjs","utf8");
+ assert.equal(ui.split('import(new URL("security-integrity.mjs",scope).href)').length,3);
+ assert(build.includes('import(spec.scope+"security-integrity.mjs")'));
+ assert(!ui.includes('import("/local-lab/security-integrity.js")')&&!build.includes('import("/local-lab/security-integrity.js")'));
+});
