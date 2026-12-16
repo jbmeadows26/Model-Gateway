@@ -29,7 +29,7 @@ BRANCH = "qualification/executor-broker-v2"
 # Independent #002 must supply an approved, frozen reviewer revision. No owner variable
 # or comment can choose the reviewer. Until enrolled, real App mode is blocked.
 INDEPENDENT_REVIEWER_HEAD = None
-INDEPENDENT_REVIEWER_BRANCH = "qualification/executor-qa-v2"
+INDEPENDENT_REVIEWER_BRANCH = "qualification/executor-qa-v3"
 INDEPENDENT_REVIEWER_PATH = ".engineering/control-plane/executor_independent_qa.py"
 REF = "refs/heads/" + BRANCH
 WORKFLOW = ".github/workflows/eg94-github-supervisor.yml"
