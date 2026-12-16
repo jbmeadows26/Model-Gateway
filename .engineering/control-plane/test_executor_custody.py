@@ -160,8 +160,9 @@ class Tests(unittest.TestCase):
         old=dict(a,qa_comment=51,qa_sha256="b"*64)
         with self.assertRaises(c.Denied):
             c.authorization(json.dumps(old),HEAD,NOW)
-        with self.assertRaises(c.Denied):
-            c.verify_review_records(None,a)
+        with patch.object(c,"INDEPENDENT_REVIEWER_HEAD",None):
+            with self.assertRaises(c.Denied):
+                c.verify_review_records(None,a)
     def test_exact_receipt_authenticity(self):
         body={"record":{"run":123},"sha":"b"*40}
         item=c.receipt_payload("claim",HEAD,123,234,body)
