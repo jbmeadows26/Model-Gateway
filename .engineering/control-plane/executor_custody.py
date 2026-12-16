@@ -28,7 +28,7 @@ APP_BOT = APP + "[bot]"
 BRANCH = "qualification/executor-broker-v2"
 # Independent #002 must supply an approved, frozen reviewer revision. No owner variable
 # or comment can choose the reviewer. Until enrolled, real App mode is blocked.
-INDEPENDENT_REVIEWER_HEAD = None
+INDEPENDENT_REVIEWER_HEAD = "9d83ee1b293fb4c9f6b944eebe6db112dcc7c5ec"
 INDEPENDENT_REVIEWER_BRANCH = "qualification/executor-qa-v3"
 INDEPENDENT_REVIEWER_PATH = ".engineering/control-plane/executor_independent_qa.py"
 REF = "refs/heads/" + BRANCH
@@ -292,9 +292,8 @@ def authorization(raw, head, now):
 def verify_review_records(api, a):
     if a["mode"] == "sentinel":
         return
-    # Deliberate hard stop: this candidate provides provenance infrastructure,
-    # not an independently approved credential-security reviewer. The existing
-    # historical reviewer is not qualified for this new security decision.
+    # Enroll only the authenticated frozen reviewer. Its historical PASS is
+    # not transferable: the receipt must still name this exact broker head.
     need(sha40(INDEPENDENT_REVIEWER_HEAD), "independent #002 reviewer not enrolled")
     qa_head = INDEPENDENT_REVIEWER_HEAD
     frozen(api, qa_head, INDEPENDENT_REVIEWER_BRANCH)
