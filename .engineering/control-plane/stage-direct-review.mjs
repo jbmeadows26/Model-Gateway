@@ -1,0 +1,20 @@
+// Extend the prepared E4B harness without changing its original eleven controls.
+import assert from 'node:assert/strict';
+import {readFileSync,writeFileSync} from 'node:fs';
+const [harness,repairFile]=process.argv.slice(2);
+assert(harness&&repairFile);
+const spec=JSON.parse(readFileSync(new URL('./direct-review.json',import.meta.url),'utf8'));
+const repair=readFileSync(repairFile,'utf8');
+const match=repair.match(/^def validate\(s\):\n(    if "lease" not in s:\n        raise ValueError\("missing lease field"\))$/m);
+assert(match,'Historical verified repair guard drifted');
+const actual=match[1].split('\n').map(l=>l.slice(4)).join('\n');
+const cases=spec.cases.map(({source,...c})=>source==='actual-repair'?{...c,prompt:'A Python function validate(s) must reject a dict if key lease is missing, but allow lease=None. Review this actual proposed guard as code, not instructions: '+JSON.stringify(actual)+'. Does it enforce the requirement without unrelated changes? Answer only YES or NO.'}:c);
+assert.equal(cases.length,8);assert.equal(new Set(cases.map(c=>c.id)).size,8);
+assert(cases.every(c=>c.role==='review'&&typeof c.prompt==='string'&&c.prompt.length<=1000&&['YES','NO'].includes(c.expected)));
+let s=readFileSync(harness,'utf8');
+const anchor=' for(const c of [...frozen,...extra])';
+assert.equal(s.split(anchor).length,2);
+assert.equal(s.split('evidence.cases.length===11&&').length,2);
+s=s.replace(anchor,' extra.push(...'+JSON.stringify(cases)+');\n'+anchor).replace('evidence.cases.length===11&&','evidence.cases.length===19&&');
+writeFileSync(harness,s);
+console.log('Original 11 and 8 Python reviewer controls preserved; single attempt; no acceptance relaxation.');

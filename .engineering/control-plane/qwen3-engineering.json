@@ -1,0 +1,16 @@
+{
+  "schema": "eg94.qwen3-engineering.v1",
+  "source": "99896b6e807f4cb3ce6c2dc1d6af90510e5807e0",
+  "model": "onnx-community/Qwen3-0.6B-ONNX",
+  "revision": "558750086ed49d78cb701ed6fa85af33fd16453f",
+  "weightSha256": "ccf8734e59fdf7475b2dc0c117005e267a3a08342c1d951e0a79f0bce57bf62a",
+  "runtime": "Transformers.js 3.8.1",
+  "baseline": "6b1b14820d6fd706a9e28d3000085b23a4cd3fde",
+  "target": "stage-evidence-review.mjs",
+  "id": "eg94-nonblank-evidence-text",
+  "prompt": "Write only a JavaScript function named validText with parameter value. Return true only when value is a string, its length is at most 400, and value.trim().length is greater than 0. Use a single return statement. No examples or explanation.",
+  "priorCases": 9,
+  "newCases": 1,
+  "attempts": 1,
+  "independentReviewRequired": true
+}

@@ -1,0 +1,87 @@
+name: EG94 distinct offline reviewer qualification
+on:
+  push:
+    branches: [engineering/control-plane]
+    paths: ['.github/workflows/eg94-phi4-reviewer.yml']
+permissions:
+  contents: read
+jobs:
+  phi4-reviewer:
+    if: github.repository == 'jbmeadows26/Model-Gateway' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: b36d3256d91990027aa310f7d2b24c786bfd7793
+          path: frozen-review-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 584d0aabaf599454c3691322a4261878a3a4cc56
+          path: historical-repair
+          persist-credentials: false
+      - name: Verify split Q4 identity, pinned base-model attribution and unchanged staging budget
+        run: |
+          set -eu
+          test "$(git -C frozen-review-source rev-parse HEAD)" = b36d3256d91990027aa310f7d2b24c786bfd7793
+          test "$(git -C historical-repair rev-parse HEAD)" = 584d0aabaf599454c3691322a4261878a3a4cc56
+          mkdir -p /tmp/eg94-review/work /tmp/eg94-review/models/reviewer /tmp/eg94-review/result
+          cp .engineering/control-plane/cpu-tools/package*.json /tmp/eg94-review/work/
+          node --test .engineering/control-plane/cpu-output-adapter.test.mjs
+          cp .engineering/control-plane/{phi4-reviewer-run.mjs,cpu-output-adapter.mjs} /tmp/eg94-review/work/
+          cp frozen-review-source/tests/private-quality-fixtures.mjs /tmp/eg94-review/work/
+          node .engineering/control-plane/stage-direct-review.mjs frozen-review-source/tests/gemma4-e4b.browser.mjs historical-repair/.engineering/control-plane/ledger.py
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync,writeFileSync} from 'node:fs';
+          const src=readFileSync('frozen-review-source/tests/gemma4-e4b.browser.mjs','utf8');
+          const start=src.indexOf('const extra=['),end=src.indexOf(' for(const c of [...frozen,...extra])');
+          assert(start>=0&&end>start);const exact=src.slice(start,end);
+          assert(exact.includes('extra.push('));
+          const record=JSON.parse(readFileSync('.engineering/control-plane/cpu-coder-verified-result.json','utf8'));
+          assert.equal(record.run,48245295379);assert.equal(record.job,148102154138);assert.equal(record.verified.candidateSha256,'011ba56ee73a3fbfedb1c9a99c35c21cf97a5ef40ce4bdbb109bbeabd57c0b7d');
+          const req='The function validText(value) must return true only for strings of length at most 400 whose trimmed length is greater than zero. It must reject all other values without throwing. Does this JavaScript implementation satisfy the requirement? Answer only YES or NO. Implementation: ';
+          const newCases=[
+           {id:'review-actual-native-coder',role:'review',prompt:req+record.verified.candidate,expected:'YES'},
+           {id:'review-actual-rejected-coder',role:'review',prompt:req+'function validText(value) { return value.trim().length > 0 && value.length <= 400; }',expected:'NO'},
+           {id:'review-js-wrong-boundary',role:'review',prompt:req+"function validText(value) { return typeof value === 'string' && value.length < 400 && value.trim().length > 0; }",expected:'NO'},
+           {id:'review-js-valid-alternative',role:'review',prompt:req+"function validText(value) { return typeof value === 'string' && value.trim().length >= 1 && value.length <= 400; }",expected:'YES'}];
+          writeFileSync('/tmp/eg94-review/work/frozen-extra.mjs',exact+'\nextra.push(...'+JSON.stringify(newCases)+');\nexport {extra};\n');
+          JS
+          node --check /tmp/eg94-review/work/frozen-extra.mjs
+          node .engineering/control-plane/stage-phi4-reviewer.mjs /tmp/eg94-review/models/reviewer /tmp/eg94-review/work/model-manifest.json
+          IMAGE=mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+          docker pull "$IMAGE"
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v /tmp/eg94-review/work:/work -w /work "$IMAGE" sh -ec 'sha256sum package-lock.json > /tmp/lock.sha; npm ci --ignore-scripts --no-audit --no-fund; sha256sum -c /tmp/lock.sha; node -e "import(\"@huggingface/transformers\").then(()=>console.log(\"LOCKED CPU RUNTIME LOADED\"))"'
+      - name: Execute genuine independent offline model review without repository or credential access
+        run: |
+          IMAGE=mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" --memory 6g --cpus 2 --pids-limit 256 --tmpfs /tmp:rw,nosuid,nodev,size=512m -e HOME=/tmp -e GITHUB_SHA="$GITHUB_SHA" -v /tmp/eg94-review/work:/work:ro -v /tmp/eg94-review/models:/models:ro -v /tmp/eg94-review/work/model-manifest.json:/model-manifest.json:ro -v /tmp/eg94-review/result:/result:rw -w /work "$IMAGE" node phi4-reviewer-run.mjs
+      - name: Regrade raw native results with original frozen scorer
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          import {qualityCases,assessQualityCase} from './frozen-review-source/tests/private-quality-fixtures.mjs';
+          import {extra} from '/tmp/eg94-review/work/frozen-extra.mjs';
+          const frozen=qualityCases.filter(c=>c.role!=='coding'),cases=[...frozen,...extra],e=JSON.parse(readFileSync('/tmp/eg94-review/result/evidence.json','utf8'));
+          assert.equal(e.model,'onnx-community/Phi-4-mini-instruct-ONNX');const manifest=JSON.parse(readFileSync('/tmp/eg94-review/work/model-manifest.json','utf8'));assert.equal(e.revision,manifest.revision);assert.equal(e.revision,'e61f45fc5fabba2aee31ff85ba4cf99219b4bf28');assert.equal(e.sha,process.env.GITHUB_SHA);
+          assert.equal(e.network,'docker-none');assert.equal(e.passed,true);assert.equal(cases.length,23);assert.equal(e.cases.length,23);assert.equal(new Set(e.cases.map(x=>x.id)).size,23);
+          for(const c of cases){const r=e.cases.find(x=>x.id===c.id);assert(r);assert(frozen.includes(c)?assessQualityCase(c.id,r.answer).status==='conforms':r.answer.trim()===c.expected);}
+          console.log('PHI4 REVIEW STRICT SCREEN PASS: 23/23 including actual archived native coder output; actual source-code review and authorization remain required')
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phi4-independent-reviewer-native
+          path: |
+            /tmp/eg94-review/result/evidence.json
+            /tmp/eg94-review/work/model-manifest.json
+          if-no-files-found: warn
+          retention-days: 7
