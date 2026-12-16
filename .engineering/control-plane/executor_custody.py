@@ -27,8 +27,8 @@ APP_ID = 6227699
 APP_BOT = APP + "[bot]"
 DEVELOPMENT_BRANCH = "engineering/recovery-custody-v4"
 BRANCH = "qualification/executor-broker-v4"
-# Independent #002 must supply an approved, frozen reviewer revision. No owner variable
-# or comment can choose the reviewer. Until enrolled, real App mode is blocked.
+# Owner bootstrap installs the exact immutable automated policy; it grants no
+# verdict or credential authority. Only the sole-child broker pins that reviewer.
 INDEPENDENT_REVIEWER_HEAD = None
 INDEPENDENT_REVIEWER_BRANCH = "qualification/executor-qa-v5"
 INDEPENDENT_REVIEWER_PATH = ".engineering/control-plane/executor_independent_qa.py"
@@ -299,7 +299,8 @@ def verify_review_records(api, a):
     qa_head = INDEPENDENT_REVIEWER_HEAD
     frozen(api, qa_head, INDEPENDENT_REVIEWER_BRANCH)
     source = source_blobs(api, qa_head, (WORKFLOW, INDEPENDENT_REVIEWER_PATH,
-                                          ".engineering/control-plane/executor_custody.py"))
+                                          ".engineering/control-plane/executor_custody.py",
+                                          ".engineering/control-plane/executor_reviewer_root.py"))
     job = exact_job(api, a["qa_run"], qa_head, INDEPENDENT_REVIEWER_BRANCH,
                     OWNER, "executor-independent-qa", "Derive independent candidate security disposition")
     need(job == a["qa_job"], "wrong independent reviewer job")

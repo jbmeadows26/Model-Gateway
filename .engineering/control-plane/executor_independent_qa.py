@@ -1,7 +1,8 @@
 """Read-only, source-pinned independent QA execution boundary.
 
 Engineering supplies the transport, not the independent verdict. A separate
-QA policy must be authored/reviewed by #002 and frozen before enrollment.
+QA policy requires explicit owner bootstrap installation and immutable enrollment.
+This is automated policy independence, never separate human-account independence.
 Owner inputs select evidence only; they cannot supply a verdict or code.
 """
 import base64
@@ -12,6 +13,7 @@ import sys
 
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parent))
 import executor_custody as c
+import executor_reviewer_root as root
 
 REVIEWER=c.INDEPENDENT_REVIEWER_PATH
 CUSTODY=".engineering/control-plane/executor_custody.py"
@@ -265,10 +267,14 @@ def main(mode):
            "protected credential visible to read-only reviewer")
     api=ReadOnly(env.pop("NATIVE_TOKEN",""))
     delta={}
+    installation=None
     if pre:
         selection=REHEARSAL
     else:
-        c.frozen(api,head,c.INDEPENDENT_REVIEWER_BRANCH)
+        run=api.get("/actions/runs/"+str(rid))
+        c.verify_run(run,head,c.INDEPENDENT_REVIEWER_BRANCH,"workflow_dispatch",c.WORKFLOW,c.OWNER)
+        installation=root.verify(api,head,int(env.get("EG94_REVIEWER_ENROLLMENT_COMMENT","0")),
+                                 before=run["created_at"])
         selection,delta=select_successor(api,head)
     sources,evidence=observe(api,selection)
     # Real protected sentinel custody is a separate mandatory positive control.
@@ -280,11 +286,13 @@ def main(mode):
             sentinel=True
         except c.Denied:
             sentinel=False
+    evidence["reviewer_installation"]=installation
     evidence["protected_sentinel"]=sentinel
     evidence["exact_enrollment_delta"]=delta
     verdict="PASS" if not pre and sentinel and enrollment_evidence_policy(sources,evidence,delta) is True else "BLOCKED"
     body={"candidate":selection["candidate"],"ci_run":selection["ci_run"],
-          "source":c.source_blobs(api,head,(c.WORKFLOW,REVIEWER,CUSTODY)),
+          "source":c.source_blobs(api,head,(c.WORKFLOW,REVIEWER,CUSTODY,
+                 ".engineering/control-plane/executor_reviewer_root.py")),
           "decision":verdict,"scope":"app-identity-only","evidence_digest":c.digest(c.canonical(evidence))}
     print("READ-ONLY REVIEW EVIDENCE:",c.canonical(evidence),flush=True)
     c.emit_receipt(api,"synthetic" if pre else "qa",head,rid,branch,c.OWNER,
